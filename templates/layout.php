@@ -29,6 +29,7 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
 <?php if ($thOn): $thAcc = Config::get('primary_color','#1d4ed8'); ?>
   --accent:<?= Helpers::e($thAcc) ?>;
   --accent-ink:<?= Theme::inkOn($thAcc) ?>;
+  --accent-hi:<?= Theme::luma($thAcc) < 110 ? 'color-mix(in srgb,'.Helpers::e($thAcc).' 55%,#fff)' : Helpers::e($thAcc) ?>;
   --base:<?= Helpers::e(Theme::get('base')) ?>;
 <?php if (Theme::get('fonts') !== 'custom'): ?>
   --th-display:<?= $thStyle === 'nightrace' ? "'Anton'" : "'Big Shoulders Display'" ?>,'<?= addslashes($fh) ?>',sans-serif;
@@ -131,8 +132,10 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
 <header class="site-header<?= $thOn ? ' th-header' : '' ?>" id="site-header">
   <nav class="navbar container<?= $thOn ? ' th-nav' : '' ?>">
     <a href="<?= u('/') ?>" class="nav-brand" style="text-decoration:none">
-      <?php if (Config::get('logo')): ?>
-        <img src="<?= asset(Config::get('logo')) ?>" alt="<?= Helpers::e(Config::get('club_name')) ?>" class="nav-logo">
+      <?php $thNavLogo = $thOn ? Theme::navLogoUrl() : (Config::get('logo') ? asset(Config::get('logo')) : ''); ?>
+      <?php if ($thNavLogo): ?>
+        <img src="<?= Helpers::e($thNavLogo) ?>" alt="<?= Helpers::e(Config::get('club_name')) ?>" class="nav-logo">
+        <?php if ($thOn && Theme::get('nav_name') === '1'): ?><span class="th-brand-name"><?= Helpers::e(Config::get('club_name','')) ?></span><?php endif; ?>
       <?php else: ?>
         <?php
         $clubName = Config::get('club_name','Club');

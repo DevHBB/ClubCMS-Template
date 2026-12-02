@@ -4,7 +4,7 @@
  * Compatible XAMPP : toutes les URLs = index.php?route=xxx
  */
 if (!defined('CC_ROOT'))    define('CC_ROOT', __DIR__);
-if (!defined('CC_VERSION')) define('CC_VERSION', '1.5.0');
+if (!defined('CC_VERSION')) define('CC_VERSION', '1.5.1');
 
 // ── Vérification config + BDD ────────────────────────────────
 if (!file_exists(__DIR__ . '/config/config.php')) {

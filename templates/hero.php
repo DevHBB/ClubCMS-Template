@@ -20,27 +20,46 @@ ob_start();
 if ($thCenter === 'plate'):
   $plateText = Theme::get('plate_text');
   $plateSub  = Theme::get('plate_sub');
-  $useEmb    = Theme::get('plate_mode') === 'emblem' && $thEmb; ?>
+  $plateBand = Theme::get('plate_band') ?: 'var(--accent)';
+  $plateBg   = Theme::get('plate_bg') ?: '#ffffff';
+  $useEmb    = Theme::get('plate_mode') === 'emblem' && $thEmb;
+  $subLen    = mb_strlen($plateSub); ?>
   <div class="th-plate" data-tilt>
-    <svg viewBox="0 0 400 460" aria-hidden="true">
+    <svg viewBox="0 0 400 470" aria-hidden="true">
       <defs>
-        <linearGradient id="thPg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d9dde2"/></linearGradient>
-        <linearGradient id="thGloss" x1="0" y1="0" x2="1" y2="0"><stop offset=".3" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".5"/><stop offset=".7" stop-color="#fff" stop-opacity="0"/></linearGradient>
-        <clipPath id="thPc"><path d="M60 40 Q200 -6 340 40 L376 300 Q380 380 300 420 Q200 470 100 420 Q20 380 24 300Z"/></clipPath>
+        <path id="thPs" d="M58 36 Q200 6 342 36 Q356 40 358 54 L372 292 Q376 386 300 428 Q246 456 200 458 Q154 456 100 428 Q24 386 28 292 L42 54 Q44 40 58 36Z"/>
+        <clipPath id="thPc"><use href="#thPs"/></clipPath>
+        <linearGradient id="thPf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="<?= Helpers::e($plateBg) ?>"/><stop offset=".55" stop-color="color-mix(in srgb,<?= Helpers::e($plateBg) ?> 94%,#000)"/><stop offset="1" stop-color="color-mix(in srgb,<?= Helpers::e($plateBg) ?> 80%,#000)"/></linearGradient>
+        <linearGradient id="thPe" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6f7780"/><stop offset=".5" stop-color="#a7afb7"/><stop offset="1" stop-color="#5d646c"/></linearGradient>
+        <linearGradient id="thPa" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="<?= Helpers::e($plateBand) ?>"/><stop offset="1" stop-color="color-mix(in srgb,<?= Helpers::e($plateBand) ?> 72%,#000)"/></linearGradient>
+        <linearGradient id="thPg" x1="0" y1="0" x2="1" y2="0"><stop offset=".35" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".5"/><stop offset=".65" stop-color="#fff" stop-opacity="0"/></linearGradient>
       </defs>
-      <path d="M60 46 Q200 0 340 46 L376 306 Q380 386 300 426 Q200 476 100 426 Q20 386 24 306Z" fill="#8f979f"/>
-      <path d="M60 40 Q200 -6 340 40 L376 300 Q380 380 300 420 Q200 470 100 420 Q20 380 24 300Z" fill="url(#thPg)"/>
-      <path d="M60 40 Q200 -6 340 40 L346 70 Q200 26 54 70Z" fill="var(--accent)"/>
-      <path d="M34 372 Q200 342 366 372 L362 398 Q200 370 38 398Z" fill="var(--accent)"/>
+      <!-- épaisseur du plastique -->
+      <use href="#thPs" transform="translate(0 12)" fill="#3d4349"/>
+      <use href="#thPs" transform="translate(0 7)" fill="url(#thPe)"/>
+      <use href="#thPs" fill="url(#thPf)"/>
+      <g clip-path="url(#thPc)">
+        <!-- kit déco -->
+        <path d="M0 0 H400 V64 Q300 52 230 74 L212 92 Q200 70 170 66 Q90 58 0 74Z" fill="url(#thPa)"/>
+        <path d="M0 80 Q90 66 168 72 Q196 76 208 98 L200 104 Q188 84 164 82 Q86 76 0 89Z" fill="#14181c"/>
+        <path d="M0 372 Q200 336 400 372 V470 H0Z" fill="#14181c"/>
+        <path d="M0 362 Q200 326 400 362 V374 Q200 338 0 374Z" fill="<?= Helpers::e($plateBand) ?>"/>
+      </g>
+      <use href="#thPs" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="2"/>
+      <!-- œillets et fente de sangle -->
+      <circle cx="86" cy="52" r="9" fill="#2a2f34"/><circle cx="86" cy="52" r="4.5" fill="#0c0f12"/>
+      <circle cx="314" cy="52" r="9" fill="#2a2f34"/><circle cx="314" cy="52" r="4.5" fill="#0c0f12"/>
+      <rect x="170" y="430" width="60" height="9" rx="4.5" fill="#05080b"/>
       <?php if ($useEmb): ?>
-        <image href="<?= Helpers::e($thEmb) ?>" x="62" y="80" width="276" height="250" preserveAspectRatio="xMidYMid meet"/>
+        <!-- zone de l'emblème : jamais sur les bandeaux -->
+        <image href="<?= Helpers::e($thEmb) ?>" x="64" y="106" width="272" height="238" preserveAspectRatio="xMidYMid meet"/>
       <?php else: ?>
-        <text x="200" y="<?= $plateSub ? 290 : 310 ?>" text-anchor="middle" class="th-plate-num" font-size="<?= mb_strlen($plateText) > 2 ? 170 : 230 ?>" fill="#0b1b28"><?= Helpers::e($plateText) ?></text>
-        <?php if ($plateSub): ?><text x="200" y="345" text-anchor="middle" class="th-plate-sub" font-size="22" letter-spacing="7" fill="#0b1b28"><?= Helpers::e(mb_strtoupper($plateSub)) ?></text><?php endif; ?>
+        <text x="200" y="318" text-anchor="middle" class="th-plate-num" font-size="<?= mb_strlen($plateText) > 2 ? 170 : 250 ?>" fill="#0b1b28"<?= mb_strlen($plateText) > 3 ? ' textLength="270" lengthAdjust="spacingAndGlyphs"' : '' ?>><?= Helpers::e($plateText) ?></text>
       <?php endif; ?>
-      <circle cx="90" cy="70" r="7" fill="#9aa3ad"/><circle cx="310" cy="70" r="7" fill="#9aa3ad"/>
-      <g fill="#6b4a2f" opacity=".45"><circle cx="352" cy="250" r="8"/><circle cx="364" cy="268" r="4"/><circle cx="50" cy="330" r="6"/></g>
-      <rect class="th-gloss" x="-400" y="0" width="400" height="460" fill="url(#thGloss)" clip-path="url(#thPc)"/>
+      <?php if ($plateSub !== ''): ?>
+        <text x="200" y="410" text-anchor="middle" class="th-plate-sub" font-size="26" letter-spacing="<?= $subLen > 12 ? 2 : 6 ?>" fill="#fff"<?= $subLen > 14 ? ' textLength="250" lengthAdjust="spacingAndGlyphs"' : '' ?>><?= Helpers::e(mb_strtoupper($plateSub)) ?></text>
+      <?php endif; ?>
+      <rect class="th-gloss" x="-400" y="0" width="400" height="470" fill="url(#thPg)" clip-path="url(#thPc)"/>
     </svg>
   </div>
 <?php elseif ($thCenter === 'wheel'): ?>
@@ -93,9 +112,24 @@ if ($thCd) {
 
 // ── Cartes prochains créneaux ─────────────────────────────────
 $thEvHtml = '';
+// Planning vide : cartes personnalisées (Admin > Design du site)
+if (!$thSlots && Theme::get('events') === '1') {
+    foreach (Theme::customCards() as $k => $c) {
+        $thSlots[] = ['custom' => true] + $c;
+    }
+}
 if ($thSlots) {
     $thEvHtml .= '<div class="th-events"><div class="th-ev-track">';
     foreach ($thSlots as $k => $s) {
+        if (!empty($s['custom'])) {
+            $lnk = $s['link'] !== '' ? u($s['link']) : '';
+            $thEvHtml .= ($lnk ? '<a class="th-ev' . ($k === 0 ? ' on' : '') . '" href="' . $lnk . '">' : '<div class="th-ev' . ($k === 0 ? ' on' : '') . '">')
+              . '<div class="th-ev-day">' . Helpers::e($s['big']) . '</div>'
+              . '<div class="th-ev-mo">' . Helpers::e($s['small']) . '</div>'
+              . ($s['text'] !== '' ? '<p>' . Helpers::e($s['text']) . '</p>' : '')
+              . ($lnk ? '</a>' : '</div>');
+            continue;
+        }
         $ts = strtotime($s['date_start']);
         $places = '';
         if ((int)$s['max_participants'] > 0) {
@@ -164,7 +198,7 @@ $thBgHtml = $thBg ? '<div class="th-hero-photo" style="background-image:url(\'' 
     <div class="th-hero-side">
       <?= $thEvHtml ?>
       <?php $big = Theme::lines('big'); if ($big): ?>
-        <div class="th-big"><?php foreach ($big as $i => $b): ?><span<?= $i === count($big) - 1 && count($big) > 1 ? ' class="o"' : '' ?>><?= Helpers::e($b) ?></span><?php endforeach; ?></div>
+        <div class="th-big" style="--bl:<?= max(4, max(array_map('mb_strlen', $big))) ?>"><?php foreach ($big as $i => $b): ?><span<?= $i === count($big) - 1 && count($big) > 1 ? ' class="o"' : '' ?>><?= Helpers::e($b) ?></span><?php endforeach; ?></div>
       <?php endif; ?>
     </div>
   </div>

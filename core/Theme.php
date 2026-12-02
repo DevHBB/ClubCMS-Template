@@ -18,8 +18,12 @@ class Theme
             'center'        => '',                  // plate | wheel | image | logo | none ('' = selon le style)
             'plate_mode'    => 'emblem',            // emblem | text
             'plate_text'    => '1',
-            'plate_sub'     => '',
-            'emblem'        => '',                  // SVG/PNG envoyé dans l'admin
+            'plate_sub'     => Config::get('club_name', ''),
+            'emblem'        => '',                  // SVG/PNG envoyé dans l'admin (plaque)
+            'nav_logo'      => '',                  // logo HD du menu (sinon logo de l'onglet Apparence)
+            'plate_band'    => '',                  // couleur des bandeaux de la plaque ('' = couleur du club)
+            'plate_bg'      => '#ffffff',           // fond de la plaque
+            'cards'         => $year . " | Saison | Inscriptions ouvertes | /register\nFFM | Licence | Club affilié | /membre",
             'center_image'  => '',
             'hero_bg'       => '',                  // photo de fond facultative
             'hero_bg_opacity' => '30',
@@ -27,7 +31,7 @@ class Theme
             'outline_last'  => '1',
             'kicker'        => '',
             'tag'           => 'MX',
-            'big'           => '',                  // grand texte en bas à droite (Holeshot)
+            'big'           => $city !== '' ? "Terrain\n" . $city : "Saison\n" . $year, // grand texte en bas à droite (Holeshot)
             'badge_small'   => 'Saison ' . $year,
             'badge_big'     => 'Inscriptions ouvertes',
             'marquee'       => '1',
@@ -49,6 +53,7 @@ class Theme
             'tag_big'       => '',
             'stats_style'   => '1',
             'nav_numbers'   => '1',
+            'nav_name'      => '1',
             'reveal'        => '1',
             'strip_emoji'   => '1',
             'city'          => $city,
@@ -59,7 +64,10 @@ class Theme
     {
         $d = self::defaults();
         $v = Config::get('th_' . $k, null);
-        if ($v === null || $v === '') return (string)($d[$k] ?? '');
+        // Jamais enregistré : valeur par défaut. Vidé volontairement : on respecte le vide,
+        // sauf pour les réglages qui ne peuvent pas être vides.
+        $neverEmpty = ['style','base','center','plate_mode','fonts','cd_source','events_count','hero_bg_opacity','plate_text','marquee_text'];
+        if ($v === null || ($v === '' && in_array($k, $neverEmpty, true))) return (string)($d[$k] ?? '');
         return (string)$v;
     }
 
@@ -97,8 +105,36 @@ class Theme
     /** Emblème de la plaque : SVG/PNG dédié, sinon logo du club */
     public static function emblemUrl(): string
     {
-        $e = self::get('emblem') ?: Config::get('logo', '');
+        $e = self::get('emblem') ?: (self::get('nav_logo') ?: Config::get('logo', ''));
         return $e ? asset($e) : '';
+    }
+
+    /** Logo du menu : logo HD dédié, sinon logo de l'onglet Apparence, sinon emblème */
+    public static function navLogoUrl(): string
+    {
+        $l = self::get('nav_logo') ?: (Config::get('logo', '') ?: self::get('emblem'));
+        return $l ? asset($l) : '';
+    }
+
+    /** Cartes personnalisées (« grand | petit | texte | lien » par ligne), utilisées si le planning est vide */
+    public static function customCards(): array
+    {
+        $out = [];
+        foreach (preg_split('/\r?\n/', self::get('cards')) as $l) {
+            $p = array_map('trim', explode('|', $l));
+            if (($p[0] ?? '') === '') continue;
+            $out[] = ['big' => $p[0], 'small' => $p[1] ?? '', 'text' => $p[2] ?? '', 'link' => $p[3] ?? ''];
+        }
+        return array_slice($out, 0, 6);
+    }
+
+    /** Luminosité perçue d'une couleur (0 = noir, 255 = blanc) */
+    public static function luma(string $hex): float
+    {
+        $hex = ltrim($hex, '#');
+        if (strlen($hex) === 3) $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+        if (strlen($hex) !== 6) return 128;
+        return 0.299 * hexdec(substr($hex, 0, 2)) + 0.587 * hexdec(substr($hex, 2, 2)) + 0.114 * hexdec(substr($hex, 4, 2));
     }
 
     /** Couleur de texte lisible sur la couleur d'accent */

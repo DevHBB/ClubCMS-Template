@@ -12,9 +12,30 @@ $step  = (int)($_GET['step'] ?? 0);
 $error = '';
 $success = false;
 
-// ── Si déjà installé, redirige vers le site ───────────────────
-if (file_exists(__DIR__ . '/config/config.php') && $step < 5) {
-    // Laisse quand même accéder à l'étape 5 (page succès)
+// ── Si déjà installé : on bloque l'assistant (sécurité) ──────────
+// Il reste accessible seulement si la base configurée est injoignable (reconfiguration)
+// ou pour afficher la fin d'une installation en cours (étape 5).
+if (file_exists(__DIR__ . '/config/config.php') && !($step === 5 && !empty($_SESSION['install_db']))) {
+    $cfgTxt = (string)@file_get_contents(__DIR__ . '/config/config.php');
+    $c = [];
+    foreach (['DB_HOST','DB_PORT','DB_NAME','DB_USER','DB_PASS'] as $k) {
+        if (preg_match("/define\\('$k',\\s*(.+?)\\);/", $cfgTxt, $m)) { $v = trim($m[1]); $c[$k] = ($v !== '' && $v[0] === "'") ? stripcslashes(substr($v, 1, -1)) : $v; }
+    }
+    $installed = false;
+    if (!empty($c['DB_NAME'])) {
+        try {
+            $t = new PDO('mysql:host=' . ($c['DB_HOST'] ?? 'localhost') . ';port=' . (int)($c['DB_PORT'] ?? 3306) . ';dbname=' . $c['DB_NAME'] . ';charset=utf8mb4',
+                         $c['DB_USER'] ?? '', $c['DB_PASS'] ?? '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 3]);
+            $installed = (bool)$t->query("SHOW TABLES LIKE 'cc_config'")->fetch();
+        } catch (Throwable $e) { $installed = false; }
+    }
+    if ($installed) {
+        http_response_code(403);
+        echo '<!DOCTYPE html><meta charset="utf-8"><title>ClubCMS</title><div style="font:16px system-ui;max-width:520px;margin:15vh auto;text-align:center">'
+           . '<h2>Le site est déjà installé</h2><p>Pour votre sécurité, supprimez le fichier <b>install.php</b> de votre hébergement.</p>'
+           . '<p><a href="index.php">Aller au site</a></p></div>';
+        exit;
+    }
 }
 
 // ── Traitement POST ────────────────────────────────────────────

@@ -43,7 +43,7 @@
       cx += (tx - cx) * .08; cy += (ty - cy) * .08;
       tilts.forEach(function (t) {
         var el = t.firstElementChild;
-        if (el) el.style.transform = 'rotateY(' + (cx * 30) + 'deg) rotateX(' + (-cy * 22) + 'deg)';
+        if (el) el.style.transform = 'rotateY(' + (cx * 24) + 'deg) rotateX(' + (-cy * 16) + 'deg)';
         var g = $('.th-gloss', t);
         if (g) g.setAttribute('x', -200 + cx * 700);
       });

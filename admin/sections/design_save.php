@@ -8,12 +8,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf() && isset($_POST[
     // Textes / listes
     $texts = ['style','base','fonts','center','plate_mode','plate_text','plate_sub','title','kicker','tag','big',
               'badge_small','badge_big','marquee_text','events_count','cd_source','cd_type','cd_date','cd_label',
-              'cd_place','ghost_text','tag_small','tag_big','hero_bg_opacity'];
+              'cd_place','ghost_text','tag_small','tag_big','hero_bg_opacity','cards','plate_band','plate_bg'];
     foreach ($texts as $k) {
         if (array_key_exists('th_'.$k, $_POST)) Config::set('th_'.$k, trim((string)$_POST['th_'.$k]), 'design');
     }
     // Interrupteurs (absents du POST = éteints)
-    foreach (['outline_last','marquee','events','countdown','dust','tracks','hazard','ghost','nav_numbers','reveal','strip_emoji'] as $k) {
+    foreach (['outline_last','marquee','events','countdown','dust','tracks','hazard','ghost','nav_numbers','nav_name','reveal','strip_emoji'] as $k) {
         Config::set('th_'.$k, isset($_POST['th_'.$k]) ? '1' : '0', 'design');
     }
     // Textes de l'accueil partagés avec « Pages & accueil »
@@ -28,14 +28,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf() && isset($_POST[
     $dir = CC_ROOT . '/assets/uploads/design';
     @mkdir($dir, 0755, true);
     $err = [];
-    foreach (['emblem' => true, 'center_image' => false, 'hero_bg' => false] as $k => $svgOk) {
+    foreach (['emblem' => true, 'nav_logo' => true, 'center_image' => false, 'hero_bg' => false] as $k => $svgOk) {
         if (!empty($_POST['th_'.$k.'_remove'])) Config::set('th_'.$k, '', 'design');
         $f = $_FILES['th_'.$k] ?? null;
         if (!$f || empty($f['tmp_name']) || $f['error'] !== UPLOAD_ERR_OK) continue;
         if ($f['size'] > 8 * 1024 * 1024) { $err[] = 'Fichier trop lourd (8 Mo max).'; continue; }
         $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
         if ($ext === 'svg') {
-            if (!$svgOk) { $err[] = 'Le SVG n\'est accepté que pour l\'emblème.'; continue; }
+            if (!$svgOk) { $err[] = 'Le SVG n\'est accepté que pour l\'emblème et le logo du menu.'; continue; }
             $svg = (string)file_get_contents($f['tmp_name']);
             // Sécurité : un SVG ne doit contenir ni script ni événement
             if (stripos($svg, '<svg') === false || preg_match('/<script|<foreignObject|\son\w+\s*=|javascript:/i', $svg)) {
