@@ -1,7 +1,7 @@
 <?php
 Auth::require('superadmin');
 
-define('CC_LATEST_VERSION', '1.4.0');
+define('CC_LATEST_VERSION', '1.5.0');
 define('CC_GITHUB_REPO',    'DevHBB/CMS_Club');
 define('CC_GITHUB_API',     'https://api.github.com/repos/'.CC_GITHUB_REPO.'/releases/latest');
 define('CC_GITHUB_ZIP',     'https://github.com/'.CC_GITHUB_REPO.'/archive/refs/heads/main.zip');
@@ -145,10 +145,10 @@ $allMigrations = [
 // ── Handler : migrations BDD ───────────────────────────────────
 if ($_SERVER['REQUEST_METHOD']==='POST' && Auth::verifyCsrf() && isset($_POST['run_migrations'])) {
     $migrateRun = true;
-    foreach ($allMigrations as $sql) {
-        try { Database::run($sql); $results[] = ['ok'=>true,  'sql'=>$sql]; }
-        catch(Exception $e)       { $results[] = ['ok'=>false, 'sql'=>$sql, 'err'=>$e->getMessage()]; }
-    }
+    // Schéma complet (tables + colonnes manquantes) + requêtes de install/migrations.php
+    require_once CC_ROOT.'/core/Migrator.php';
+    $results = Migrator::run();
+    Config::set('schema_fingerprint', Migrator::fingerprint(), 'system');
     Config::set('installed_version', $currentVersion, 'system');
 }
 
@@ -234,11 +234,11 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && Auth::verifyCsrf() && isset($_POST['r
         $updateSteps[] = ['ok'=>true, 'msg'=>"Fichiers temporaires nettoyés ✓"];
 
         // Migrations BDD
+        // Lit les NOUVEAUX install/schema.sql et install/migrations.php qui viennent d'être copiés
         $migOk = 0; $migFail = 0;
-        foreach ($allMigrations as $sql) {
-            try { Database::run($sql); $migOk++; }
-            catch(Exception $e) { $migFail++; }
-        }
+        require_once CC_ROOT.'/core/Migrator.php';
+        foreach (Migrator::run() as $mr) { $mr['ok'] ? $migOk++ : $migFail++; }
+        Config::set('schema_fingerprint', Migrator::fingerprint(), 'system');
         // On sauvegarde le TAG GitHub comme version installée
         // (pas CC_VERSION du ZIP qui peut être différent)
         $newVersion = $latestVersion; // = tag GitHub ex: "1.4.1"

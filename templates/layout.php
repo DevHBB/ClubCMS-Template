@@ -13,7 +13,12 @@ $fb = Config::get('font_body','DM Sans');
 $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;700';
 ?>
 <link href="https://fonts.googleapis.com/css2?family=<?= $gf ?>&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="<?= asset('assets/css/main.css') ?>">
+<link rel="stylesheet" href="<?= asset('assets/css/main.css') ?>?v=<?= @filemtime(CC_ROOT.'/assets/css/main.css') ?: CC_VERSION ?>">
+<?php $thOn = class_exists('Theme') && Theme::on(); $thStyle = $thOn ? Theme::style() : 'classic'; ?>
+<?php if ($thOn): ?>
+<?php if (Theme::fontsUrl()): ?><link href="<?= Theme::fontsUrl() ?>" rel="stylesheet"><?php endif; ?>
+<link rel="stylesheet" href="<?= asset('assets/css/theme.css') ?>?v=<?= @filemtime(CC_ROOT.'/assets/css/theme.css') ?: CC_VERSION ?>">
+<?php endif; ?>
 <style>
 :root{
   --color-primary:<?= Config::get('primary_color','#1d4ed8') ?>;
@@ -21,6 +26,18 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
   --scrollbar-color:<?= Config::get('scrollbar_color', Config::get('primary_color','#1d4ed8')) ?>;
   --font-heading:'<?= addslashes($fh) ?>',sans-serif;
   --font-body:'<?= addslashes($fb) ?>',sans-serif;
+<?php if ($thOn): $thAcc = Config::get('primary_color','#1d4ed8'); ?>
+  --accent:<?= Helpers::e($thAcc) ?>;
+  --accent-ink:<?= Theme::inkOn($thAcc) ?>;
+  --base:<?= Helpers::e(Theme::get('base')) ?>;
+<?php if (Theme::get('fonts') !== 'custom'): ?>
+  --th-display:<?= $thStyle === 'nightrace' ? "'Anton'" : "'Big Shoulders Display'" ?>,'<?= addslashes($fh) ?>',sans-serif;
+  --th-body:<?= $thStyle === 'nightrace' ? "'Space Grotesk'" : "'Inter'" ?>,'<?= addslashes($fb) ?>',sans-serif;
+<?php else: ?>
+  --th-display:'<?= addslashes($fh) ?>',sans-serif;
+  --th-body:'<?= addslashes($fb) ?>',sans-serif;
+<?php endif; ?>
+<?php endif; ?>
 }
 /* Scrollbar colorée */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -101,14 +118,18 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
 .btn-nav-login:hover{background:var(--color-primary);color:#fff}
 .btn-nav-register{display:inline-flex;align-items:center;padding:.4rem .875rem;border-radius:8px;background:var(--color-primary);color:#fff;font-size:.875rem;font-weight:600;text-decoration:none;transition:all .15s;border:1.5px solid var(--color-primary)}
 .btn-nav-register:hover{background:var(--color-primary-dark,#4f46e5)}
+/* Boutons Connexion/Inscription : navbar sur PC, menu hamburger sur mobile */
+@media(min-width:769px){.nav-auth-mobile-item{display:none!important}}
+@media(max-width:768px){.nav-auth-mobile-item{display:flex!important;gap:.5rem}.nav-actions .btn-nav-login,.nav-actions .btn-nav-register{display:none!important}}
 </style>
-<body class="<?= Auth::check() ? 'is-logged-in role-'.Auth::role() : 'is-guest' ?>">
+</head>
+<body class="<?= Auth::check() ? 'is-logged-in role-'.Auth::role() : 'is-guest' ?><?= $thOn ? ' th th-'.$thStyle.((($_GET['route'] ?? 'home') === 'home') ? ' th-is-home' : '').(Theme::get('reveal')==='1' ? ' th-reveal' : '').(Theme::get('nav_numbers')==='1' ? ' th-num' : '') : '' ?>">
 <div id="toast-wrap"></div>
 <a href="<?= u('/') ?>#main-content" class="skip-nav">Aller au contenu</a>
 
 <!-- ── NAVBAR ── -->
-<header class="site-header" id="site-header">
-  <nav class="navbar container">
+<header class="site-header<?= $thOn ? ' th-header' : '' ?>" id="site-header">
+  <nav class="navbar container<?= $thOn ? ' th-nav' : '' ?>">
     <a href="<?= u('/') ?>" class="nav-brand" style="text-decoration:none">
       <?php if (Config::get('logo')): ?>
         <img src="<?= asset(Config::get('logo')) ?>" alt="<?= Helpers::e(Config::get('club_name')) ?>" class="nav-logo">
@@ -128,7 +149,7 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
       <?php endif; ?>
     </a>
 
-    <ul class="nav-links" id="nav-links">
+    <ul class="nav-links" id="nav-links"><?php if ($thOn): ?><li class="th-ind" aria-hidden="true"></li><?php endif; $thN = 0; ?>
       <?php
       $navItems = json_decode(Config::get('menu_items','[]'), true);
       if (!is_array($navItems) || empty($navItems)) {
@@ -169,7 +190,7 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
            class="nav-link <?= $isActive ?><?= $niTeaser ? ' nav-link-teaser' : '' ?>"
            style="display:inline-flex;align-items:center;gap:.2rem"
            <?= $niTeaser ? 'title="Réservé aux membres — cliquez pour vous connecter"' : '' ?>>
-          <?= Helpers::e($niLabel) ?><?php if ($hasKids): ?><span class="nav-arrow">▾</span><?php endif; ?>
+          <?php if ($thOn): $thN++; ?><sup class="th-no"><?= sprintf('%02d', $thN) ?></sup><?php endif; ?><span class="th-lbl"><span><?= Helpers::e($niLabel) ?></span></span><?php if ($hasKids): ?><span class="nav-arrow">▾</span><?php endif; ?>
         </a>
         <?php if ($hasKids): ?>
         <ul class="nav-dropdown">
@@ -182,6 +203,16 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
         <?php endif; ?>
       </li>
       <?php endforeach; ?>
+      <?php if(!Auth::check()): ?>
+      <li class="nav-auth-mobile-item" style="list-style:none;padding-top:1rem;margin-top:.5rem;border-top:1px solid #f1f5f9;gap:.5rem">
+        <?php if(Config::get('allow_login','1')): ?>
+        <a href="<?= u('/login') ?>" class="btn-nav-login" style="flex:1;text-align:center;justify-content:center">Connexion</a>
+        <?php endif; ?>
+        <?php if(Config::get('allow_register','1')): ?>
+        <a href="<?= u('/register') ?>" class="btn-nav-register" style="flex:1;text-align:center;justify-content:center">S'inscrire</a>
+        <?php endif; ?>
+      </li>
+      <?php endif; ?>
     </ul>
 
     <div class="nav-actions">
@@ -202,25 +233,25 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
               <strong><?= Helpers::e(($u['firstname']??'').' '.($u['lastname']??'')) ?></strong>
               <span class="role-badge role-<?= $u['role'] ?>"><?= Auth::ROLE_LABELS[$u['role']] ?? ucfirst($u['role'] ?? '') ?? ucfirst($u['role']) ?></span>
             </div>
-            <a href="<?= u('/membre') ?>" class="dropdown-item">👤 Mon profil</a>
-            <a href="<?= u('/membre/carte') ?>" class="dropdown-item">🪪 Ma carte membre</a>
-            <a href="<?= u('/membre/carte/telecharger') ?>" class="dropdown-item">⬇️ Télécharger ma carte PDF</a>
-            <a href="<?= u('/membre/commandes') ?>" class="dropdown-item">📦 Mes commandes</a>
+            <a href="<?= u('/membre') ?>" class="dropdown-item"><?= Theme::icon('user',16) ?> Mon profil</a>
+            <a href="<?= u('/membre/carte') ?>" class="dropdown-item"><?= Theme::icon('card',16) ?> Ma carte membre</a>
+            <a href="<?= u('/membre/carte/telecharger') ?>" class="dropdown-item"><?= Theme::icon('download',16) ?> Télécharger ma carte PDF</a>
+            <a href="<?= u('/membre/commandes') ?>" class="dropdown-item"><?= Theme::icon('box',16) ?> Mes commandes</a>
             <?php if (Auth::canAccessBenevole()): ?>
               <div class="dropdown-divider"></div>
-              <a href="<?= u('/benevole') ?>" class="dropdown-item" style="color:#7c3aed;font-weight:600">🤝 Espace bénévoles</a>
+              <a href="<?= u('/benevole') ?>" class="dropdown-item" style="color:#7c3aed;font-weight:600"><?= Theme::icon('hands',16) ?> Espace bénévoles</a>
             <?php endif; ?>
             <?php if (Auth::isCoach() && !Auth::isAdmin()): ?>
               <div class="dropdown-divider"></div>
-              <a href="<?= u('/admin/planning') ?>" class="dropdown-item">📅 Gérer le planning</a>
-              <a href="<?= u('/admin/licences') ?>" class="dropdown-item">📄 Licences membres</a>
+              <a href="<?= u('/admin/planning') ?>" class="dropdown-item"><?= Theme::icon('calendar',16) ?> Gérer le planning</a>
+              <a href="<?= u('/admin/licences') ?>" class="dropdown-item"><?= Theme::icon('file',16) ?> Licences membres</a>
             <?php endif; ?>
             <?php if (Auth::isAdmin()): ?>
               <div class="dropdown-divider"></div>
-              <a href="<?= u('/admin') ?>" class="dropdown-item">⚙️ Administration</a>
+              <a href="<?= u('/admin') ?>" class="dropdown-item"><?= Theme::icon('settings',16) ?> Administration</a>
             <?php endif; ?>
             <div class="dropdown-divider"></div>
-            <a href="<?= u('/logout') ?>" class="dropdown-item dropdown-danger">🚪 Déconnexion</a>
+            <a href="<?= u('/logout') ?>" class="dropdown-item dropdown-danger"><?= Theme::icon('logout',16) ?> Déconnexion</a>
           </div>
         </div>
       <?php else: ?>
@@ -228,7 +259,7 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
         <a href="<?= u('/login') ?>" class="btn-nav-login">Connexion</a>
         <?php endif; ?>
         <?php if(Config::get('allow_register','1')): ?>
-        <a href="<?= u('/register') ?>" class="btn-nav-register" style="margin-left:.5rem">S'inscrire</a>
+        <a href="<?= u('/register') ?>" class="btn-nav-register">S'inscrire</a>
         <?php endif; ?>
       <?php endif; ?>
       <button class="nav-hamburger" id="nav-hamburger" onclick="toggleMobileNav()" aria-label="Menu">
@@ -238,7 +269,7 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
   </nav>
 </header>
 
-<main id="main-content"><?= $content ?? '' ?></main>
+<main id="main-content"><?= class_exists('Theme') ? Theme::stripEmoji($content ?? '') : ($content ?? '') ?></main>
 
 <!-- ── FOOTER ── -->
 <footer class="site-footer">
@@ -246,7 +277,7 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
     <div class="container">
       <div class="fn-inner">
         <div class="fn-text">
-          <strong>📨 Restez informé</strong>
+          <strong>Restez informé</strong>
           <span>Newsletter du club</span>
         </div>
         <form class="fn-form" id="nl-form" onsubmit="subNl(event)">
@@ -266,9 +297,9 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
         <span style="font-family:var(--font-heading);font-size:1.2rem;color:#fff;letter-spacing:.05em"><?= Helpers::e(Config::get('club_name','ClubCMS')) ?></span>
       <?php endif; ?>
       <?php if (Config::get('club_sport')): ?><span style="color:var(--color-secondary);font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em"><?= Helpers::e(Config::get('club_sport')) ?></span><?php endif; ?>
-      <?php if (Config::get('club_address')): ?><div style="font-size:.8rem;color:rgba(255,255,255,.5);margin-top:.25rem">📍 <?= Helpers::e(Config::get('club_address')) ?><?= Config::get('club_city') ? ', '.Helpers::e(Config::get('club_city')) : '' ?></div><?php endif; ?>
-      <?php if (Config::get('club_email')): ?><a href="mailto:<?= Helpers::e(Config::get('club_email')) ?>" class="footer-contact-link">📧 <?= Helpers::e(Config::get('club_email')) ?></a><?php endif; ?>
-      <?php if (Config::get('club_phone')): ?><a href="tel:<?= Helpers::e(Config::get('club_phone')) ?>" class="footer-contact-link">📞 <?= Helpers::e(Config::get('club_phone')) ?></a><?php endif; ?>
+      <?php if (Config::get('club_address')): ?><div style="font-size:.8rem;color:rgba(255,255,255,.5);margin-top:.25rem"><?= Theme::icon('pin',14) ?> <?= Helpers::e(Config::get('club_address')) ?><?= Config::get('club_city') ? ', '.Helpers::e(Config::get('club_city')) : '' ?></div><?php endif; ?>
+      <?php if (Config::get('club_email')): ?><a href="mailto:<?= Helpers::e(Config::get('club_email')) ?>" class="footer-contact-link"><?= Theme::icon('mail',14) ?> <?= Helpers::e(Config::get('club_email')) ?></a><?php endif; ?>
+      <?php if (Config::get('club_phone')): ?><a href="tel:<?= Helpers::e(Config::get('club_phone')) ?>" class="footer-contact-link"><?= Theme::icon('phone',14) ?> <?= Helpers::e(Config::get('club_phone')) ?></a><?php endif; ?>
     </div>
     <div class="footer-col">
       <div class="footer-col-title">Navigation</div>
@@ -320,10 +351,13 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
       }
       ?>
     </div>
+    </div>
   </div>
+  <?php if ($thOn): ?><div class="th-foot-mark" aria-hidden="true" style="--n:<?= max(4, mb_strlen(Config::get('club_name','ClubCMS'))) ?>"><?= Helpers::e(Config::get('club_name','ClubCMS')) ?></div><?php endif; ?>
 </footer>
 
 <script src="<?= asset('assets/js/main.js') ?>"></script>
+<?php if ($thOn): ?><script src="<?= asset('assets/js/theme.js') ?>?v=<?= @filemtime(CC_ROOT.'/assets/js/theme.js') ?: CC_VERSION ?>" defer></script><?php endif; ?>
 <script>
 function toggleUserMenu(){document.getElementById('user-dropdown').classList.toggle('open')}
 function toggleMobileNav(){document.getElementById('nav-links').classList.toggle('open');document.getElementById('nav-hamburger').classList.toggle('active')}
@@ -417,7 +451,7 @@ body{top:0!important}
 
 <div id="lang-widget">
   <button id="lang-widget-btn" onclick="document.getElementById('lang-widget-panel').classList.toggle('open')">
-    <span id="lw-flag" style="font-size:1.15rem">🌐</span>
+    <span id="lw-flag" style="display:flex"><?= Theme::icon('globe',16) ?></span>
     <span id="lw-code">FR</span>
     <span style="font-size:.6rem;opacity:.5">◀</span>
   </button>
@@ -435,7 +469,6 @@ body{top:0!important}
       ['ru',  '🇷🇺', 'RU', 'Русский'],
     ] as [$code, $flag, $short, $name]): ?>
     <button class="lang-item" onclick="lwTranslate('<?=$code?>')">
-      <span style="font-size:1.1rem"><?=$flag?></span>
       <span style="font-weight:700;width:26px;color:#64748b"><?=$short?></span>
       <span><?=$name?></span>
     </button>
@@ -474,7 +507,7 @@ function lwTranslate(lang) {
 (function() {
   var c = document.cookie.match(/googtrans=\/fr\/([^;]+)/);
   if (c && c[1] && lwLangs[c[1]]) {
-    document.getElementById('lw-flag').textContent = lwLangs[c[1]][0];
+    
     document.getElementById('lw-code').textContent  = lwLangs[c[1]][1];
     // Marquer actif
     document.querySelectorAll('.lang-item').forEach(function(btn) {
@@ -511,7 +544,7 @@ if (document.cookie.indexOf('googtrans') !== -1) {
 <?php if(Config::get('cookie_banner_enabled', '1')): ?>
 <!-- ── Bandeau cookies ── -->
 <div id="cookie-banner" style="display:none;position:fixed;bottom:1.25rem;left:50%;transform:translateX(-50%);z-index:9989;width:min(520px,calc(100vw - 2rem));background:#1e293b;color:#e2e8f0;border-radius:14px;padding:1rem 1.25rem;box-shadow:0 8px 32px rgba(0,0,0,.25);align-items:center;gap:1rem;flex-wrap:wrap">
-  <span style="font-size:1.3rem;flex-shrink:0">🍪</span>
+  <span style="flex-shrink:0;display:flex;color:var(--color-primary)"><?= Theme::icon('cookie',22) ?></span>
   <p style="flex:1;font-size:.82rem;line-height:1.5;margin:0;color:#cbd5e1">
     <?=Helpers::e(Config::get('cookie_text', 'Ce site utilise des cookies pour améliorer votre expérience. En continuant à naviguer, vous acceptez leur utilisation.'))?>
     <?php if(Config::get('cookie_link_url')): ?>
@@ -595,7 +628,7 @@ $_cp_csrf  = Auth::getCsrfToken();
 
 <div id="cp"><div id="cp-inner">
   <div id="cp-head">
-    <h3>🛒 Panier <span id="cp-nbr"></span></h3>
+    <h3 style="display:flex;align-items:center;gap:.45rem"><?= Theme::icon('cart',18) ?> Panier <span id="cp-nbr"></span></h3>
     <button id="cp-close" onclick="cpClose()">✕</button>
   </div>
   <div id="cp-list">
@@ -607,7 +640,7 @@ $_cp_csrf  = Auth::getCsrfToken();
   </div>
 </div></div>
 
-<button id="cp-bub" onclick="cpOpen()">🛒 Panier <span id="cp-bub-n">0</span></button>
+<button id="cp-bub" onclick="cpOpen()"><?= Theme::icon('cart',17) ?> Panier <span id="cp-bub-n">0</span></button>
 
 <?php
 $_cpI = [];
@@ -646,7 +679,7 @@ function cpRender(){
     nb+=it.qty; sum+=it.price*it.qty;
     var th = it.image
       ? '<div class="cp-img"><img src="'+_cp.base+'/'+it.image.replace(/^\/+/,'')+'"></div>'
-      : '<div class="cp-img">🏷️</div>';
+      : '<div class="cp-img"><?= str_replace("'", "\\'", Theme::icon('tag', 20)) ?></div>';
     var div=document.createElement('div');
     div.className='cp-row';
     div.innerHTML=th

@@ -34,6 +34,7 @@ ob_start();
 ?>
 
 <!-- ══ HERO ══ -->
+<?php if (Theme::on()): include CC_ROOT . '/templates/hero.php'; else: ?>
 <div class="hero-wrap" style="position:relative;overflow:hidden;min-height:520px;display:flex;align-items:center;background:linear-gradient(135deg,var(--color-primary),color-mix(in srgb,var(--color-primary) 60%,#000))">
   <?php if($heroImg): ?>
   <img src="<?=asset($heroImg)?>" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.35">
@@ -48,6 +49,7 @@ ob_start();
     <p style="margin-top:2rem;opacity:.65;font-size:.875rem">👥 <?=$stats['members']?> membre<?=$stats['members']>1?'s':''?> nous ont rejoints</p>
   </div>
 </div>
+<?php endif; ?>
 
 <!-- ══ STATS ══ -->
 <?php
@@ -67,7 +69,19 @@ $autoVals = [
     'articles' => (int)Database::scalar("SELECT COUNT(*) FROM cc_articles WHERE published=1 AND type='article'"),
     'videos'   => (int)Database::scalar("SELECT COUNT(*) FROM cc_videos"),
 ];
-if($statsEnabled):
+if($statsEnabled && Theme::on()):
+?>
+<section class="th-stats"><div class="th-wrap th-stats-in">
+  <?php foreach($statsBoxes as $box):
+    $val   = ($box['type']==='custom') ? $box['value'] : ($autoVals[$box['type']] ?? 0);
+    $label = $box['label'] ?: strtoupper($box['type']);
+    if(!$val && !$box['label']) continue;
+    $num = is_numeric($val) ? (int)$val : null;
+  ?>
+  <div class="th-stat"><b<?= $num!==null ? ' data-count="'.$num.'"' : '' ?>><?= $num!==null ? '0' : Helpers::e($val) ?></b><span><?= Helpers::e($label) ?></span></div>
+  <?php endforeach; ?>
+</div></section>
+<?php elseif($statsEnabled):
 ?>
 <div style="background:var(--color-primary);color:#fff;padding:1.25rem 0">
   <div class="container" style="display:grid;grid-template-columns:repeat(<?=count($statsBoxes)?>,1fr);text-align:center;gap:.5rem">
@@ -92,21 +106,21 @@ if($statsEnabled):
     require_once CC_ROOT . '/core/BlockRenderer.php';
   }
 ?>
-<div class="container" style="padding:2rem 1.5rem 4rem;max-width:980px;margin:0 auto">
+<div class="container th-blocks" style="padding:2rem 1.5rem 4rem;max-width:980px;margin:0 auto">
   <?= BlockRenderer::render($homepageBlocks) ?>
 </div>
 <?php endif; ?>
 
 <!-- ══ FALLBACK si aucun bloc ══ -->
 <?php if (empty($homepageBlocks)): ?>
-<div class="container" style="padding:4rem 1.5rem">
-  <div style="display:grid;grid-template-columns:1fr 300px;gap:3rem;align-items:start">
+<div class="container th-home" style="padding:4rem 1.5rem">
+  <div class="th-home-grid" style="display:grid;grid-template-columns:1fr 300px;gap:3rem;align-items:start">
     <div>
       <?php
       $articles = Database::all("SELECT a.*, u.firstname, u.lastname FROM cc_articles a JOIN cc_users u ON a.user_id=u.id WHERE a.published=1 AND a.type='article'" . (Auth::check() ? '' : " AND a.require_login=0") . " ORDER BY a.created_at DESC LIMIT 3");
       ?>
       <?php if ($articles): ?>
-      <h2 style="font-family:var(--font-heading);font-size:2rem;letter-spacing:.06em;margin-bottom:1.5rem">📰 ACTUALITÉS</h2>
+      <h2 style="font-family:var(--font-heading);font-size:2rem;letter-spacing:.06em;margin-bottom:1.5rem">ACTUALITÉS</h2>
       <div style="display:flex;flex-direction:column;gap:1.5rem">
         <?php foreach ($articles as $a): ?>
         <article style="background:#fff;border:1px solid var(--color-border);border-radius:12px;overflow:hidden;display:flex;flex-direction:column">

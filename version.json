@@ -1,7 +1,14 @@
 {
-  "version": "1.4.0",
-  "released": "2026-06-05",
+  "version": "1.5.0",
+  "released": "2026-12-02",
   "changelog": [
+    "Nouveau design « Holeshot » et « Night Race » (au choix, ou style classique)",
+    "Admin > Design du site : style, couleurs, titres, élément central (plaque avec logo, roue, image, logo, rien), emblème SVG/PNG, photo de fond, planning sur l'accueil, effets",
+    "Site entièrement responsive (menu plein écran sur mobile)",
+    "Plus d'emoji sur le site : icônes SVG (option)",
+    "Migrations automatiques de la base à chaque mise à jour (tables et colonnes manquantes créées depuis install/schema.sql)",
+    "Correctif : enregistrer Emails/Paiements/Apparence ne désactive plus le bandeau cookies, la maintenance ni les notifications",
+    "Correctif : double soulignement au survol du menu",
     "Module bénévoles complet (planning, tâches Kanban, chat, documents, annuaire)",
     "Système de droits bénévoles et coachs",
     "Upload de fichiers avec prévisualisation",

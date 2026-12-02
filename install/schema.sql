@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS `cc_articles` (
   `require_login` tinyint(1) DEFAULT 0,
   `created_at`    datetime DEFAULT CURRENT_TIMESTAMP,
   `updated_at`    datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `access_mode` varchar(20) DEFAULT 'public',
+  `access_message` text DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `slug` (`slug`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -359,6 +361,11 @@ CREATE TABLE IF NOT EXISTS `cc_benv_tasks` (
   `recurring`   varchar(20) DEFAULT 'none',
   `color`       varchar(7) DEFAULT '#6366f1',
   `created_at`  datetime DEFAULT CURRENT_TIMESTAMP,
+  `time_start` time DEFAULT NULL,
+  `time_end` time DEFAULT NULL,
+  `recurring_days` varchar(50) DEFAULT NULL,
+  `max_volunteers` int(11) DEFAULT 1,
+  `volunteer_id` int(11) DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -588,6 +595,7 @@ CREATE TABLE IF NOT EXISTS `cc_tombola` (
   `winner_name`     varchar(200) DEFAULT NULL,
   `drawn_at`        datetime DEFAULT NULL,
   `created_at`      datetime DEFAULT CURRENT_TIMESTAMP,
+  `guest_fields` JSON DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -599,6 +607,8 @@ CREATE TABLE IF NOT EXISTS `cc_tombola_participants` (
   `email`       varchar(200) DEFAULT NULL,
   `tickets`     int(11) DEFAULT 1 COMMENT 'Nombre de tickets (plus de chances)',
   `created_at`  datetime DEFAULT CURRENT_TIMESTAMP,
+  `order_id` int(11) DEFAULT NULL,
+  `extra_data` JSON DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

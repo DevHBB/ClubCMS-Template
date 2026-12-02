@@ -130,6 +130,12 @@ ob_start();
   <div class="ac">
     <div class="ac-header"><h2>🖼️ Bannière principale (Hero)</h2></div>
     <div class="ac-body">
+      <?php if (class_exists('Theme') && Theme::on()): ?>
+      <div style="background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:10px;padding:.75rem 1rem;margin-bottom:1rem;font-size:.85rem;color:#0369a1">
+        Le nouveau design est actif : le grand titre, l'élément central et les effets se règlent dans
+        <a href="<?=u('/admin/config?tab=design')?>" style="font-weight:700">Design du site</a>. Sous-titre et boutons ci-dessous restent utilisés.
+      </div>
+      <?php endif; ?>
       <div class="form-row">
         <div class="fg span2"><label>Titre principal</label><input type="text" name="hero_title" value="<?=Helpers::e(Config::get('hero_title',Config::get('club_name','')))?>"></div>
         <div class="fg span2"><label>Sous-titre</label><input type="text" name="hero_subtitle" value="<?=Helpers::e(Config::get('hero_subtitle',''))?>"></div>

@@ -4,7 +4,7 @@
  * Compatible XAMPP : toutes les URLs = index.php?route=xxx
  */
 if (!defined('CC_ROOT'))    define('CC_ROOT', __DIR__);
-if (!defined('CC_VERSION')) define('CC_VERSION', '1.4.0');
+if (!defined('CC_VERSION')) define('CC_VERSION', '1.5.0');
 
 // ── Vérification config + BDD ────────────────────────────────
 if (!file_exists(__DIR__ . '/config/config.php')) {
@@ -22,6 +22,12 @@ try {
     // On redirige vers install.php pour reconfigurer
     header('Location: install.php?error=db'); exit;
 }
+
+// ── Classes ajoutées après l'installation (config.php n'est jamais remplacé par les mises à jour)
+require_once __DIR__ . '/core/Migrator.php';
+require_once __DIR__ . '/core/Theme.php';
+// ── Base à niveau automatiquement si schema.sql / migrations.php ont changé (mise à jour GitHub)
+Migrator::autoRun();
 
 Auth::startSession();
 // ── Tracking RGPD-friendly (pas de cookie, pas d'IP stockée) ──

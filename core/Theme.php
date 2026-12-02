@@ -1,0 +1,211 @@
+<?php
+/**
+ * ClubCMS — Design du site (styles « Holeshot » et « Night Race »)
+ * Tous les réglages sont dans cc_config (clés th_*), modifiables dans Admin > Paramètres > Design du site.
+ * Aucune table : rien à migrer.
+ */
+class Theme
+{
+    /** Valeurs par défaut (une valeur vide en base = on reprend celle-ci) */
+    public static function defaults(): array
+    {
+        $year = date('Y');
+        $city = Config::get('club_city', '');
+        return [
+            'style'         => 'holeshot',          // holeshot | nightrace | classic
+            'base'          => '#0e2a3f',           // teinte du fond sombre (Holeshot)
+            'fonts'         => 'theme',             // theme | custom (polices de l'onglet Apparence)
+            'center'        => '',                  // plate | wheel | image | logo | none ('' = selon le style)
+            'plate_mode'    => 'emblem',            // emblem | text
+            'plate_text'    => '1',
+            'plate_sub'     => '',
+            'emblem'        => '',                  // SVG/PNG envoyé dans l'admin
+            'center_image'  => '',
+            'hero_bg'       => '',                  // photo de fond facultative
+            'hero_bg_opacity' => '30',
+            'title'         => '',                  // une ligne par ligne de titre
+            'outline_last'  => '1',
+            'kicker'        => '',
+            'tag'           => 'MX',
+            'big'           => '',                  // grand texte en bas à droite (Holeshot)
+            'badge_small'   => 'Saison ' . $year,
+            'badge_big'     => 'Inscriptions ouvertes',
+            'marquee'       => '1',
+            'marquee_text'  => "Entraînements\nÉcole de pilotage\nCompétitions\nRoulage libre",
+            'events'        => '1',
+            'events_count'  => '2',
+            'countdown'     => '1',
+            'cd_source'     => 'auto',              // auto (planning) | manual
+            'cd_type'       => '',                  // type de créneau du planning ('' = tous)
+            'cd_date'       => '',
+            'cd_label'      => 'Prochain rendez-vous',
+            'cd_place'      => '',
+            'dust'          => '1',
+            'tracks'        => '1',
+            'hazard'        => '1',
+            'ghost'         => '1',
+            'ghost_text'    => '',
+            'tag_small'     => '',
+            'tag_big'       => '',
+            'stats_style'   => '1',
+            'nav_numbers'   => '1',
+            'reveal'        => '1',
+            'strip_emoji'   => '1',
+            'city'          => $city,
+        ];
+    }
+
+    public static function get(string $k): string
+    {
+        $d = self::defaults();
+        $v = Config::get('th_' . $k, null);
+        if ($v === null || $v === '') return (string)($d[$k] ?? '');
+        return (string)$v;
+    }
+
+    public static function style(): string
+    {
+        $s = self::get('style');
+        return in_array($s, ['holeshot', 'nightrace', 'classic'], true) ? $s : 'holeshot';
+    }
+
+    public static function on(): bool { return self::style() !== 'classic'; }
+
+    public static function center(): string
+    {
+        $c = self::get('center');
+        if (!in_array($c, ['plate', 'wheel', 'image', 'logo', 'none'], true)) {
+            $c = self::style() === 'nightrace' ? 'wheel' : 'plate';
+        }
+        if ($c === 'image' && !self::get('center_image')) $c = 'none';
+        return $c;
+    }
+
+    /** Lignes du grand titre de l'accueil */
+    public static function titleLines(): array
+    {
+        $t = trim(self::get('title'));
+        if ($t === '') $t = self::style() === 'nightrace' ? "Le club\nqui fait\ndu bruit." : "Plein\nGaz";
+        return array_values(array_filter(array_map('trim', preg_split('/\r?\n/', $t)), 'strlen'));
+    }
+
+    public static function lines(string $k): array
+    {
+        return array_values(array_filter(array_map('trim', preg_split('/\r?\n|,/', self::get($k))), 'strlen'));
+    }
+
+    /** Emblème de la plaque : SVG/PNG dédié, sinon logo du club */
+    public static function emblemUrl(): string
+    {
+        $e = self::get('emblem') ?: Config::get('logo', '');
+        return $e ? asset($e) : '';
+    }
+
+    /** Couleur de texte lisible sur la couleur d'accent */
+    public static function inkOn(string $hex): string
+    {
+        $hex = ltrim($hex, '#');
+        if (strlen($hex) === 3) $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+        if (strlen($hex) !== 6) return '#ffffff';
+        [$r, $g, $b] = [hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2))];
+        return (0.299 * $r + 0.587 * $g + 0.114 * $b) > 150 ? '#0b0f14' : '#ffffff';
+    }
+
+    /** Prochains créneaux publiés du planning */
+    public static function nextSlots(int $n): array
+    {
+        try {
+            $rows = Database::all("SELECT id,title,date_start,date_end,max_participants,members_only FROM cc_planning_slots
+                                   WHERE published=1 AND date_start>=NOW() ORDER BY date_start ASC LIMIT " . max(1, min(6, $n)));
+            foreach ($rows as &$r) {
+                $r['booked'] = 0;
+                if ((int)$r['max_participants'] > 0) {
+                    try {
+                        $r['booked'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_planning_bookings WHERE slot_id=? AND status<>'cancelled' AND is_waitlist=0", [$r['id']]);
+                    } catch (Throwable $e) {}
+                }
+            }
+            return $rows;
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /** Compte à rebours : ['ts'=>int,'label'=>..,'place'=>..] ou null */
+    public static function countdown(): ?array
+    {
+        if (self::get('countdown') !== '1') return null;
+        if (self::get('cd_source') === 'manual') {
+            $ts = strtotime(self::get('cd_date'));
+            if (!$ts || $ts < time()) return null;
+            return ['ts' => $ts, 'label' => self::get('cd_label'), 'place' => self::get('cd_place')];
+        }
+        try {
+            $type = self::get('cd_type');
+            $sql  = "SELECT title,date_start FROM cc_planning_slots WHERE published=1 AND date_start>NOW()";
+            $args = [];
+            if ($type !== '') { $sql .= " AND type=?"; $args[] = $type; }
+            $row = Database::one($sql . " ORDER BY date_start ASC LIMIT 1", $args);
+            if (!$row) return null;
+            return ['ts' => strtotime($row['date_start']), 'label' => self::get('cd_label'), 'place' => $row['title']];
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** Retire les emoji (pictogrammes) d'un HTML — les symboles d'interface (✓ ✕ ← →) sont conservés */
+    public static function stripEmoji(string $html): string
+    {
+        if (self::get('strip_emoji') !== '1') return $html;
+        $html = preg_replace('/[\x{1F000}-\x{1FAFF}][\x{FE0F}\x{200D}\x{1F3FB}-\x{1F3FF}]*/u', '', $html) ?? $html;
+        $html = preg_replace('/[\x{2600}-\x{27BF}\x{2B50}\x{2B55}\x{231A}\x{231B}\x{23F0}-\x{23F3}]\x{FE0F}/u', '', $html) ?? $html;
+        $html = preg_replace('/[\x{2705}\x{274C}\x{2728}\x{2757}\x{2753}\x{2B50}\x{26A1}\x{23F0}\x{23F3}\x{231B}\x{26D4}\x{2614}\x{26BD}\x{26BE}\x{26F3}\x{26FA}\x{2615}]/u', '', $html) ?? $html;
+        return str_replace(["\u{FE0F}", "\u{200D}"], '', $html);
+    }
+
+    /** Icônes SVG (trait) — remplacent les emoji */
+    public static function icon(string $name, int $size = 18): string
+    {
+        $p = [
+            'user'     => '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+            'card'     => '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M14 10h4M14 13h3"/>',
+            'download' => '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+            'box'      => '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/>',
+            'hands'    => '<path d="M7 11l3-3a2 2 0 013 0l4 4M4 13l4 4c1 1 2.5 1 3.5 0L18 11M2 12l3-3M22 12l-3-3"/>',
+            'calendar' => '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+            'file'     => '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>',
+            'settings' => '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+            'logout'   => '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
+            'cart'     => '<path d="M3 4h2l2.5 11h11L21 7H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>',
+            'tag'      => '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
+            'mail'     => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+            'phone'    => '<path d="M5 4h4l2 5-3 2a11 11 0 005 5l2-3 5 2v4a2 2 0 01-2 2A17 17 0 013 6a2 2 0 012-2z"/>',
+            'pin'      => '<path d="M12 21s7-6.2 7-12a7 7 0 10-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+            'globe'    => '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
+            'arrow'    => '<path d="M5 12h14M13 6l6 6-6 6"/>',
+            'plus'     => '<path d="M12 5v14M5 12h14"/>',
+            'chevron'  => '<path d="M6 9l6 6 6-6"/>',
+            'left'     => '<path d="M15 6l-6 6 6 6"/>',
+            'right'    => '<path d="M9 6l6 6-6 6"/>',
+            'close'    => '<path d="M6 6l12 12M18 6L6 18"/>',
+            'clock'    => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+            'users'    => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5M16 4.5a3.5 3.5 0 010 7M18 15c2 .6 3.2 2.2 3.8 5"/>',
+            'play'     => '<path d="M8 5l11 7-11 7z" fill="currentColor"/>',
+            'shield'   => '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+            'flag'     => '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+            'send'     => '<path d="M4 12l16-8-6 16-3-7z"/>',
+            'cookie'   => '<path d="M12 3a9 9 0 109 9 3 3 0 01-3-3 3 3 0 01-3-3 3 3 0 01-3-3z"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="14" cy="15" r="1" fill="currentColor"/><circle cx="10" cy="16.5" r="1" fill="currentColor"/>',
+        ];
+        $d = $p[$name] ?? $p['arrow'];
+        return '<svg class="ic" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $d . '</svg>';
+    }
+
+    /** Polices Google du style choisi */
+    public static function fontsUrl(): string
+    {
+        if (self::get('fonts') === 'custom') return '';
+        return self::style() === 'nightrace'
+            ? 'https://fonts.googleapis.com/css2?family=Anton&family=Space+Grotesk:wght@400;500;600;700&display=swap'
+            : 'https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Inter:wght@400;500;600;700&display=swap';
+    }
+}

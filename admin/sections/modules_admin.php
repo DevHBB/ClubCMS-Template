@@ -52,6 +52,9 @@ if ($section === 'modules') {
 if ($section === 'config') {
     Auth::require('superadmin');
 
+    // ── Handler : Design du site ─────────────────────────────
+    include __DIR__ . '/design_save.php';
+
     // ── Handler : accès inscription/connexion ────────────────
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf() && isset($_POST['save_access_settings'])) {
         Config::set('allow_register', isset($_POST['allow_register']) ? '1' : '0', 'auth');
@@ -94,8 +97,12 @@ if ($section === 'config') {
         foreach(['cookie_text','cookie_link_label','cookie_link_url'] as $ck) {
             if(isset($_POST[$ck])) Config::set($ck, Helpers::sanitize($_POST[$ck]), $group);
         }
-        foreach ($checkboxes as $cb) {
-            Config::set($cb, isset($_POST[$cb]) ? '1' : '0', $group);
+        // Ces cases n'existent que dans l'onglet « Général » : on ne les remet à 0 que quand c'est lui qu'on enregistre
+        // (avant : enregistrer Emails, Paiements ou Apparence désactivait le bandeau cookies, la maintenance, les notifications...)
+        if (isset($_POST['club_name'])) {
+            foreach (array_diff($checkboxes, ['shop_invoice_auto','shop_wallet_pay']) as $cb) {
+                Config::set($cb, isset($_POST[$cb]) ? '1' : '0', $group);
+            }
         }
         // Champs sociaux
         foreach(['social_facebook','social_instagram','social_twitter','social_youtube','weather_city'] as $sk) {
@@ -135,7 +142,7 @@ if ($section === 'config') {
     ?>
     <div class="page-head"><h1>⚙️ Paramètres</h1></div>
     <div style="display:flex;gap:.35rem;margin-bottom:1.25rem;flex-wrap:wrap">
-      <?php foreach(['general'=>'Général','appearance'=>'Apparence','email'=>'Emails','payments'=>'Paiements','registration'=>'📋 Inscription','membercard'=>'🪪 Carte membre'] as $k=>$l): ?>
+      <?php foreach(['general'=>'Général','design'=>'🎨 Design du site','appearance'=>'Apparence','email'=>'Emails','payments'=>'Paiements','registration'=>'📋 Inscription','membercard'=>'🪪 Carte membre'] as $k=>$l): ?>
         <a href="<?=u('/admin/config?tab='.$k)?>" class="btn <?=$tab===$k?'btn-primary':'btn-ghost'?>"><?=$l?></a>
       <?php endforeach; ?>
     </div>
@@ -206,6 +213,9 @@ if ($section === 'config') {
       </div>
       <div style="display:flex;justify-content:flex-end"><button type="submit" name="save_config" class="btn btn-primary">💾 Sauvegarder</button></div>
     </div></form>
+
+    <?php elseif($tab==='design'): ?>
+    <?php include __DIR__ . '/design_tab.php'; ?>
 
     <?php elseif($tab==='appearance'): ?>
     <form method="post" enctype="multipart/form-data" class="ac"><div class="ac-body"><?=Auth::csrfField()?><input type="hidden" name="group" value="general">
