@@ -200,7 +200,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && Auth::verifyCsrf() && isset($_POST['r
         $updateSteps[] = ['ok'=>true, 'msg'=>"Racine ZIP : $rootDir ✓"];
 
         // Fichiers/dossiers protégés (jamais écrasés)
-        $protected = ['config'.DIRECTORY_SEPARATOR.'config.php', 'uploads', 'install.php'];
+        $protected = ['config/config.php', 'uploads', 'install.php', '.htaccess'];
 
         // Copier récursivement
         $copied = 0; $failed = 0;
@@ -209,7 +209,10 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && Auth::verifyCsrf() && isset($_POST['r
             foreach (scandir($src) as $item) {
                 if ($item==='.' || $item==='..') continue;
                 $rel = ltrim(str_replace($base, '', $dst).DIRECTORY_SEPARATOR.$item, DIRECTORY_SEPARATOR);
-                foreach ($prot as $p) { if (str_starts_with($rel, $p)) return; }
+                // Élément protégé : on le saute et on CONTINUE avec les suivants
+                // (avant : « return » arrêtait toute la copie dès install.php → templates/, modules/... jamais mis à jour)
+                $rel = str_replace(DIRECTORY_SEPARATOR, '/', $rel);
+                foreach ($prot as $p) { if ($rel === $p || str_starts_with($rel, rtrim($p, '/') . '/')) continue 2; }
                 $s = $src.DIRECTORY_SEPARATOR.$item;
                 $d = $dst.DIRECTORY_SEPARATOR.$item;
                 if (is_dir($s))  ccCopyDir($s, $d, $prot, $base, $ok, $ko);
