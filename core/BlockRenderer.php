@@ -87,8 +87,14 @@ class BlockRenderer {
     // ── PARAGRAPHE ───────────────────────────────────────────────
     private static function p_paragraph(array $b, string $wrap): string {
         $content = $b['content'] ?? '';
-        if (empty(trim(strip_tags($content)))) return '';
-        return '<div style="margin-bottom:1.75rem;line-height:1.85;font-size:1rem">'.$content.'</div>';
+        if (trim(strip_tags($content)) === '' && !preg_match('/<(img|table|hr|iframe)/i', $content)) return '';
+        static $css = false;
+        $style = '';
+        if (!$css) {
+            $css = true;
+            $style = '<style>.cc-rte{display:flow-root;margin-bottom:1.75rem;line-height:1.85;font-size:1rem}.cc-rte p{margin:0 0 1rem}.cc-rte h2,.cc-rte h3,.cc-rte h4{font-family:var(--font-heading);line-height:1.1;margin:1.6rem 0 .7rem}.cc-rte h2{font-size:clamp(1.6rem,3vw,2.2rem)}.cc-rte h3{font-size:1.45rem}.cc-rte h4{font-size:1.15rem}.cc-rte a:not([style]){color:var(--accent,var(--color-primary));font-weight:600}.cc-rte img{max-width:100%;height:auto}.cc-rte blockquote{margin:1.25rem 0;padding:.8rem 1.2rem;border-left:4px solid var(--accent,var(--color-primary));background:rgba(127,127,127,.08);border-radius:0 12px 12px 0;font-style:italic}.cc-rte ul,.cc-rte ol{padding-left:1.4rem;margin:0 0 1rem}.cc-rte table{width:100%;border-collapse:collapse}.cc-rte-tw{overflow-x:auto}@media(max-width:640px){.cc-rte img[style*="float"]{float:none!important;width:100%!important;margin:1rem 0!important}}</style>';
+        }
+        return $style.'<div class="cc-rte">'.$content.'</div>';
     }
 
     // ── TITRE ────────────────────────────────────────────────────
@@ -574,6 +580,20 @@ class BlockRenderer {
         return $out;
     }
 
+    /** Texte brut d'un contenu en blocs (JSON) ou en HTML, pour les résumés */
+    public static function plainText(string $content): string {
+        $data = json_decode($content, true);
+        if (!is_array($data)) return trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($content), ENT_QUOTES, 'UTF-8')));
+        $parts = [];
+        array_walk_recursive($data, function ($v, $k) use (&$parts) {
+            if (!is_string($v) || in_array($k, ['type','layout','align','level','style','url','image','src','color','bg','icon','size','button_url','count'], true)) return;
+            if (preg_match('~^(#|https?://|/|assets/)~', $v) || mb_strlen(strip_tags($v)) < 3) return;
+            $parts[] = $v;
+        });
+        $t = html_entity_decode(strip_tags(implode(' ', preg_replace('/<(br|\/p|\/h\d|\/li)[^>]*>/i', ' ', $parts))), ENT_QUOTES, 'UTF-8');
+        return trim(preg_replace('/\s+/u', ' ', $t));
+    }
+
     /** Derniers articles — cartes avec image, mise en page « À la une », grille ou liste */
     private static bool $artCss = false;
     private static function p_latest_articles(array $b, string $wrap): string {
@@ -601,13 +621,15 @@ class BlockRenderer {
 .cc-arts-g{display:grid;gap:1.25rem}
 .cc-arts-g.featured{grid-template-columns:1.35fr 1fr;grid-auto-rows:1fr}
 .cc-arts-g.featured .cc-art:first-child{grid-row:span 2}
+.cc-arts-g.featured.n1{grid-template-columns:1fr}.cc-arts-g.featured.n1 .cc-art{min-height:440px}.cc-arts-g.featured.n1 .cc-art-body{max-width:760px}
+.cc-arts-g.featured.n2{grid-auto-rows:minmax(200px,auto)}
 .cc-arts-g.grid{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}.cc-arts-g.grid .cc-art{min-height:380px}
 .cc-arts-g.list{grid-template-columns:1fr}
 .cc-art{position:relative;display:flex;flex-direction:column;min-height:300px;border-radius:20px;overflow:hidden;color:#fff!important;text-decoration:none!important;background:var(--k);isolation:isolate;box-shadow:0 10px 30px rgba(10,20,30,.12);transition:transform .35s cubic-bezier(.2,.9,.2,1),box-shadow .35s}
 .cc-art:hover{transform:translateY(-6px);box-shadow:0 24px 50px rgba(10,20,30,.22)}
 .cc-art-img{position:absolute;inset:0;z-index:-2;background-size:cover;background-position:center;transition:transform .8s cubic-bezier(.2,.9,.2,1)}
 .cc-art:hover .cc-art-img{transform:scale(1.07)}
-.cc-art::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(0,0,0,.15) 0%,rgba(0,0,0,0) 22%,rgba(0,0,0,.55) 52%,rgba(0,0,0,.92))}
+.cc-art::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(5,10,18,.35) 0%,rgba(5,10,18,.05) 25%,rgba(5,10,18,.6) 50%,rgba(5,10,18,.94) 72%,rgba(5,10,18,.97))}
 .cc-art.noimg .cc-art-img{background:radial-gradient(70% 90% at 85% 10%,color-mix(in srgb,var(--a) 55%,transparent),transparent 65%),var(--k)}
 .cc-art.noimg .cc-art-img::before{content:"";position:absolute;inset:0;opacity:.09;background:repeating-linear-gradient(-55deg,transparent 0 22px,#fff 22px 24px)}
 .cc-art.noimg .cc-art-img::after{content:attr(data-l);position:absolute;right:-.06em;top:-.18em;font-family:var(--font-heading);font-size:13rem;line-height:1;color:transparent;-webkit-text-stroke:2px rgba(255,255,255,.14);text-transform:uppercase}
@@ -616,8 +638,8 @@ class BlockRenderer {
 .cc-art-date{display:flex;flex-direction:column;align-items:center;min-width:52px;padding:.4rem .5rem;border-radius:12px;background:rgba(255,255,255,.14);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.2)}
 .cc-art-date b{font-family:var(--font-heading);font-size:1.5rem;line-height:1}
 .cc-art-date small{font-size:.62rem;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
-.cc-art-body{margin-top:auto;padding:1.3rem}
-.cc-art h3{text-shadow:0 2px 14px rgba(0,0,0,.45);margin:0;font-family:var(--font-heading);font-size:clamp(1.35rem,2vw,1.7rem);line-height:1.02;text-transform:uppercase;letter-spacing:.01em;color:#fff}
+.cc-art-body{margin-top:auto;padding:1.3rem;position:relative}
+.cc-art h3{text-shadow:0 2px 10px rgba(0,0,0,.8),0 0 2px rgba(0,0,0,.6);margin:0;font-family:var(--font-heading);font-size:clamp(1.35rem,2vw,1.7rem);line-height:1.02;text-transform:uppercase;letter-spacing:.01em;color:#fff}
 .cc-arts-g.featured .cc-art:first-child h3{font-size:clamp(1.8rem,3.2vw,2.8rem)}
 .cc-art p{margin:.6rem 0 0;font-size:.9rem;line-height:1.5;color:rgba(255,255,255,.8);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cc-art-more{display:inline-flex;align-items:center;gap:.55rem;margin-top:1rem;font-size:.82rem;font-weight:700}
@@ -643,11 +665,11 @@ class BlockRenderer {
         $out .= '<div ' . $wrap . '><section class="cc-arts">';
         $out .= '<div class="cc-arts-h"><h2>' . $title . '</h2>';
         if ($btnTxt !== '' && $btnUrl !== '') $out .= '<a class="cc-arts-all" href="' . u($btnUrl) . '">' . htmlspecialchars($btnTxt) . $arrow . '</a>';
-        $out .= '</div><div class="cc-arts-g ' . $layout . '">';
+        $out .= '</div><div class="cc-arts-g ' . $layout . ' n' . min(3, count($arts)) . '">';
         foreach ($arts as $a) {
             $ts    = strtotime($a['created_at']);
             $img   = !empty($a['cover']) ? asset($a['cover']) : '';
-            $ex    = trim((string)($a['excerpt'] ?: strip_tags((string)$a['content'])));
+            $ex    = trim((string)($a['excerpt'] ?: self::plainText((string)$a['content'])));
             $ex    = $ex !== '' ? Helpers::excerpt($ex, 140) : '';
             $first = mb_strtoupper(mb_substr(trim($a['title']), 0, 1));
             $out .= '<a class="cc-art' . ($img ? '' : ' noimg') . '" href="' . u('/' . $a['slug']) . '">'

@@ -75,6 +75,7 @@ $map = [
     'update'     => 'update_admin',
     'popup'      => 'popup_admin',
     'benevole'   => 'benevole_admin',
+    'rteupload'  => 'rte_upload',
 ];
 
 $file = $map[$section] ?? 'dashboard';

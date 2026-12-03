@@ -509,3 +509,5 @@ document.querySelectorAll('form').forEach(function(form) {
   });
 });
 </script>
+<script>window.RTE_CFG = { upload: <?=json_encode(u('/admin/rteupload'))?> };</script>
+<script src="<?=asset('assets/js/rte.js')?>?v=<?=CC_VERSION?>"></script>
