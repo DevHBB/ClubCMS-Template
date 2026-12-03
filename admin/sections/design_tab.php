@@ -11,6 +11,12 @@ $acc = Config::get('primary_color', '#1d4ed8');
 $types = [];
 try { $types = Database::all("SELECT slug,label FROM cc_planning_types ORDER BY sort_order"); } catch (Throwable $e) {}
 $thumb = fn($n) => asset('assets/img/design/' . $n . '.jpg');
+$heroBg = Theme::get('hero_bg') ?: Config::get('hero_image', '');
+// Sélecteur de couleur + champ texte synchronisés
+$col = function (string $name, string $val, string $ph = '') {
+    $v = Helpers::e($val);
+    return '<div class="ds-colr"><input type="color" value="' . ($v !== '' ? $v : '#000000') . '" oninput="this.nextElementSibling.value=this.value"><input class="ds-t" name="' . $name . '" value="' . $v . '"' . ($ph ? ' placeholder="' . Helpers::e($ph) . '"' : '') . ' oninput="if(/^#[0-9a-fA-F]{6}$/.test(this.value))this.previousElementSibling.value=this.value"></div>';
+};
 $ok = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5"><path d="M5 13l4 4L19 7"/></svg>';
 $sw = function (string $name, array $list, string $cur) {
     $h = '<div class="ds-sw">'; $found = false;
@@ -71,6 +77,23 @@ $sw = function (string $name, array $list, string $cur) {
 .ds-sx i::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.2s}
 .ds-sx input:checked+i{background:#16a34a}.ds-sx input:checked+i::after{left:23px}
 .ds-only{display:none}
+.ds:not([data-style=classic]) .only-theme,.ds[data-style=classic] .only-classic{display:block}
+.ds[data-style=classic] .only-hs,.ds[data-style=classic] .only-nr{display:none!important}
+.ds[data-center=plate] .only-emb,.ds[data-center=logo] .only-emb{display:block}
+.fonts-custom{display:none}
+.ds[data-style=classic] .only-theme-inline{display:none}
+.ds[data-style=classic] .fonts-custom,.ds[data-fonts=custom] .fonts-custom{display:grid}
+.ds>div:first-child{counter-reset:st}
+.ds-step:not(.ds-only),.ds:not([data-style=classic]) .ds-step.only-theme{counter-increment:st}
+.ds-step h2 i::before{content:counter(st)}
+.ds p.ds-s{color:#94a3b8;font-size:12.5px}
+.ds-intro{background:#eef6ff;border:1px solid #cfe3fb;color:#1e3a5f;border-radius:14px;padding:12px 16px;font-size:13.5px;margin:0 0 16px}
+.ds-colr{display:flex;gap:8px;align-items:center}
+.ds-colr input[type=color]{width:46px;height:40px;border:1.5px solid #e2e8f0;border-radius:10px;padding:2px;flex:none;cursor:pointer}
+.ds-adv summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ds-adv summary::-webkit-details-marker{display:none}
+.ds-adv summary span{color:#94a3b8;font-size:12.5px}
+.ds-adv[open] summary{margin-bottom:14px}
 .ds[data-style=holeshot] .only-hs,.ds[data-style=nightrace] .only-nr{display:block}
 .ds[data-center=plate] .only-plate,.ds[data-center=image] .only-image{display:block}
 .ds-prev{position:sticky;top:16px;background:#0f172a;border-radius:18px;padding:14px;color:#fff}
@@ -89,13 +112,15 @@ $sw = function (string $name, array $list, string $cur) {
 @media(max-width:640px){.ds-grid{grid-template-columns:1fr}.ds-hint{margin-left:0}.ds-step{padding:16px}}
 </style>
 
-<form method="post" enctype="multipart/form-data" class="ds" id="ds" data-style="<?=$sty?>" data-center="<?=$cen?>">
+<form method="post" enctype="multipart/form-data" class="ds" id="ds" data-style="<?=$sty?>" data-center="<?=$cen?>" data-fonts="<?=Helpers::e(Theme::get('fonts'))?>">
   <?=Auth::csrfField()?>
   <input type="hidden" name="save_design" value="1">
   <div>
-    <!-- 1. Style -->
+    <p class="ds-intro">Tout l'aspect du site se règle sur cette page. Les options affichées s'adaptent au style choisi : seules celles qui servent apparaissent.</p>
+
+    <!-- Style -->
     <section class="ds-step">
-      <h2><i>1</i>Choisissez un style</h2>
+      <h2><i></i>Choisissez un style</h2>
       <p class="ds-hint">L'ambiance générale : menu, page d'accueil, en-têtes des pages et bas de page. Toutes les pages du site suivent.</p>
       <div class="ds-cards">
         <?php foreach (['holeshot'=>['Holeshot','Verre dépoli, plaque flottante, cartes du planning'],
@@ -108,30 +133,69 @@ $sw = function (string $name, array $list, string $cur) {
       </div>
     </section>
 
-    <!-- 2. Couleurs -->
+    <!-- Logo et couleurs -->
     <section class="ds-step">
-      <h2><i>2</i>Couleurs du club</h2>
-      <p class="ds-hint">La couleur principale sert pour les boutons, le menu, les bandeaux. Le texte posé dessus devient automatiquement noir ou blanc pour rester lisible.</p>
+      <h2><i></i>Logo et couleurs du club</h2>
+      <p class="ds-hint">Le logo est utilisé partout : menu, carte de membre, factures et e-mails.</p>
+      <div class="ds-grid">
+        <div>
+          <label class="ds-f">Logo du club</label>
+          <label class="ds-drop"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
+            <?php if (Config::get('logo')): ?><img src="<?=asset(Config::get('logo'))?>" alt=""><?php else: ?><span class="ds-pi"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></span><?php endif; ?>
+            <span><b>Choisir un fichier</b><br>PNG ou JPG (format lu par la carte de membre et les factures).</span></label>
+        </div>
+        <div class="ds-only only-theme">
+          <label class="ds-f">Version HD du logo pour le menu (facultatif)</label>
+          <label class="ds-drop"><input type="file" name="th_nav_logo" accept=".svg,image/svg+xml,image/png,image/webp,image/jpeg">
+            <?php if (Theme::get('nav_logo')): ?><img src="<?=asset(Theme::get('nav_logo'))?>" alt=""><?php else: ?><span class="ds-pi"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></span><?php endif; ?>
+            <span><b>Choisir un fichier</b><br>SVG ou grand PNG : plus net en haut du site. Si présent, il remplace le logo dans le menu.</span></label>
+          <?php if (Theme::get('nav_logo')): ?><label class="ds-rm"><input type="checkbox" name="th_nav_logo_remove" value="1"> Retirer la version HD</label><?php endif; ?>
+        </div>
+      </div>
+      <label class="ds-f" style="margin-top:20px">Couleur principale</label>
+      <p class="ds-s" style="margin:-2px 0 10px">Boutons, menu, bandeaux. Le texte posé dessus devient noir ou blanc tout seul pour rester lisible.</p>
       <?=$sw('primary_color', ['#e3122d'=>'Rouge','#ff5a1f'=>'Orange','#ffcc00'=>'Jaune','#c6ff00'=>'Fluo','#16c172'=>'Vert','#2f7bff'=>'Bleu','#8b5cf6'=>'Violet','#ff2d8a'=>'Rose'], $acc)?>
       <div class="ds-only only-hs" style="margin-top:20px">
         <label class="ds-f">Couleur du fond (style Holeshot)</label>
         <?=$sw('th_base', ['#0e2a3f'=>'Marine','#1d1f2b'=>'Nuit','#2b0f18'=>'Bordeaux','#10261a'=>'Forêt','#232323'=>'Anthracite','#1a1033'=>'Prune'], Theme::get('base'))?>
       </div>
+      <div class="ds-grid" style="margin-top:20px">
+        <div><label class="ds-f">Couleur secondaire</label><?=$col('secondary_color', Config::get('secondary_color','#f59e0b'))?><small class="ds-s">Petits détails : sport du club dans le pied de page, étiquettes…</small></div>
+      </div>
     </section>
 
-    <!-- 3. Accueil -->
+    <!-- Polices -->
     <section class="ds-step">
-      <h2><i>3</i>Textes de l'accueil</h2>
-      <p class="ds-hint">Le grand titre : une ligne par ligne. La dernière ligne peut s'afficher en contour.</p>
+      <h2><i></i>Polices d'écriture</h2>
+      <div class="ds-only only-theme" style="margin-bottom:14px">
+        <select class="ds-t" name="th_fonts" id="ds-fonts">
+          <option value="theme" <?=Theme::get('fonts')==='theme'?'selected':''?>>Celles du style choisi (conseillé)</option>
+          <option value="custom" <?=Theme::get('fonts')==='custom'?'selected':''?>>Je choisis mes polices</option>
+        </select>
+      </div>
+      <div class="ds-grid fonts-custom">
+        <div><label class="ds-f">Police des titres</label><input class="ds-t" name="font_heading" value="<?=Helpers::e(Config::get('font_heading','Bebas Neue'))?>" list="ds-fh"></div>
+        <div><label class="ds-f">Police du texte</label><input class="ds-t" name="font_body" value="<?=Helpers::e(Config::get('font_body','DM Sans'))?>" list="ds-fb"></div>
+        <small class="ds-s full">Nom exact d'une police Google Fonts (ex. Bebas Neue, Anton, Oswald, Inter, DM Sans).</small>
+        <datalist id="ds-fh"><option>Bebas Neue</option><option>Anton</option><option>Oswald</option><option>Big Shoulders Display</option><option>Teko</option><option>Russo One</option></datalist>
+        <datalist id="ds-fb"><option>DM Sans</option><option>Inter</option><option>Space Grotesk</option><option>Roboto</option><option>Montserrat</option><option>Poppins</option></datalist>
+      </div>
+    </section>
+
+    <!-- Textes de l'accueil -->
+    <section class="ds-step">
+      <h2><i></i>Textes de la page d'accueil</h2>
       <div class="ds-grid">
-        <div><label class="ds-f">Grand titre</label><textarea class="ds-t" name="th_title" rows="3" placeholder="<?=$sty==='nightrace'?"Le club\nqui fait\ndu bruit.":"Plein\nGaz"?>"><?=Helpers::e(Config::get('th_title',''))?></textarea>
+        <div class="ds-only only-theme"><label class="ds-f">Grand titre</label><textarea class="ds-t" name="th_title" rows="3" placeholder="<?=$sty==='nightrace'?"Le club\nqui fait\ndu bruit.":"Plein\nGaz"?>"><?=Helpers::e(Config::get('th_title',''))?></textarea>
+          <small class="ds-s">Une ligne par ligne de titre.</small>
           <label class="ds-f" style="display:flex;align-items:center;gap:8px;margin-top:8px;font-weight:500"><input type="checkbox" name="th_outline_last" value="1" <?=$on('outline_last')?>> Dernière ligne en contour</label></div>
-        <div><label class="ds-f">Petit texte au-dessus du titre</label><input class="ds-t" name="th_kicker" value="<?=Helpers::e(Config::get('th_kicker',''))?>" placeholder="<?=Helpers::e(Config::get('club_name',''))?>">
+        <div class="ds-only only-classic"><label class="ds-f">Titre de la bannière</label><input class="ds-t" name="hero_title" value="<?=Helpers::e(Config::get('hero_title', Config::get('club_name','')))?>"></div>
+        <div class="ds-only only-theme"><label class="ds-f">Petit texte au-dessus du titre</label><input class="ds-t" name="th_kicker" value="<?=Helpers::e(Config::get('th_kicker',''))?>" placeholder="<?=Helpers::e(Config::get('club_name',''))?>">
           <div class="ds-only only-nr" style="margin-top:10px"><label class="ds-f">Étiquette colorée</label><input class="ds-t" name="th_tag" value="<?=$T('tag')?>" maxlength="12"></div></div>
         <div class="full"><label class="ds-f">Phrase de présentation</label><textarea class="ds-t" name="hero_subtitle" rows="2"><?=Helpers::e(Config::get('hero_subtitle',''))?></textarea></div>
         <div><label class="ds-f">Bouton principal — texte</label><input class="ds-t" name="hero_btn1_label" value="<?=Helpers::e(Config::get('hero_btn1_label','Mon espace'))?>" placeholder="Ex. Rejoindre le club"><small class="ds-s">Vide = pas de bouton.</small></div>
         <div><label class="ds-f">Bouton principal — lien</label><input class="ds-t" name="hero_btn1_url" value="<?=Helpers::e(Config::get('hero_btn1_url','/membre'))?>"></div>
-        <div><label class="ds-f">Deuxième bouton — texte</label><input class="ds-t" name="hero_btn2_label" value="<?=Helpers::e(Config::get('hero_btn2_label','Planning'))?>"><small class="ds-s">Laissez vide pour le masquer.</small></div>
+        <div><label class="ds-f">Deuxième bouton — texte</label><input class="ds-t" name="hero_btn2_label" value="<?=Helpers::e(Config::get('hero_btn2_label','Planning'))?>"><small class="ds-s">Vide = pas de bouton.</small></div>
         <div><label class="ds-f">Deuxième bouton — lien</label><input class="ds-t" name="hero_btn2_url" value="<?=Helpers::e(Config::get('hero_btn2_url','/planning'))?>"></div>
         <div class="ds-only only-hs"><label class="ds-f">Grand texte en bas à droite</label><textarea class="ds-t" name="th_big" rows="2" placeholder="Terrain&#10;<?=Helpers::e(Config::get('club_city','Ma ville'))?>"><?=$T('big')?></textarea><small class="ds-s">1 ou 2 lignes. Vide = rien.</small></div>
         <div class="ds-only only-hs"><label class="ds-f">Badge en bas à gauche</label><input class="ds-t" name="th_badge_small" value="<?=$T('badge_small')?>" style="margin-bottom:8px"><input class="ds-t" name="th_badge_big" value="<?=Helpers::e(Config::get('th_badge_big','Inscriptions ouvertes'))?>"><small class="ds-s">Vide = pas de badge.</small></div>
@@ -140,10 +204,26 @@ $sw = function (string $name, array $list, string $cur) {
       </div>
     </section>
 
-    <!-- 4. Élément central -->
+    <!-- Images de la bannière -->
     <section class="ds-step">
-      <h2><i>4</i>Élément central de l'accueil</h2>
-      <p class="ds-hint">Ce qui flotte au milieu de la bannière et réagit à la souris.</p>
+      <h2><i></i>Images de la bannière d'accueil</h2>
+      <div class="ds-grid">
+        <div>
+          <label class="ds-f">Photo de fond</label>
+          <label class="ds-drop"><input type="file" name="th_hero_bg" accept="image/png,image/webp,image/jpeg">
+            <?php if ($heroBg): ?><img src="<?=asset($heroBg)?>" alt="" style="object-fit:cover"><?php else: ?><span class="ds-pi"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg></span><?php endif; ?>
+            <span><b>Choisir une photo</b><br>Facultatif. <span class="only-theme-inline">Elle se fond dans les couleurs du style.</span></span></label>
+          <?php if ($heroBg): ?><label class="ds-rm"><input type="checkbox" name="th_hero_bg_remove" value="1"> Retirer la photo</label><?php endif; ?>
+          <div class="ds-only only-theme">
+            <label class="ds-f" style="margin-top:10px">Visibilité de la photo : <span id="ds-op"><?=$T('hero_bg_opacity')?></span> %</label>
+            <input type="range" name="th_hero_bg_opacity" min="5" max="100" value="<?=$T('hero_bg_opacity')?>" oninput="document.getElementById('ds-op').textContent=this.value" style="width:100%">
+          </div>
+        </div>
+      </div>
+
+      <div class="ds-only only-theme" style="margin-top:22px">
+        <label class="ds-f">Élément au centre de la bannière</label>
+        <p class="ds-s" style="margin:-2px 0 10px">Il flotte au milieu et réagit à la souris.</p>
       <div class="ds-cards ds-mini">
         <?php foreach (['plate'=>['Plaque','Avec votre logo ou un numéro','<svg width="40" height="46" viewBox="0 0 400 460"><path d="M60 40 Q200 -6 340 40 L376 300 Q380 380 300 420 Q200 470 100 420 Q20 380 24 300Z" fill="#e2e8f0" stroke="#0f172a" stroke-width="16"/></svg>'],
                         'wheel'=>['Roue','Une roue à crampons qui tourne','<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#0f172a" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 5v5M12 14v5M5 12h5M14 12h5"/></svg>'],
@@ -155,57 +235,42 @@ $sw = function (string $name, array $list, string $cur) {
         <?php endforeach; ?>
       </div>
 
-      <div class="ds-only only-plate" style="margin-top:18px">
-        <div class="ds-grid">
-          <div class="full"><label class="ds-f">Sur la plaque</label>
-            <select class="ds-t" name="th_plate_mode">
-              <option value="emblem" <?=Theme::get('plate_mode')==='emblem'?'selected':''?>>Le logo / emblème du club</option>
-              <option value="text" <?=Theme::get('plate_mode')==='text'?'selected':''?>>Un numéro (ou un texte court)</option>
-            </select></div>
-          <div><label class="ds-f">Numéro</label><input class="ds-t" name="th_plate_text" value="<?=$T('plate_text')?>" maxlength="4"></div>
-          <div><label class="ds-f">Texte du bandeau bas de la plaque</label><input class="ds-t" name="th_plate_sub" value="<?=Helpers::e(Config::get('th_plate_sub',''))?>" maxlength="20" placeholder="CABANNAIS"><small class="ds-s">Vide = bandeau sans texte.</small></div>
-          <div><label class="ds-f">Couleur des bandeaux de la plaque</label><div style="display:flex;gap:8px;align-items:center"><input type="color" value="<?=Helpers::e(Theme::get('plate_band') ?: $acc)?>" oninput="this.nextElementSibling.value=this.value" style="width:46px;height:40px;border:1.5px solid #e2e8f0;border-radius:10px;padding:2px"><input class="ds-t" name="th_plate_band" value="<?=Helpers::e(Theme::get('plate_band'))?>" placeholder="Couleur du club"></div><small class="ds-s">Vide = couleur du club.</small></div>
-          <div><label class="ds-f">Couleur du fond de la plaque</label><div style="display:flex;gap:8px;align-items:center"><input type="color" value="<?=Helpers::e(Theme::get('plate_bg'))?>" oninput="this.nextElementSibling.value=this.value" style="width:46px;height:40px;border:1.5px solid #e2e8f0;border-radius:10px;padding:2px"><input class="ds-t" name="th_plate_bg" value="<?=Helpers::e(Theme::get('plate_bg'))?>"></div></div>
+        <div class="ds-only only-plate" style="margin-top:18px">
+          <div class="ds-grid">
+            <div class="full"><label class="ds-f">Sur la plaque</label>
+              <select class="ds-t" name="th_plate_mode">
+                <option value="emblem" <?=Theme::get('plate_mode')==='emblem'?'selected':''?>>L'emblème du club</option>
+                <option value="text" <?=Theme::get('plate_mode')==='text'?'selected':''?>>Un numéro (ou un texte court)</option>
+              </select></div>
+            <div><label class="ds-f">Numéro</label><input class="ds-t" name="th_plate_text" value="<?=$T('plate_text')?>" maxlength="4"></div>
+            <div><label class="ds-f">Texte du bandeau bas</label><input class="ds-t" name="th_plate_sub" value="<?=$T('plate_sub')?>" maxlength="20"><small class="ds-s">Vide = bandeau sans texte.</small></div>
+            <div><label class="ds-f">Couleur des bandeaux</label><?=$col('th_plate_band', Theme::get('plate_band'), 'Couleur du club')?><small class="ds-s">Vide = couleur du club.</small></div>
+            <div><label class="ds-f">Couleur du fond de la plaque</label><?=$col('th_plate_bg', Theme::get('plate_bg'))?></div>
+          </div>
         </div>
-      </div>
 
-      <div class="ds-grid" style="margin-top:18px">
-        <div>
-          <label class="ds-f">Emblème HD (plaque et « logo seul »)</label>
-          <label class="ds-drop"><input type="file" name="th_emblem" accept=".svg,image/svg+xml,image/png,image/webp,image/jpeg">
-            <?php if (Theme::get('emblem')): ?><img src="<?=asset(Theme::get('emblem'))?>" alt=""><?php else: ?><span class="ds-pi"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></span><?php endif; ?>
-            <span><b>Choisir un fichier</b><br>SVG conseillé, ou PNG transparent d'au moins 1200 px. Idéal : un blason plutôt haut que large. Sans fichier : le logo du club.</span></label>
-          <?php if (Theme::get('emblem')): ?><label class="ds-rm"><input type="checkbox" name="th_emblem_remove" value="1"> Retirer l'emblème</label><?php endif; ?>
-        </div>
-        <div>
-          <label class="ds-f">Logo du menu (en haut à gauche)</label>
-          <label class="ds-drop"><input type="file" name="th_nav_logo" accept=".svg,image/svg+xml,image/png,image/webp,image/jpeg">
-            <?php if (Theme::get('nav_logo')): ?><img src="<?=asset(Theme::get('nav_logo'))?>" alt=""><?php else: ?><span class="ds-pi"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 12h10"/></svg></span><?php endif; ?>
-            <span><b>Choisir un fichier</b><br>SVG ou PNG transparent. Sans fichier : le logo de l'onglet Apparence.</span></label>
-          <?php if (Theme::get('nav_logo')): ?><label class="ds-rm"><input type="checkbox" name="th_nav_logo_remove" value="1"> Retirer ce logo</label><?php endif; ?>
-        </div>
-        <div class="ds-only only-image">
-          <label class="ds-f">Votre image</label>
-          <label class="ds-drop"><input type="file" name="th_center_image" accept="image/png,image/webp,image/jpeg,image/gif">
-            <?php if (Theme::get('center_image')): ?><img src="<?=asset(Theme::get('center_image'))?>" alt=""><?php else: ?><span class="ds-pi"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg></span><?php endif; ?>
-            <span><b>Choisir une image</b><br>Idéal : un pilote ou une moto détourée (PNG transparent).</span></label>
-          <?php if (Theme::get('center_image')): ?><label class="ds-rm"><input type="checkbox" name="th_center_image_remove" value="1"> Retirer l'image</label><?php endif; ?>
-        </div>
-        <div>
-          <label class="ds-f">Photo de fond de la bannière (facultatif)</label>
-          <label class="ds-drop"><input type="file" name="th_hero_bg" accept="image/png,image/webp,image/jpeg">
-            <?php if (Theme::get('hero_bg')): ?><img src="<?=asset(Theme::get('hero_bg'))?>" alt="" style="object-fit:cover"><?php else: ?><span class="ds-pi"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 16l5-5 4 4 3-3 6 6"/></svg></span><?php endif; ?>
-            <span><b>Choisir une photo</b><br>Elle se fond dans les couleurs du style.</span></label>
-          <?php if (Theme::get('hero_bg')): ?><label class="ds-rm"><input type="checkbox" name="th_hero_bg_remove" value="1"> Retirer la photo</label><?php endif; ?>
-          <label class="ds-f" style="margin-top:10px">Visibilité de la photo : <span id="ds-op"><?=$T('hero_bg_opacity')?></span> %</label>
-          <input type="range" name="th_hero_bg_opacity" min="5" max="100" value="<?=$T('hero_bg_opacity')?>" oninput="document.getElementById('ds-op').textContent=this.value" style="width:100%">
+        <div class="ds-grid" style="margin-top:18px">
+          <div class="ds-only only-emb">
+            <label class="ds-f">Emblème (sur la plaque ou en grand)</label>
+            <label class="ds-drop"><input type="file" name="th_emblem" accept=".svg,image/svg+xml,image/png,image/webp,image/jpeg">
+              <?php if (Theme::get('emblem')): ?><img src="<?=asset(Theme::get('emblem'))?>" alt=""><?php else: ?><span class="ds-pi"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></span><?php endif; ?>
+              <span><b>Choisir un fichier</b><br>SVG conseillé. Idéal : un blason plutôt haut que large. Sans fichier : le logo du club.</span></label>
+            <?php if (Theme::get('emblem')): ?><label class="ds-rm"><input type="checkbox" name="th_emblem_remove" value="1"> Retirer l'emblème</label><?php endif; ?>
+          </div>
+          <div class="ds-only only-image">
+            <label class="ds-f">Votre image</label>
+            <label class="ds-drop"><input type="file" name="th_center_image" accept="image/png,image/webp,image/jpeg,image/gif">
+              <?php if (Theme::get('center_image')): ?><img src="<?=asset(Theme::get('center_image'))?>" alt=""><?php else: ?><span class="ds-pi"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg></span><?php endif; ?>
+              <span><b>Choisir une image</b><br>Idéal : un pilote ou une moto détourée (PNG transparent).</span></label>
+            <?php if (Theme::get('center_image')): ?><label class="ds-rm"><input type="checkbox" name="th_center_image_remove" value="1"> Retirer l'image</label><?php endif; ?>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- 5. Planning -->
-    <section class="ds-step">
-      <h2><i>5</i>Planning sur l'accueil</h2>
+    <!-- Planning -->
+    <section class="ds-step ds-only only-theme">
+      <h2><i></i>Planning sur l'accueil</h2>
       <p class="ds-hint">Ces informations viennent toutes seules du module Planning.</p>
       <div class="ds-tg"><div><b>Cartes « prochains créneaux »</b><p>Date, nom et places restantes, avec flèches pour faire défiler.</p></div><label class="ds-sx"><input type="checkbox" name="th_events" value="1" <?=$on('events')?>><i></i></label></div>
       <div class="ds-grid" style="margin-bottom:6px;grid-template-columns:1fr 2fr"><div><label class="ds-f">Nombre de cartes</label><select class="ds-t" name="th_events_count"><?php for($i=1;$i<=6;$i++): ?><option <?=Theme::get('events_count')==$i?'selected':''?>><?=$i?></option><?php endfor; ?></select></div>
@@ -224,9 +289,9 @@ $sw = function (string $name, array $list, string $cur) {
       </div>
     </section>
 
-    <!-- 6. Effets -->
-    <section class="ds-step">
-      <h2><i>6</i>Effets et animations</h2>
+    <!-- Effets -->
+    <section class="ds-step ds-only only-theme">
+      <h2><i></i>Effets et animations</h2>
       <p class="ds-hint">Allumez ou éteignez. Les animations sont coupées automatiquement pour les visiteurs qui l'ont demandé à leur appareil.</p>
       <div class="ds-tg"><div><b>Bandeau défilant</b><p>Les mots qui défilent sous la bannière.</p></div><label class="ds-sx"><input type="checkbox" name="th_marquee" value="1" <?=$on('marquee')?>><i></i></label></div>
       <textarea class="ds-t" name="th_marquee_text" rows="3" style="margin-bottom:6px"><?=$T('marquee_text')?></textarea><small class="ds-s" style="margin:-2px 0 6px">Un mot ou une expression par ligne.</small>
@@ -237,11 +302,17 @@ $sw = function (string $name, array $list, string $cur) {
       <div class="ds-tg"><div><b>Nom du club à côté du logo</b><p>Dans le menu, en haut à gauche.</p></div><label class="ds-sx"><input type="checkbox" name="th_nav_name" value="1" <?=$on('nav_name')?>><i></i></label></div>
       <div class="ds-tg"><div><b>Numéros devant les liens du menu</b><p>« 01 Accueil, 02 Le club… » (Night Race).</p></div><label class="ds-sx"><input type="checkbox" name="th_nav_numbers" value="1" <?=$on('nav_numbers')?>><i></i></label></div>
       <div class="ds-tg"><div><b>Apparition en douceur au défilement</b><p>Les blocs glissent en place quand on descend.</p></div><label class="ds-sx"><input type="checkbox" name="th_reveal" value="1" <?=$on('reveal')?>><i></i></label></div>
-      <div class="ds-tg"><div><b>Masquer les emoji du site</b><p>Retire les pictogrammes colorés des pages (titres, boutons…). L'administration n'est pas touchée.</p></div><label class="ds-sx"><input type="checkbox" name="th_strip_emoji" value="1" <?=$on('strip_emoji')?>><i></i></label></div>
-      <div class="ds-grid" style="margin-top:10px"><div><label class="ds-f">Polices</label><select class="ds-t" name="th_fonts">
-        <option value="theme" <?=Theme::get('fonts')==='theme'?'selected':''?>>Celles du style (conseillé)</option>
-        <option value="custom" <?=Theme::get('fonts')==='custom'?'selected':''?>>Les miennes (onglet Apparence)</option></select></div></div>
     </section>
+
+    <!-- Avancé -->
+    <details class="ds-step ds-adv">
+      <summary><h2><i></i>Réglages avancés</h2><span>Emoji, barre de défilement, CSS personnalisé</span></summary>
+      <div class="ds-tg"><div><b>Masquer les emoji du site</b><p>Retire les pictogrammes colorés des pages (titres, boutons, messages…). L'administration n'est pas touchée.</p></div><label class="ds-sx"><input type="checkbox" name="th_strip_emoji" value="1" <?=$on('strip_emoji')?>><i></i></label></div>
+      <div class="ds-grid" style="margin-top:8px">
+        <div><label class="ds-f">Couleur de la barre de défilement</label><?=$col('scrollbar_color', Config::get('scrollbar_color', $acc))?><small class="ds-s">L'ascenseur à droite dans Chrome, Edge…</small></div>
+        <div class="full"><label class="ds-f">CSS personnalisé</label><textarea class="ds-t" name="custom_css" rows="6" style="font-family:monospace;font-size:13px"><?=Helpers::e(Config::get('custom_css',''))?></textarea><small class="ds-s">Pour les connaisseurs. Ajouté à la fin de toutes les pages.</small></div>
+      </div>
+    </details>
 
     <div class="ds-save"><button type="submit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 13l4 4L19 7"/></svg>Enregistrer le design</button></div>
   </div>
@@ -284,6 +355,9 @@ $sw = function (string $name, array $list, string $cur) {
     var free=sw.querySelector('.ds-free input');
     free.addEventListener('input',function(){set(free.value,free.parentNode)});
   });
+  // polices : afficher les champs si « je choisis »
+  var fs=document.getElementById('ds-fonts');
+  if(fs) fs.addEventListener('change',function(){f.dataset.fonts=fs.value;});
   // compte à rebours : champs selon le mode
   var cds=document.getElementById('ds-cds');
   function cd(){var m=cds.value==='manual';f.querySelectorAll('.cd-man').forEach(function(e){e.style.display=m?'':'none'});f.querySelectorAll('.cd-auto').forEach(function(e){e.style.display=m?'none':''});}

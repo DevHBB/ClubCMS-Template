@@ -165,63 +165,144 @@
   /* Tables : encore plus compactes */
   .at th,.at td{padding:.35rem .5rem;font-size:.72rem}
 }
+
+/* ════ Panneau d'administration — habillage du design du site ════ */
+<?php
+  $admAcc  = Config::get('primary_color', '#1d4ed8');
+  $admBase = Theme::get('base') ?: '#0e2a3f';
+?>
+:root{--accent:<?=Helpers::e($admAcc)?>;--accent-ink:<?=Theme::inkOn($admAcc)?>;--accent-hi:<?=Theme::luma($admAcc) < 110 ? 'color-mix(in srgb,'.Helpers::e($admAcc).' 55%,#fff)' : Helpers::e($admAcc)?>;
+  --ink:color-mix(in srgb,<?=Helpers::e($admBase)?> 42%,#02060a);--side:264px}
+body.adm{background:#f3f5f8;color:#0f172a}
+.admin-sidebar{width:var(--side);background:linear-gradient(180deg,color-mix(in srgb,var(--ink) 88%,#fff 2%),var(--ink));color:#cbd5e1;
+  border-right:1px solid rgba(255,255,255,.06);overflow:hidden;display:flex;flex-direction:column}
+.admin-sidebar::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.05;
+  background:repeating-linear-gradient(-55deg,transparent 0 22px,#fff 22px 24px);-webkit-mask:linear-gradient(transparent 55%,#000);mask:linear-gradient(transparent 55%,#000)}
+.admin-brand{position:relative;display:flex;align-items:center;gap:12px;padding:20px 18px 18px;border-bottom:1px solid rgba(255,255,255,.07);text-decoration:none!important;color:#fff;font-family:var(--font-body);letter-spacing:0;font-size:1rem}
+.admin-brand img{height:42px;max-width:64px;object-fit:contain;filter:drop-shadow(0 0 1px rgba(255,255,255,.5))}
+.admin-brand span{display:flex;flex-direction:column;min-width:0}
+.admin-brand b{font-family:var(--font-heading);font-size:1.2rem;line-height:1.02;letter-spacing:.02em;text-transform:uppercase;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.admin-brand small{font-size:.68rem;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--accent-hi);margin-top:5px}
+.admin-nav{position:relative;flex:1;overflow-y:auto;padding:10px 12px 16px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.15) transparent}
+.admin-nav::-webkit-scrollbar{width:6px}.admin-nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15);border-radius:6px}
+.admin-nav-group{font-size:.64rem;font-weight:700;letter-spacing:.16em;color:rgba(255,255,255,.32);padding:16px 10px 6px;margin:0}
+.admin-nav-item{position:relative;display:flex;align-items:center;gap:12px;padding:9px 12px;margin:1px 0;border-radius:10px;font-size:.88rem;font-weight:500;color:rgba(255,255,255,.66);text-decoration:none!important;transition:background .18s,color .18s}
+.admin-nav-item .ic{opacity:.75;transition:opacity .18s,transform .18s}
+.admin-nav-item:hover{background:rgba(255,255,255,.07);color:#fff!important}
+.admin-nav-item:hover .ic{opacity:1;transform:translateX(1px)}
+.admin-nav-item.active{background:var(--accent);color:var(--accent-ink)!important;font-weight:700;box-shadow:0 8px 22px color-mix(in srgb,var(--accent) 35%,transparent)}
+.admin-nav-item.active .ic{opacity:1}
+.admin-side-foot{position:relative;border-top:1px solid rgba(255,255,255,.07);padding:14px 14px 16px;background:rgba(0,0,0,.18)}
+.adm-me{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.adm-av{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:.8rem;flex:none}
+.adm-av-sm{width:32px;height:32px;font-size:.72rem}
+.adm-me-t{display:flex;flex-direction:column;min-width:0}
+.adm-me-t b{color:#fff;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adm-me-t small{color:rgba(255,255,255,.45);font-size:.72rem}
+.adm-foot-links{display:flex;gap:6px}
+.adm-foot-links a{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;border-radius:9px;background:rgba(255,255,255,.06);color:rgba(255,255,255,.75);font-size:.76rem;font-weight:600;text-decoration:none!important;transition:background .18s,color .18s}
+.adm-foot-links a:hover{background:rgba(255,255,255,.12);color:#fff}
+.admin-main{margin-left:var(--side)}
+.admin-topbar{height:64px;padding:0 28px;background:rgba(243,245,248,.85);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid #e5e9f0}
+.admin-topbar-left{font-family:var(--font-heading);font-size:1.35rem;letter-spacing:.02em;text-transform:uppercase;color:#0f172a}
+.admin-topbar-right{gap:12px}
+.adm-top-btn{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:999px;border:1px solid #dbe1ea;background:#fff;color:#334155!important;font-weight:600;font-size:.8rem;text-decoration:none!important;transition:border-color .2s}
+.adm-top-btn:hover{border-color:var(--accent)}
+.admin-content{padding:26px 28px 40px}
+.page-head h1{font-family:var(--font-heading);text-transform:uppercase;letter-spacing:.02em;font-size:2rem}
+.ac{border-radius:16px;border-color:#e5e9f0;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.ac-header{padding:14px 20px}.ac-body{padding:20px}
+.btn{border-radius:10px}
+.btn-primary{background:var(--accent);color:var(--accent-ink)}
+.admin-hamburger{margin-left:0;margin-right:10px}
+@media(max-width:900px){
+  :root{--side:290px}
+  .admin-sidebar{width:86%;max-width:var(--side);left:-100%;height:100vh;height:100dvh;overflow:hidden!important;box-shadow:20px 0 50px rgba(0,0,0,.35)}
+  .admin-sidebar.open{left:0}
+  .admin-main{margin-left:0}
+  .admin-topbar{height:58px;padding:0 14px}
+  .admin-topbar-left{font-size:1.15rem;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .adm-top-btn span{display:none}
+  .adm-top-btn{width:36px;padding:0;justify-content:center}
+  .admin-content{padding:16px 12px 30px}
+  .admin-nav-item{padding:11px 12px;font-size:.92rem}
+  .admin-sidebar-overlay{background:rgba(2,6,10,.55);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+  .page-head h1{font-size:1.6rem}
+}
 </style>
 </head>
-<body>
-<aside class="admin-sidebar">
-  <div class="admin-brand">
-    <?php if(Config::get('logo')): ?><img src="<?=asset(Config::get('logo'))?>" alt=""><?php endif; ?>
-    ⚙️ Admin
-  </div>
-  <nav class="admin-nav">
-    <div class="admin-nav-group">Général</div>
-    <a href="<?=u('/admin')?>"          class="admin-nav-item <?=$section==='dashboard'?'active':''?>">🏠 Tableau de bord</a>
-    <?php if(Auth::isAdmin()): ?>
-    <a href="<?=u('/admin/users')?>"    class="admin-nav-item <?=$section==='users'?'active':''?>">👥 Membres</a>
-    <?php endif; ?>
-    <a href="<?=u('/admin/licences')?>" class="admin-nav-item <?=$section==='licences'?'active':''?>">📄 Licences</a>
-
-    <?php if(Auth::isAdmin()): ?>
-    <div class="admin-nav-group">Contenu</div>
-    <a href="<?=u('/admin/pageheaders')?>" class="admin-nav-item <?=$section==='pageheaders'?'active':''?>">🏷️ En-têtes pages</a>
-    <a href="<?=u('/admin/pages')?>"    class="admin-nav-item <?=$section==='pages'?'active':''?>">📝 Pages & accueil</a>
-    <a href="<?=u('/admin/articles')?>" class="admin-nav-item <?=$section==='articles'?'active':''?>">📰 Articles</a>
-    <a href="<?=u('/admin/menu')?>"     class="admin-nav-item <?=$section==='menu'?'active':''?>">🔗 Menu</a>
-    <a href="<?=u('/admin/legal')?>"    class="admin-nav-item <?=$section==='legal'?'active':''?>">⚖️ Mentions légales</a>
-    <a href="<?=u('/admin/contact')?>"  class="admin-nav-item <?=$section==='contact'?'active':''?>">📬 Contact</a>
-    <?php endif; ?>
-
-    <div class="admin-nav-group">Modules</div>
-    <a href="<?=u('/admin/planning')?>" class="admin-nav-item <?=$section==='planning'?'active':''?>">📅 Planning</a>
-    <?php if(Auth::isAdmin() || Auth::canAccessBenevole()): ?>
-    <a href="<?=u('/admin/benevole')?>" class="admin-nav-item <?=$section==='benevole'?'active':''?>">🤝 Bénévoles</a>
-    <?php endif; ?>
-    <?php if(Auth::isAdmin()): ?>
-    <a href="<?=u('/admin/forum')?>"    class="admin-nav-item <?=$section==='forum'?'active':''?>">💬 Forum</a>
-    <a href="<?=u('/admin/shop')?>"     class="admin-nav-item <?=$section==='shop'?'active':''?>">🛒 Boutique</a>
-    <a href="<?=u('/admin/invoices')?>" class="admin-nav-item <?=$section==='invoices'?'active':''?>">🧾 Factures</a>
-    <a href="<?=u('/admin/results')?>"  class="admin-nav-item <?=$section==='results'?'active':''?>">🏆 Résultats</a>
-    <a href="<?=u('/admin/videos')?>"   class="admin-nav-item <?=$section==='videos'?'active':''?>">🎬 Vidéos</a>
-    <a href="<?=u('/admin/gallery')?>"  class="admin-nav-item <?=$section==='gallery'?'active':''?>">📸 Galerie</a>
-    <a href="<?=u('/admin/tombola')?>"  class="admin-nav-item <?=$section==='tombola'?'active':''?>">🎰 Tombola</a>
-    <div class="admin-nav-group">Communication</div>
-    <a href="<?=u('/admin/mails')?>"    class="admin-nav-item <?=$section==='mails'?'active':''?>">✉️ Modèles emails</a>
-    <a href="<?=u('/admin/newsletter')?>" class="admin-nav-item <?=$section==='newsletter'?'active':''?>">📨 Newsletter</a>
-    <a href="<?=u('/admin/popup')?>"     class="admin-nav-item <?=$section==='popup'?'active':''?>">🎉 Pop-up annonces</a>
-    <?php endif; ?>
-
-    <?php if(Auth::isSuperAdmin()): ?>
-    <div class="admin-nav-group">Système</div>
-    <a href="<?=u('/admin/config?tab=design')?>" class="admin-nav-item <?=$section==='config'&&($_GET['tab']??'')==='design'?'active':''?>">🎨 Design du site</a>
-    <a href="<?=u('/admin/config')?>"   class="admin-nav-item <?=$section==='config'&&($_GET['tab']??'')!=='design'?'active':''?>">⚙️ Paramètres</a>
-    <a href="<?=u('/admin/update')?>"   class="admin-nav-item <?=$section==='update'?'active':''?>">🔄 Mise à jour</a>
-    <a href="<?=u('/admin/logs')?>"     class="admin-nav-item <?=$section==='logs'?'active':''?>">📋 Logs & Backups</a>
-    <?php endif; ?>
-
-    <div style="margin-top:auto;padding:.4rem .6rem;border-top:1px solid rgba(255,255,255,.08)">
-      <a href="<?=u('/')?>" class="admin-nav-item" style="opacity:.5;font-size:.78rem">← Voir le site</a>
-    </div>
+<body class="adm">
+<?php
+// ── Menu de l'administration (icônes SVG, aucune emoji) ──────────
+$tabNow = $_GET['tab'] ?? '';
+$admMenu = [
+  ['Général', true, [
+    ['dashboard', '/admin', 'home', 'Tableau de bord', true],
+    ['users', '/admin/users', 'users', 'Membres', Auth::isAdmin()],
+    ['licences', '/admin/licences', 'file', 'Licences', true],
+  ]],
+  ['Contenu', Auth::isAdmin(), [
+    ['pageheaders', '/admin/pageheaders', 'tag', 'En-têtes pages', true],
+    ['pages', '/admin/pages', 'page', 'Pages & accueil', true],
+    ['articles', '/admin/articles', 'news', 'Articles', true],
+    ['menu', '/admin/menu', 'link', 'Menu', true],
+    ['legal', '/admin/legal', 'scale', 'Mentions légales', true],
+    ['contact', '/admin/contact', 'mail', 'Contact', true],
+  ]],
+  ['Modules', true, [
+    ['planning', '/admin/planning', 'calendar', 'Planning', true],
+    ['benevole', '/admin/benevole', 'hands', 'Bénévoles', Auth::isAdmin() || Auth::canAccessBenevole()],
+    ['forum', '/admin/forum', 'chat', 'Forum', Auth::isAdmin()],
+    ['shop', '/admin/shop', 'cart', 'Boutique', Auth::isAdmin()],
+    ['invoices', '/admin/invoices', 'receipt', 'Factures', Auth::isAdmin()],
+    ['results', '/admin/results', 'trophy', 'Résultats', Auth::isAdmin()],
+    ['videos', '/admin/videos', 'video', 'Vidéos', Auth::isAdmin()],
+    ['gallery', '/admin/gallery', 'image', 'Galerie', Auth::isAdmin()],
+    ['tombola', '/admin/tombola', 'ticket', 'Tombola', Auth::isAdmin()],
+  ]],
+  ['Communication', Auth::isAdmin(), [
+    ['mails', '/admin/mails', 'template', 'Modèles emails', true],
+    ['newsletter', '/admin/newsletter', 'send', 'Newsletter', true],
+    ['popup', '/admin/popup', 'megaphone', 'Pop-up annonces', true],
+  ]],
+  ['Système', Auth::isSuperAdmin(), [
+    ['config:design', '/admin/config?tab=design', 'palette', 'Design du site', true],
+    ['config', '/admin/config', 'settings', 'Paramètres', true],
+    ['update', '/admin/update', 'refresh', 'Mise à jour', true],
+    ['logs', '/admin/logs', 'list', 'Logs & Backups', true],
+  ]],
+];
+$isActive = function ($key) use ($section, $tabNow) {
+    if ($key === 'config:design') return $section === 'config' && $tabNow === 'design';
+    if ($key === 'config') return $section === 'config' && $tabNow !== 'design';
+    return $section === $key;
+};
+$au = Auth::user();
+$admLogo = Theme::navLogoUrl();
+?>
+<aside class="admin-sidebar" id="adm-side">
+  <a class="admin-brand" href="<?=u('/admin')?>">
+    <?php if ($admLogo): ?><img src="<?=Helpers::e($admLogo)?>" alt=""><?php endif; ?>
+    <span><b><?=Helpers::e(Config::get('club_name','ClubCMS'))?></b><small>Administration</small></span>
+  </a>
+  <nav class="admin-nav" id="adm-nav">
+    <?php foreach ($admMenu as [$grp, $show, $items]): if (!$show) continue;
+      $vis = array_filter($items, fn($i) => $i[4]); if (!$vis) continue; ?>
+    <div class="admin-nav-group"><?=$grp?></div>
+    <?php foreach ($vis as [$key, $url, $ic, $label]): ?>
+    <a href="<?=u($url)?>" class="admin-nav-item<?=$isActive($key) ? ' active' : ''?>"><?=Theme::icon($ic, 18)?><span><?=$label?></span></a>
+    <?php endforeach; endforeach; ?>
   </nav>
+  <div class="admin-side-foot">
+    <div class="adm-me">
+      <span class="adm-av"><?=Helpers::e(mb_strtoupper(mb_substr($au['firstname'] ?? '?', 0, 1) . mb_substr($au['lastname'] ?? '', 0, 1)))?></span>
+      <span class="adm-me-t"><b><?=Helpers::e(trim(($au['firstname'] ?? '') . ' ' . ($au['lastname'] ?? '')))?></b><small><?=Auth::ROLE_LABELS[$au['role']] ?? ucfirst($au['role'])?></small></span>
+    </div>
+    <div class="adm-foot-links">
+      <a href="<?=u('/')?>" target="_blank" rel="noopener"><?=Theme::icon('external', 16)?>Voir le site</a>
+      <a href="<?=u('/logout')?>"><?=Theme::icon('logout', 16)?>Déconnexion</a>
+    </div>
+  </div>
 </aside>
 
 <div class="admin-main">
@@ -229,17 +310,25 @@
     <button class="admin-hamburger" id="admin-hamburger" onclick="toggleAdminMenu()" aria-label="Menu">
       <span></span><span></span><span></span>
     </button>
-    <span class="admin-topbar-left"><?=Helpers::e($pageTitle??'Admin')?></span>
+    <span class="admin-topbar-left"><?=Helpers::e(Theme::removeEmoji($pageTitle ?? 'Admin'))?></span>
     <div class="admin-topbar-right">
-      <?php $au=Auth::user(); ?>
-      <span class="role-badge role-<?=Helpers::e($au['role'])?>"><?=Auth::ROLE_LABELS[$au['role']] ?? ucfirst($au['role'])?></span>
-      <strong><?=Helpers::e($au['firstname'].' '.$au['lastname'])?></strong>
-      <a href="<?=u('/logout')?>">Déconnexion</a>
+      <a class="adm-top-btn" href="<?=u('/')?>" target="_blank" rel="noopener"><?=Theme::icon('eye', 16)?><span>Voir le site</span></a>
+      <span class="adm-av adm-av-sm"><?=Helpers::e(mb_strtoupper(mb_substr($au['firstname'] ?? '?', 0, 1) . mb_substr($au['lastname'] ?? '', 0, 1)))?></span>
     </div>
   </div>
   <div class="admin-content">
     <?php if($flash): ?><div class="alert alert-<?=$flash['type']?>"><?=Helpers::e($flash['msg'])?></div><?php endif; ?>
-    <?=$content??''?>
+    <?php
+    $admHtml = $content ?? '';
+    $admHtml = preg_replace_callback('#<(h1|h2)\b([^>]*)>(.*?)</\1>#su', function ($m) {
+        return '<' . $m[1] . $m[2] . '>' . trim(Theme::removeEmoji($m[3])) . '</' . $m[1] . '>';
+    }, $admHtml) ?? $admHtml;
+    $admHtml = preg_replace_callback('#<a\b([^>]*class="btn [^"]*(?:btn-primary|btn-ghost)[^"]*"[^>]*)>(.*?)</a>#su', function ($m) {
+        $clean = trim(Theme::removeEmoji($m[2]));
+        return trim(strip_tags($clean)) === '' ? $m[0] : '<a' . $m[1] . '>' . $clean . '</a>';
+    }, $admHtml) ?? $admHtml;
+    echo $admHtml;
+    ?>
   </div>
 </div>
 <script src="<?= asset('assets/js/main.js') ?>"></script>
@@ -259,5 +348,16 @@ function closeAdminMenu(){
 window.addEventListener('resize',function(){
   if(window.innerWidth>900) closeAdminMenu();
 });
+(function(){
+  var nav=document.getElementById('adm-nav'); if(!nav) return;
+  var K='ccAdmNavScroll';
+  try{var y=sessionStorage.getItem(K); if(y!==null) nav.scrollTop=+y;}catch(e){}
+  var act=nav.querySelector('.admin-nav-item.active');
+  if(act){var r=act.getBoundingClientRect(),n=nav.getBoundingClientRect();
+    if(r.top<n.top||r.bottom>n.bottom) nav.scrollTop+=r.top-n.top-n.height/2+r.height/2;}
+  var save=function(){try{sessionStorage.setItem(K,nav.scrollTop);}catch(e){}};
+  nav.addEventListener('scroll',save,{passive:true});
+  nav.querySelectorAll('a').forEach(function(a){a.addEventListener('click',save);});
+})();
 </script>
 </body></html>

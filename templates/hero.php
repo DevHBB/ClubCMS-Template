@@ -8,7 +8,7 @@ $thCenter = Theme::center();
 $thLines  = Theme::titleLines();
 $thOutl   = Theme::get('outline_last') === '1';
 $thEmb    = Theme::emblemUrl();
-$thBg     = Theme::get('hero_bg');
+$thBg     = Theme::get('hero_bg') ?: Config::get('hero_image', '');
 $thCd     = Theme::countdown();
 $thSlots  = Theme::get('events') === '1' ? Theme::nextSlots((int)Theme::get('events_count')) : [];
 $thClub   = Config::get('club_name', '');

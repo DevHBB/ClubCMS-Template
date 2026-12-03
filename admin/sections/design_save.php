@@ -20,16 +20,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf() && isset($_POST[
     foreach (['hero_subtitle','hero_btn1_label','hero_btn1_url','hero_btn2_label','hero_btn2_url'] as $k) {
         if (array_key_exists($k, $_POST)) Config::set($k, trim((string)$_POST[$k]), 'general');
     }
-    // Couleur principale
-    $col = trim((string)($_POST['primary_color'] ?? ''));
-    if (preg_match('/^#[0-9a-fA-F]{6}$/', $col)) Config::set('primary_color', $col, 'general');
+    // Couleurs (ex-onglet Apparence)
+    foreach (['primary_color','secondary_color','scrollbar_color'] as $ck) {
+        $col = trim((string)($_POST[$ck] ?? ''));
+        if (preg_match('/^#[0-9a-fA-F]{6}$/', $col)) Config::set($ck, $col, 'general');
+    }
+    // Polices, titre de la bannière (style classique), CSS personnalisé
+    foreach (['font_heading','font_body','hero_title'] as $k) {
+        if (array_key_exists($k, $_POST)) Config::set($k, Helpers::sanitize(trim((string)$_POST[$k])), 'general');
+    }
+    if (array_key_exists('custom_css', $_POST)) Config::set('custom_css', (string)$_POST['custom_css'], 'general');
+    // Couleurs de la plaque : vide autorisé, sinon couleur valide
+    foreach (['plate_band','plate_bg'] as $k) {
+        $v = trim((string)($_POST['th_'.$k] ?? ''));
+        if ($v !== '' && !preg_match('/^#[0-9a-fA-F]{6}$/', $v)) Config::set('th_'.$k, '', 'design');
+    }
+
+    // Logo du club (utilisé partout : menu, carte membre, factures, e-mails) — même dossier qu'avant
+    if (!empty($_FILES['logo']['tmp_name']) && ($_FILES['logo']['error'] ?? 1) === UPLOAD_ERR_OK) {
+        $up = Helpers::uploadImage($_FILES['logo'], CC_ROOT . '/assets/uploads/logos');
+        if (!empty($up['success'])) Config::set('logo', 'assets/uploads/logos/' . $up['filename'], 'general');
+    }
 
     // Fichiers : emblème (SVG/PNG), image centrale, photo de fond
     $dir = CC_ROOT . '/assets/uploads/design';
     @mkdir($dir, 0755, true);
     $err = [];
     foreach (['emblem' => true, 'nav_logo' => true, 'center_image' => false, 'hero_bg' => false] as $k => $svgOk) {
-        if (!empty($_POST['th_'.$k.'_remove'])) Config::set('th_'.$k, '', 'design');
+        if (!empty($_POST['th_'.$k.'_remove'])) {
+            Config::set('th_'.$k, '', 'design');
+            if ($k === 'hero_bg') Config::set('hero_image', '', 'general');
+        }
         $f = $_FILES['th_'.$k] ?? null;
         if (!$f || empty($f['tmp_name']) || $f['error'] !== UPLOAD_ERR_OK) continue;
         if ($f['size'] > 8 * 1024 * 1024) { $err[] = 'Fichier trop lourd (8 Mo max).'; continue; }
@@ -53,6 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf() && isset($_POST[
             if (!move_uploaded_file($f['tmp_name'], $dir . '/' . $name)) { $err[] = 'Envoi impossible (droits du dossier assets/uploads).'; continue; }
         }
         Config::set('th_'.$k, 'assets/uploads/design/' . $name, 'design');
+        if ($k === 'hero_bg') Config::set('hero_image', 'assets/uploads/design/' . $name, 'general');
     }
 
     if ($err) adminFlash('error', implode(' ', $err));

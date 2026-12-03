@@ -14,7 +14,8 @@ try { Database::run("ALTER TABLE cc_articles ADD COLUMN IF NOT EXISTS access_mes
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_homepage'])) {
     $fields = ['hero_title','hero_subtitle','hero_btn1_label','hero_btn1_url','hero_btn2_label','hero_btn2_url',
                'hero_overlay_opacity','hero_animation','hero_gradient','hero_height'];
-    foreach ($fields as $f) Config::set($f, Helpers::sanitize($_POST[$f] ?? ''), 'homepage');
+    // Seulement les champs présents : la bannière se règle désormais dans « Design du site »
+    foreach ($fields as $f) { if (array_key_exists($f, $_POST)) Config::set($f, Helpers::sanitize($_POST[$f]), 'homepage'); }
     // Stats bar
     Config::set('stats_bar_enabled', isset($_POST['stats_bar_enabled']) ? '1' : '0', 'homepage');
     $statBoxes = [];
@@ -130,19 +131,9 @@ ob_start();
   <div class="ac">
     <div class="ac-header"><h2>🖼️ Bannière principale (Hero)</h2></div>
     <div class="ac-body">
-      <?php if (class_exists('Theme') && Theme::on()): ?>
-      <div style="background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:10px;padding:.75rem 1rem;margin-bottom:1rem;font-size:.85rem;color:#0369a1">
-        Le nouveau design est actif : le grand titre, l'élément central et les effets se règlent dans
-        <a href="<?=u('/admin/config?tab=design')?>" style="font-weight:700">Design du site</a>. Sous-titre et boutons ci-dessous restent utilisés.
-      </div>
-      <?php endif; ?>
-      <div class="form-row">
-        <div class="fg span2"><label>Titre principal</label><input type="text" name="hero_title" value="<?=Helpers::e(Config::get('hero_title',Config::get('club_name','')))?>"></div>
-        <div class="fg span2"><label>Sous-titre</label><input type="text" name="hero_subtitle" value="<?=Helpers::e(Config::get('hero_subtitle',''))?>"></div>
-        <div class="fg"><label>Bouton 1 — texte</label><input type="text" name="hero_btn1_label" value="<?=Helpers::e(Config::get('hero_btn1_label','Rejoindre'))?>"></div>
-        <div class="fg"><label>Bouton 1 — lien</label><input type="text" name="hero_btn1_url" value="<?=Helpers::e(Config::get('hero_btn1_url','/register'))?>"></div>
-        <div class="fg"><label>Bouton 2 — texte</label><input type="text" name="hero_btn2_label" value="<?=Helpers::e(Config::get('hero_btn2_label','Planning'))?>"></div>
-        <div class="fg"><label>Bouton 2 — lien</label><input type="text" name="hero_btn2_url" value="<?=Helpers::e(Config::get('hero_btn2_url','/planning'))?>"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:10px;padding:.9rem 1.1rem;font-size:.88rem;color:#0369a1">
+        <span>Titre, phrase, boutons, photo et animations de la bannière se règlent maintenant au même endroit que tout l'aspect du site.</span>
+        <a href="<?=u('/admin/config?tab=design')?>" class="btn btn-primary">🎨 Ouvrir Design du site</a>
       </div>
     </div>
   </div>

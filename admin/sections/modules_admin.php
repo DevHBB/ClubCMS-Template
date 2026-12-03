@@ -137,12 +137,13 @@ if ($section === 'config') {
         adminFlash('success','Configuration sauvegardée.'); Helpers::redirect(u('/admin/config?tab='.($_POST['group']??'general')));
     }
     $tab = $_GET['tab'] ?? 'general';
+    if ($tab === 'appearance') $tab = 'design'; // ancien onglet fusionné dans « Design du site »
     $pageTitle = 'Paramètres';
     ob_start();
     ?>
     <div class="page-head"><h1>⚙️ Paramètres</h1></div>
     <div style="display:flex;gap:.35rem;margin-bottom:1.25rem;flex-wrap:wrap">
-      <?php foreach(['general'=>'Général','design'=>'🎨 Design du site','appearance'=>'Apparence','email'=>'Emails','payments'=>'Paiements','registration'=>'📋 Inscription','membercard'=>'🪪 Carte membre'] as $k=>$l): ?>
+      <?php foreach(['general'=>'Général','design'=>'🎨 Design du site','email'=>'Emails','payments'=>'Paiements','registration'=>'📋 Inscription','membercard'=>'🪪 Carte membre'] as $k=>$l): ?>
         <a href="<?=u('/admin/config?tab='.$k)?>" class="btn <?=$tab===$k?'btn-primary':'btn-ghost'?>"><?=$l?></a>
       <?php endforeach; ?>
     </div>

@@ -14,13 +14,13 @@ class Theme
         return [
             'style'         => 'holeshot',          // holeshot | nightrace | classic
             'base'          => '#0e2a3f',           // teinte du fond sombre (Holeshot)
-            'fonts'         => 'theme',             // theme | custom (polices de l'onglet Apparence)
+            'fonts'         => 'theme',             // theme | custom (polices choisies dans Design du site)
             'center'        => '',                  // plate | wheel | image | logo | none ('' = selon le style)
             'plate_mode'    => 'emblem',            // emblem | text
             'plate_text'    => '1',
             'plate_sub'     => Config::get('club_name', ''),
             'emblem'        => '',                  // SVG/PNG envoyé dans l'admin (plaque)
-            'nav_logo'      => '',                  // logo HD du menu (sinon logo de l'onglet Apparence)
+            'nav_logo'      => '',                  // logo HD du menu (sinon logo du club)
             'plate_band'    => '',                  // couleur des bandeaux de la plaque ('' = couleur du club)
             'plate_bg'      => '#ffffff',           // fond de la plaque
             'cards'         => $year . " | Saison | Inscriptions ouvertes | /register\nFFM | Licence | Club affilié | /membre",
@@ -109,7 +109,7 @@ class Theme
         return $e ? asset($e) : '';
     }
 
-    /** Logo du menu : logo HD dédié, sinon logo de l'onglet Apparence, sinon emblème */
+    /** Logo du menu : logo HD dédié, sinon logo du club, sinon emblème */
     public static function navLogoUrl(): string
     {
         $l = self::get('nav_logo') ?: (Config::get('logo', '') ?: self::get('emblem'));
@@ -193,6 +193,12 @@ class Theme
     public static function stripEmoji(string $html): string
     {
         if (self::get('strip_emoji') !== '1') return $html;
+        return self::removeEmoji($html);
+    }
+
+    /** Retire les emoji sans condition (utilisé aussi pour les titres et menus de l'admin) */
+    public static function removeEmoji(string $html): string
+    {
         $html = preg_replace('/[\x{1F000}-\x{1FAFF}][\x{FE0F}\x{200D}\x{1F3FB}-\x{1F3FF}]*/u', '', $html) ?? $html;
         $html = preg_replace('/[\x{2600}-\x{27BF}\x{2B50}\x{2B55}\x{231A}\x{231B}\x{23F0}-\x{23F3}]\x{FE0F}/u', '', $html) ?? $html;
         $html = preg_replace('/[\x{2705}\x{274C}\x{2728}\x{2757}\x{2753}\x{2B50}\x{26A1}\x{23F0}\x{23F3}\x{231B}\x{26D4}\x{2614}\x{26BD}\x{26BE}\x{26F3}\x{26FA}\x{2615}]/u', '', $html) ?? $html;
@@ -230,6 +236,28 @@ class Theme
             'shield'   => '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
             'flag'     => '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
             'send'     => '<path d="M4 12l16-8-6 16-3-7z"/>',
+            'home'     => '<path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/>',
+            'page'     => '<path d="M5 3h14v18H5z"/><path d="M9 7h6M9 11h6M9 15h4"/>',
+            'news'     => '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h6v5H7zM15 8h2M15 12h2M7 16h10"/>',
+            'link'     => '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
+            'scale'    => '<path d="M12 3v18M7 21h10M4 7h16M7 7l-3 7a3 3 0 006 0zM17 7l-3 7a3 3 0 006 0z"/>',
+            'chat'     => '<path d="M4 5h16v11H9l-5 4z"/>',
+            'receipt'  => '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+            'trophy'   => '<path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H5a3 3 0 003 4M16 6h3a3 3 0 01-3 4M12 13v4M8 21h8M10 17h4"/>',
+            'video'    => '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>',
+            'image'    => '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+            'ticket'   => '<path d="M3 8a2 2 0 002-2h14a2 2 0 002 2v2a2 2 0 000 4v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2a2 2 0 000-4z"/><path d="M13 6v12" stroke-dasharray="2 2"/>',
+            'template' => '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 9v11"/>',
+            'megaphone'=> '<path d="M3 10v4h4l7 4V6L7 10z"/><path d="M17 9a4 4 0 010 6"/>',
+            'palette'  => '<path d="M12 3a9 9 0 100 18c1.2 0 2-.8 2-2 0-.6-.3-1-.6-1.4-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 004-4c0-4.2-4-7.5-9-7.5z"/><circle cx="7.5" cy="11" r="1" fill="currentColor"/><circle cx="10" cy="7" r="1" fill="currentColor"/><circle cx="15" cy="7.5" r="1" fill="currentColor"/>',
+            'refresh'  => '<path d="M20 11a8 8 0 00-14-5L4 8M4 4v4h4M4 13a8 8 0 0014 5l2-2M20 20v-4h-4"/>',
+            'list'     => '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+            'external' => '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
+            'chart'    => '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+            'alert'    => '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+            'eye'      => '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+            'check'    => '<path d="M5 13l4 4L19 7"/>',
+            'trash'    => '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
             'cookie'   => '<path d="M12 3a9 9 0 109 9 3 3 0 01-3-3 3 3 0 01-3-3 3 3 0 01-3-3z"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="14" cy="15" r="1" fill="currentColor"/><circle cx="10" cy="16.5" r="1" fill="currentColor"/>',
         ];
         $d = $p[$name] ?? $p['arrow'];

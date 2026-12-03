@@ -1,7 +1,12 @@
 {
-  "version": "1.5.1",
+  "version": "1.5.2",
   "released": "2026-12-02",
   "changelog": [
+    "Administration redessinée : menu latéral aux couleurs du site avec icônes SVG, tableau de bord refait, ordinateur et téléphone",
+    "Le menu de l'administration garde sa position d'une page à l'autre (on voit toujours où l'on est)",
+    "Plus d'emoji dans les menus, onglets et titres de l'administration",
+    "Admin : l'onglet Apparence est fusionné dans « Design du site » (logo, couleurs, polices, photo, CSS) ; les options s'adaptent au style choisi",
+    "Pages & accueil : la bannière renvoie vers Design du site ; enregistrer cette page n'efface plus les textes de la bannière",
     "Plaque refaite (épaisseur, kit déco, zone d'emblème), logo du menu séparé, cartes personnalisées si le planning est vide",
     "Mise à jour GitHub : la copie ne s'arrête plus sur install.php (templates/, modules/... enfin mis à jour)",
     "Sécurité : install.php refuse de se lancer sur un site déjà installé",
