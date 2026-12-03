@@ -45,12 +45,10 @@ try { $lastUsers  = Database::all("SELECT * FROM cc_users ORDER BY created_at DE
 try { $lastOrders = Database::all("SELECT * FROM cc_shop_orders ORDER BY created_at DESC LIMIT 6"); } catch (Throwable $e) {}
 
 try {
-    Database::run("CREATE TABLE IF NOT EXISTS cc_page_views (id INT AUTO_INCREMENT PRIMARY KEY, page VARCHAR(200) NOT NULL, views INT DEFAULT 1, date DATE NOT NULL, UNIQUE KEY uq_pd (page,date))");
-    $pvToday = (int)Database::scalar("SELECT SUM(views) FROM cc_page_views WHERE date=CURDATE()");
-    $pvWeek  = (int)Database::scalar("SELECT SUM(views) FROM cc_page_views WHERE date>=DATE_SUB(CURDATE(),INTERVAL 7 DAY)");
-    $pvMonth = (int)Database::scalar("SELECT SUM(views) FROM cc_page_views WHERE date>=DATE_SUB(CURDATE(),INTERVAL 30 DAY)");
-    $pvPages = Database::all("SELECT page, SUM(views) as total FROM cc_page_views WHERE date>=DATE_SUB(CURDATE(),INTERVAL 30 DAY) GROUP BY page ORDER BY total DESC LIMIT 8");
-    $pvDays  = Database::all("SELECT date, SUM(views) as total FROM cc_page_views WHERE date>=DATE_SUB(CURDATE(),INTERVAL 14 DAY) GROUP BY date ORDER BY date ASC");
+    $vst      = Stats::summary();
+    $pvToday = $vst['today']; $pvWeek = $vst['week']; $pvMonth = $vst['month'];
+    $pvPages = $vst['pages']; $pvDays = $vst['days'];
+    $pvTotalPages = max(1, $vst['pagesMonth']);
     $hasStats = true;
 } catch (Exception $e) { $hasStats = false; }
 
@@ -243,26 +241,26 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
   <?php if ($hasStats): ?>
   <!-- Visites -->
   <section class="db-card">
-    <div class="db-card-h"><h2><?=$I('chart')?>Visites du site <span class="db-note">sans cookie, aucune donnée personnelle</span></h2></div>
+    <div class="db-card-h"><h2><?=$I('chart')?>Visiteurs du site <span class="db-note">visiteurs uniques par jour · robots, actualisations et équipe du club exclus · sans cookie</span></h2></div>
     <div class="db-visits">
-      <div><b><?=number_format($pvToday, 0, ',', ' ')?></b><span>Aujourd'hui</span></div>
+      <div><b><?=number_format($pvToday, 0, ',', ' ')?></b><span>Visiteurs aujourd'hui · <?=number_format($vst['pagesToday'], 0, ',', ' ')?> page<?=$vst['pagesToday'] > 1 ? 's' : ''?> vue<?=$vst['pagesToday'] > 1 ? 's' : ''?></span></div>
       <div><b><?=number_format($pvWeek, 0, ',', ' ')?></b><span>7 derniers jours</span></div>
       <div><b><?=number_format($pvMonth, 0, ',', ' ')?></b><span>30 derniers jours</span></div>
     </div>
     <div class="db-vcols">
       <div>
-        <div class="db-vt">Pages les plus vues (30 jours)</div>
+        <div class="db-vt">Pages les plus visitées (30 jours)</div>
         <?php if (!$pvPages): ?><div class="db-empty" style="padding:10px 0;text-align:left">Pas encore de visites.</div><?php endif; ?>
-        <?php foreach ($pvPages as $pv): $pct = $pvMonth > 0 ? round($pv['total'] / $pvMonth * 100) : 0; ?>
+        <?php foreach ($pvPages as $pv): $pct = round($pv['total'] / $pvTotalPages * 100); ?>
         <div class="db-bar"><span><?=Helpers::e($pv['page'])?></span><div><i style="width:<?=$pct?>%"></i></div><b><?=(int)$pv['total']?></b></div>
         <?php endforeach; ?>
       </div>
       <div>
-        <div class="db-vt">Visites des 14 derniers jours</div>
-        <?php if (!empty($pvDays)): $maxV = max(array_column($pvDays, 'total')); ?>
+        <div class="db-vt">Visiteurs des 14 derniers jours</div>
+        <?php if (array_sum(array_column($pvDays, 'total')) > 0): $maxV = max(array_column($pvDays, 'total')); ?>
         <div class="db-chart">
-          <?php foreach ($pvDays as $d): $h = $maxV > 0 ? max(4, round($d['total'] / $maxV * 100)) : 4; $dd = new DateTime($d['date']); ?>
-          <div data-v="<?=$dd->format('d/m')?> · <?=(int)$d['total']?> vue<?=$d['total'] > 1 ? 's' : ''?>"><i style="height:<?=$h?>%"></i><small><?=$dd->format('d/m')?></small></div>
+          <?php foreach ($pvDays as $d): $h = $d['total'] > 0 ? max(4, round($d['total'] / $maxV * 100)) : 1; $dd = new DateTime($d['date']); ?>
+          <div data-v="<?=$dd->format('d/m')?> · <?=(int)$d['total']?> visiteur<?=$d['total'] > 1 ? 's' : ''?>"><i style="height:<?=$h?>%"></i><small><?=$dd->format('d/m')?></small></div>
           <?php endforeach; ?>
         </div>
         <?php else: ?><div class="db-empty" style="padding:10px 0;text-align:left">Pas encore de visites.</div><?php endif; ?>

@@ -603,7 +603,7 @@ ob_start();
     </div>
     <div style="padding:1rem">
       <p style="font-size:.875rem;color:#64748b;margin-bottom:.875rem">Conformément au RGPD, vous pouvez télécharger toutes vos données (compte, commandes, réservations, forum) au format JSON.</p>
-      <a href="<?=u('/membre/confidentialite')?>&amp;export_rgpd=1" class="btn btn-primary">⬇️ Télécharger mes données</a>
+      <a href="<?=u('/membre/confidentialite?export_rgpd=1')?>" class="btn btn-primary">⬇️ Télécharger mes données</a>
     </div>
   </div>
 

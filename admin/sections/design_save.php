@@ -13,7 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf() && isset($_POST[
         if (array_key_exists('th_'.$k, $_POST)) Config::set('th_'.$k, trim((string)$_POST['th_'.$k]), 'design');
     }
     // Interrupteurs (absents du POST = éteints)
-    foreach (['outline_last','marquee','events','countdown','dust','tracks','hazard','ghost','nav_numbers','nav_name','reveal','strip_emoji'] as $k) {
+    foreach (['outline_last','marquee','events','countdown','dust','tracks','hazard','ghost','nav_numbers','nav_name','reveal','strip_emoji','favicon_anim','loader'] as $k) {
         Config::set('th_'.$k, isset($_POST['th_'.$k]) ? '1' : '0', 'design');
     }
     // Textes de l'accueil partagés avec « Pages & accueil »

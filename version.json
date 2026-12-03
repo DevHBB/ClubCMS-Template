@@ -2,6 +2,12 @@
   "version": "1.6.0",
   "released": "2026-12-03",
   "changelog": [
+    "Référencement Google : titre, description, image de partage et infos du club modifiables (Admin > Référencement Google), aperçu Google en direct",
+    "SEO : sitemap.xml, robots.txt, flux RSS, adresses canoniques, données structurées (club sportif, articles), titre et description par page et par article",
+    "Adresses courtes (/actualites) activables si le serveur le permet",
+    "Écran de chargement « blason » entre les pages, icône d'onglet animée",
+    "Espace bénévoles : planning et tâches réunis, ajout de tâche en fenêtre, panneau autonome",
+    "Statistiques de visite corrigées (visiteurs uniques, robots et équipe exclus)",
     "Sécurité : jeton anti-CSRF obligatoire sur toutes les actions (site, administration, API)",
     "Sécurité : envois de fichiers vérifiés par leur contenu (impossible de déposer un script), dossiers d'envoi protégés",
     "Sécurité : sauvegardes de la base inaccessibles depuis le web (noms aléatoires + accès direct interdit)",

@@ -306,8 +306,10 @@ $sw = function (string $name, array $list, string $cur) {
 
     <!-- Avancé -->
     <details class="ds-step ds-adv">
-      <summary><h2><i></i>Réglages avancés</h2><span>Emoji, barre de défilement, CSS personnalisé</span></summary>
+      <summary><h2><i></i>Réglages avancés</h2><span>Emoji, icône d'onglet, écran de chargement, barre de défilement, CSS</span></summary>
       <div class="ds-tg"><div><b>Masquer les emoji du site</b><p>Retire les pictogrammes colorés des pages (titres, boutons, messages…). L'administration n'est pas touchée.</p></div><label class="ds-sx"><input type="checkbox" name="th_strip_emoji" value="1" <?=$on('strip_emoji')?>><i></i></label></div>
+      <div class="ds-tg"><div><b>Icône d'onglet animée</b><p>Le blason du club dans l'onglet du navigateur, avec un reflet qui passe toutes les 3 secondes. Décoché : icône fixe.</p></div><label class="ds-sx"><input type="checkbox" name="th_favicon_anim" value="1" <?=$on('favicon_anim')?>><i></i></label></div>
+      <div class="ds-tg"><div><b>Écran de chargement entre les pages</b><p>Le blason du club avec un reflet et une barre de chargement, affiché seulement si la page suivante tarde à s'ouvrir.</p></div><label class="ds-sx"><input type="checkbox" name="th_loader" value="1" <?=$on('loader')?>><i></i></label></div>
       <div class="ds-grid" style="margin-top:8px">
         <div><label class="ds-f">Couleur de la barre de défilement</label><?=$col('scrollbar_color', Config::get('scrollbar_color', $acc))?><small class="ds-s">L'ascenseur à droite dans Chrome, Edge…</small></div>
         <div class="full"><label class="ds-f">CSS personnalisé</label><textarea class="ds-t" name="custom_css" rows="6" style="font-family:monospace;font-size:13px"><?=Helpers::e(Config::get('custom_css',''))?></textarea><small class="ds-s">Pour les connaisseurs. Ajouté à la fin de toutes les pages.</small></div>

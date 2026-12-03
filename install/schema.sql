@@ -688,3 +688,11 @@ CREATE TABLE IF NOT EXISTS `cc_login_attempts` (
   KEY `idx_ip` (`action`,`ip_hash`,`created_at`),
   KEY `idx_ident` (`action`,`ident`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cc_visit_hits` (
+  `date`  DATE NOT NULL,
+  `vhash` CHAR(32) CHARACTER SET ascii NOT NULL,
+  `page`  VARCHAR(150) NOT NULL,
+  PRIMARY KEY (`date`,`vhash`,`page`),
+  KEY `idx_date_page` (`date`,`page`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

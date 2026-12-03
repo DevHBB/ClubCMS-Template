@@ -8,6 +8,7 @@
 <meta charset="UTF-8">
 <?=Security::csrfScript()?><meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?=Helpers::e($pageTitle??'Admin')?> — <?=Helpers::e(Config::get('club_name','ClubCMS'))?></title>
+<?=Theme::faviconTags(false)?>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=<?=urlencode(Config::get('font_heading','Bebas+Neue'))?>:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="<?= asset('assets/css/main.css') ?>">
@@ -247,6 +248,7 @@ $admMenu = [
     ['pages:list', '/admin/pages?tab=pages', 'page', 'Pages', true],
     ['articles', '/admin/articles', 'news', 'Articles', true],
     ['menu', '/admin/menu', 'link', 'Menu', true],
+    ['seo', '/admin/seo', 'globe', 'Référencement Google', true],
     ['legal', '/admin/legal', 'scale', 'Mentions légales', true],
     ['contact', '/admin/contact', 'mail', 'Contact', true],
   ]],

@@ -27,24 +27,14 @@ try {
 require_once __DIR__ . '/core/Migrator.php';
 require_once __DIR__ . '/core/Theme.php';
 require_once __DIR__ . '/core/Security.php';
+require_once __DIR__ . '/core/Stats.php';
+require_once __DIR__ . '/core/Seo.php';
 Security::headers();
 // ── Base à niveau automatiquement si schema.sql / migrations.php ont changé (mise à jour GitHub)
 Migrator::autoRun();
 Security::harden();
 
 Auth::startSession();
-// ── Tracking RGPD-friendly (pas de cookie, pas d'IP stockée) ──
-if (!isset($_GET['route']) || !str_starts_with($_GET['route']??'', 'admin')) {
-    try {
-        $trackPage = '/'.($module ?? 'home');
-        Database::run(
-            "INSERT INTO cc_page_views (page,views,date) VALUES (?,1,CURDATE())
-             ON DUPLICATE KEY UPDATE views=views+1",
-            [$trackPage]
-        );
-    } catch(Exception $e) {}
-}
-
 // ── Basepath (sous-dossier XAMPP ou racine) ───────────────────
 $BASE = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/');
 define('CC_BASE', $BASE);
@@ -52,6 +42,11 @@ define('CC_BASE', $BASE);
 // ── Fonctions URL ─────────────────────────────────────────────
 function u(string $path): string {
     $p = ltrim($path, '/');
+    // Adresses courtes (/actualites) si activées dans Référencement Google (nécessite la réécriture d'URL)
+    static $pretty = null;
+    if ($pretty === null) { try { $pretty = Config::get('seo_pretty', '0') === '1'; } catch (Throwable $e) { $pretty = false; } }
+    // (l'administration, l'espace bénévoles et l'API gardent la forme classique : leurs liens y ajoutent des paramètres)
+    if ($pretty && !preg_match('~^(admin|benevole|api)(/|\?|$)~', $p)) return CC_BASE . '/' . (($p === '' || $p === 'home') ? '' : $p);
     if (empty($p) || $p === 'home') return CC_BASE . '/index.php?route=home';
     if (strpos($p, '?') !== false) {
         [$pp, $qs] = explode('?', $p, 2);
@@ -67,6 +62,10 @@ function asset(string $path): string {
 // ── Route ─────────────────────────────────────────────────────
 $route = trim($_GET['route'] ?? '', '/');
 if ($route === '' || $route === 'index.php') $route = 'home';
+// Fichiers pour les moteurs de recherche (générés automatiquement)
+if ($route === 'robots.txt')  Seo::robots();
+if ($route === 'sitemap.xml') Seo::sitemap();
+if ($route === 'rss.xml')     Seo::rss();
 if (preg_match('/\.(css|js|png|jpg|jpeg|gif|ico|woff|woff2|svg|map|txt)$/i', $route)) {
     http_response_code(404); exit;
 }
@@ -167,6 +166,7 @@ require_once CC_ROOT . '/core/CriteriaRenderer.php';
                 header('Location: '.u('/login')); exit;
             }
             $showAccessTeaser = ($access === 'teaser' && !Auth::check());
+            Seo::$page = $article + ['seo' => json_decode((string)Config::get('page_' . $article['id'] . '_seo', '{}'), true) ?: []];
             $pageTitle = Helpers::e($article['title']).' — '.Config::get('club_name');
             // En-tête des pages créées : auto (bannière si image) / banner / simple / none
             $isPage = $article['type'] === 'page';
@@ -191,8 +191,8 @@ require_once CC_ROOT . '/core/CriteriaRenderer.php';
 <?php endif; ?>
 <div class="container" style="padding:3rem 1.5rem;max-width:860px">
   <?php if(!$article['published']&&Auth::isAdmin()):?><div style="background:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:.75rem 1rem;margin-bottom:1.5rem;font-size:.875rem;color:#92400e">⚠️ <strong>Non publié</strong> — visible admins seulement. <a href="<?=u('/admin/articles?edit='.$article['id'])?>">✏️ Modifier</a></div><?php endif;?>
-  <?php if($isPage && $hdr === 'simple' && $article['cover']):?><img src="<?=asset($article['cover'])?>" alt="" style="width:100%;max-height:420px;object-fit:cover;border-radius:12px;margin-bottom:2rem"><?php endif;?>
-  <?php if($article['type']==='article'&&$article['cover']):?><img src="<?=asset($article['cover'])?>" alt="" style="width:100%;max-height:420px;object-fit:cover;border-radius:12px;margin-bottom:2rem"><?php endif;?>
+  <?php if($isPage && $hdr === 'simple' && $article['cover']):?><img src="<?=asset($article['cover'])?>" alt="<?=Helpers::e($article['title'])?>" style="width:100%;max-height:420px;object-fit:cover;border-radius:12px;margin-bottom:2rem"><?php endif;?>
+  <?php if($article['type']==='article'&&$article['cover']):?><img src="<?=asset($article['cover'])?>" alt="<?=Helpers::e($article['title'])?>" style="width:100%;max-height:420px;object-fit:cover;border-radius:12px;margin-bottom:2rem"><?php endif;?>
   <?php if($article['type']==='article'):?><div style="color:var(--color-muted);font-size:.875rem;margin-bottom:.5rem"><?=Helpers::dateFormat($article['created_at'])?></div><?php endif;?>
   <?php if(!$isPage || $hdr === 'simple'):?>
   <h1 style="font-family:var(--font-heading);font-size:clamp(1.8rem,4vw,3rem);letter-spacing:.05em;margin-bottom:<?=$isPage && $article['excerpt'] ? '.5rem' : '1.75rem'?>;line-height:1.1"><?=Helpers::e($article['title'])?></h1>

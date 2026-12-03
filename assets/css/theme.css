@@ -201,7 +201,7 @@ body.th .th-btn i { display: grid; place-items: center; font-style: normal; tran
 
 /* Holeshot */
 body.th .th-hero-hs {
-  margin-top: calc(var(--hh) * -1); padding-top: var(--hh);
+  margin-top: calc(var(--hh) * -1 - 1px); padding-top: calc(var(--hh) + 1px);
   min-height: 100svh;
   background: radial-gradient(55% 60% at 50% 48%, color-mix(in srgb, var(--base) 55%, #3c8bb8) 0%, var(--base) 45%, var(--ink) 100%);
 }

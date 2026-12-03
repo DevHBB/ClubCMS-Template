@@ -19,6 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_article'])) {
         'published'    => (int)($_POST['published'] ?? 0),
         'access_mode'   => in_array($_POST['access_mode']??'',['public','teaser','members'])?$_POST['access_mode']:'public',
         'access_message'=> Helpers::sanitize($_POST['access_message']??''),
+        'require_login' => ($_POST['access_mode'] ?? '') === 'members' ? 1 : 0,
         'type'         => 'article',
         'user_id'      => Auth::id(),
     ];
@@ -35,14 +36,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_article'])) {
     if ($id) {
         $sets = implode(',', array_map(fn($k)=>"`$k`=?", array_keys($data)));
         Database::run("UPDATE cc_articles SET $sets, updated_at=NOW() WHERE id=?", [...array_values($data),$id]);
+        $savedId = $id;
         adminFlash('success','Article sauvegardé.');
     } else {
         $data['slug'] = Helpers::uniqueSlug($data['title'], 'cc_articles');
         $cols = implode(',', array_map(fn($k)=>"`$k`", array_keys($data)));
         $vals = implode(',', array_fill(0, count($data), '?'));
-        Database::insert("INSERT INTO cc_articles ($cols, created_at) VALUES ($vals, NOW())", array_values($data));
+        $savedId = (int)Database::insert("INSERT INTO cc_articles ($cols, created_at) VALUES ($vals, NOW())", array_values($data));
         adminFlash('success','Article créé.');
     }
+    if (!empty($savedId)) Config::set('page_' . $savedId . '_seo', json_encode([
+        'meta_title' => Helpers::sanitize($_POST['meta_title'] ?? ''), 'meta_description' => Helpers::sanitize($_POST['meta_description'] ?? '')], JSON_UNESCAPED_UNICODE), 'pages');
     Helpers::redirect(u('/admin/articles'));
 }
 
@@ -130,14 +134,19 @@ ob_start();
         ?>
       </div>
 
-      <div style="display:flex;gap:1.5rem;margin-top:.875rem">
+      <?php $seoVals = $editArt ? (json_decode((string)Config::get('page_' . $editArt['id'] . '_seo', '{}'), true) ?: []) : []; $seoSlug = $editArt['slug'] ?? null; include CC_ROOT . '/admin/partials/seo_fields.php';
+        $acc = $editArt['access_mode'] ?? (($editArt['require_login'] ?? 0) ? 'members' : 'public'); ?>
+      <div style="display:flex;gap:1.5rem;margin-top:.875rem;flex-wrap:wrap;align-items:center">
         <label style="display:flex;align-items:center;gap:.4rem;cursor:pointer;text-transform:none;letter-spacing:0;font-size:.875rem;font-weight:400">
-          <input type="checkbox" name="published" value="1" <?=($editArt['published']??0)?'checked':''?>>
-          ✅ Publié <span style="color:#94a3b8;font-size:.78rem">(visible par tout le monde)</span>
+          <input type="checkbox" name="published" value="1" <?=($editArt['published']??0)?'checked':''?> style="width:auto">
+          Publié <span style="color:#94a3b8;font-size:.78rem">(visible sur le site)</span>
         </label>
-        <label style="display:flex;align-items:center;gap:.4rem;cursor:pointer;text-transform:none;letter-spacing:0;font-size:.875rem;font-weight:400">
-          <input type="checkbox" name="require_login" value="1" <?=($editArt['require_login']??0)?'checked':''?>>
-          🔒 Membres uniquement
+        <label style="display:flex;align-items:center;gap:.5rem;text-transform:none;letter-spacing:0;font-size:.875rem;font-weight:400">Qui peut le lire ?
+          <select name="access_mode" class="input-std" style="width:auto">
+            <option value="public" <?=$acc==='public'?'selected':''?>>Tout le monde</option>
+            <option value="teaser" <?=$acc==='teaser'?'selected':''?>>Titre visible, contenu réservé aux membres</option>
+            <option value="members" <?=$acc==='members'?'selected':''?>>Membres connectés uniquement</option>
+          </select>
         </label>
       </div>
 

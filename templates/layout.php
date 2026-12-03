@@ -1,4 +1,4 @@
-<?php defined('CC_ROOT') || exit; ?>
+<?php defined('CC_ROOT') || exit; if (class_exists('Stats')) Stats::track(); ?>
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -6,7 +6,8 @@
 <?=Security::csrfScript()?>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="<?= Config::get('primary_color','#1d4ed8') ?>">
-<title><?= Helpers::e($pageTitle ?? Config::get('club_name','ClubCMS')) ?></title>
+<?= Seo::head($pageTitle ?? null) ?>
+<?=Theme::faviconTags(true)?>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <?php
@@ -758,5 +759,6 @@ window.Toast = window.Toast || {
   if(_cp.bub) _cp.bub.classList.add('on');
 })();
 </script>
+<?=Theme::loaderHtml()?>
 </body>
 </html>

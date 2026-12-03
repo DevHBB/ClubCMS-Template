@@ -134,6 +134,9 @@ class Security
                 }
             }
         }
+        // Fichiers inutiles laissés par d'anciennes versions (journal de débogage public, test d'installation)
+        @unlink(CC_ROOT . '/debug_blocks.txt');
+        if (!is_file(CC_ROOT . '/install.php')) @unlink(CC_ROOT . '/rewrite_test.php');
         try { Config::set('security_harden_v', self::HARDEN_VERSION, 'system'); } catch (Throwable $e) {}
     }
 

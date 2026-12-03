@@ -297,6 +297,8 @@ ob_start();
         ?>
       </div>
 
+      <?php $seoVals = $editPageSeo ?? []; $seoSlug = $editPage['slug'] ?? null; include CC_ROOT . '/admin/partials/seo_fields.php'; ?>
+
       <div class="pg-sec">
         <h3>Visibilité</h3>
         <div class="form-row">

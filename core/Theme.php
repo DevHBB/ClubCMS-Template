@@ -56,6 +56,8 @@ class Theme
             'nav_name'      => '1',
             'reveal'        => '1',
             'strip_emoji'   => '1',
+            'favicon_anim'  => '1',
+            'loader'        => '1',
             'city'          => $city,
         ];
     }
@@ -265,6 +267,71 @@ class Theme
     }
 
     /** Polices Google du style choisi */
+    /** Écran de chargement entre les pages : blason + reflet + barre (affiché si la page suivante tarde) */
+    public static function loaderHtml(): string {
+        if (self::get('loader') !== '1') return '';
+        $img = self::emblemUrl();
+        $acc = Config::get('primary_color', '#e3122d');
+        $base = self::get('base') ?: '#1b2f44';
+        $name = trim((string)Config::get('club_name', ''));
+        $parts = preg_split('/\s+/', $name, 2);
+        $lbl = Helpers::e($parts[0] ?? '') . (isset($parts[1]) ? ' <b>' . Helpers::e($parts[1]) . '</b>' : '');
+        $logo = $img
+            ? '<div class="ccl-b"><img src="' . Helpers::e($img) . '" alt=""><i style="-webkit-mask-image:url(\'' . Helpers::e($img) . '\');mask-image:url(\'' . Helpers::e($img) . '\')"></i></div>'
+            : '';
+        return '<div id="cc-loader" aria-hidden="true" style="--ccl-acc:' . Helpers::e($acc) . ';--ccl-base:' . Helpers::e($base) . '">'
+            . '<style>'
+            . '#cc-loader{position:fixed;inset:0;z-index:99999;display:grid;place-items:center;opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s;'
+            . 'background:radial-gradient(60% 70% at 50% 45%,color-mix(in srgb,var(--ccl-base) 70%,#3c8bb8) 0%,var(--ccl-base) 45%,color-mix(in srgb,var(--ccl-base) 40%,#02060a) 100%)}'
+            . '#cc-loader.on{opacity:1;visibility:visible;transition:opacity .25s}'
+            . '#cc-loader .ccl{display:flex;flex-direction:column;align-items:center;gap:20px}'
+            . '#cc-loader .ccl-b{position:relative;width:150px;height:150px;animation:cclPop 2.4s cubic-bezier(.3,1.4,.5,1) infinite}'
+            . '#cc-loader .ccl-b img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 14px 24px rgba(0,0,0,.45))}'
+            . '#cc-loader .ccl-b i{position:absolute;inset:0;overflow:hidden;-webkit-mask-size:contain;mask-size:contain;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center}'
+            . '#cc-loader .ccl-b i::after{content:"";position:absolute;top:-30%;left:-60%;width:40%;height:160%;transform:rotate(25deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);animation:cclSweep 2.4s ease-in-out infinite}'
+            . '#cc-loader .ccl-bar{width:170px;height:4px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}'
+            . '#cc-loader .ccl-bar i{display:block;height:100%;width:40%;border-radius:4px;background:linear-gradient(90deg,var(--ccl-acc),color-mix(in srgb,var(--ccl-acc) 55%,#fff));animation:cclLoad 1.2s ease-in-out infinite}'
+            . '#cc-loader .ccl-t{color:#fff;font:800 .72rem/1 system-ui,sans-serif;letter-spacing:.32em;text-transform:uppercase;opacity:.85}'
+            . '#cc-loader .ccl-t b{color:color-mix(in srgb,var(--ccl-acc) 60%,#fff)}'
+            . '@keyframes cclPop{0%{transform:scale(.9)}12%{transform:scale(1.04)}22%,100%{transform:scale(1)}}'
+            . '@keyframes cclSweep{0%,35%{left:-60%}75%,100%{left:130%}}'
+            . '@keyframes cclLoad{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}'
+            . '@media(prefers-reduced-motion:reduce){#cc-loader{display:none!important}}'
+            . '</style>'
+            . '<div class="ccl">' . $logo . '<div class="ccl-bar"><i></i></div>' . ($lbl ? '<div class="ccl-t">' . $lbl . '</div>' : '') . '</div>'
+            . '<script>(function(){var L=document.getElementById("cc-loader"),t=null;if(!L)return;'
+            . 'function show(){clearTimeout(t);t=setTimeout(function(){L.classList.add("on");t=setTimeout(hide,12000)},200)}'
+            . 'function hide(){clearTimeout(t);L.classList.remove("on")}'
+            . 'document.addEventListener("click",function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;'
+            . 'var a=e.target.closest&&e.target.closest("a[href]");if(!a||a.target&&a.target!=="_self"||a.hasAttribute("download")||a.dataset.noLoader!==undefined)return;'
+            . 'var h=a.getAttribute("href");if(!h||h.charAt(0)==="#"||/^(javascript|mailto|tel):/i.test(h))return;'
+            . 'var u;try{u=new URL(a.href,location.href)}catch(x){return}if(u.origin!==location.origin)return;'
+            . 'if(u.pathname===location.pathname&&u.search===location.search&&u.hash)return;'
+            . 'if(/\.(pdf|zip|jpe?g|png|gif|webp|mp4|docx?|xlsx?|csv|ics)(\?|$)/i.test(u.pathname+u.search)||/telecharger|download|pdf=|export|logout/i.test(u.search+u.pathname))return;'
+            . 'show()});'
+            . 'document.addEventListener("submit",function(e){setTimeout(function(){if(!e.defaultPrevented&&(!e.target.target||e.target.target==="_self"))show()},0)});'
+            . 'window.addEventListener("pageshow",hide);window.addEventListener("pagehide",function(){clearTimeout(t)});'
+            . '})();</script></div>';
+    }
+
+    /** Icône d'onglet (favicon) : ICO multi-tailles + icône iPhone/Android + animation optionnelle */
+    public static function faviconTags(bool $animate = true): string {
+        $v = '?v=' . (defined('CC_VERSION') ? CC_VERSION : '1');
+        $h = '<link rel="icon" href="' . asset('assets/img/favicon/favicon.ico') . $v . '" sizes="any" data-cc-fav>'
+           . '<link rel="apple-touch-icon" href="' . asset('assets/img/favicon/apple-touch-icon.png') . $v . '">'
+           . '<link rel="icon" type="image/png" sizes="192x192" href="' . asset('assets/img/favicon/icon-192.png') . $v . '">';
+        if ($animate && self::get('favicon_anim') === '1') {
+            // 18 images de 64 px : un reflet traverse le blason, puis pause
+            $h .= '<script>(function(){if(!window.matchMedia||matchMedia("(prefers-reduced-motion: reduce)").matches)return;'
+                . 'var l=document.querySelector("link[data-cc-fav]"),im=new Image(),c=document.createElement("canvas"),x,i=0,N=18;if(!l||!c.getContext)return;'
+                . 'c.width=c.height=64;x=c.getContext("2d");l.removeAttribute("sizes");'
+                . 'im.onload=function(){function s(){x.clearRect(0,0,64,64);x.drawImage(im,i*64,0,64,64,0,0,64,64);try{l.href=c.toDataURL("image/png")}catch(e){return}'
+                . 'i++;if(i>=N){i=0;setTimeout(s,2600)}else setTimeout(s,60)}setTimeout(s,1200)};'
+                . 'im.src=' . json_encode(asset('assets/img/favicon/favicon-anim.png') . $v) . ';})();</script>';
+        }
+        return $h;
+    }
+
     public static function fontsUrl(): string
     {
         if (self::get('fonts') === 'custom') return '';

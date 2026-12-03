@@ -17,7 +17,11 @@ if (!Auth::canAccessBenevole()) {
         header('Content-Type: application/json');
         echo json_encode(['error' => 'Non autorisé']); exit;
     }
-    Helpers::redirect(u('/login?return=/benevole'));
+    if (!Auth::check()) Helpers::redirect(u('/login?return=/benevole'));
+    // Connecté mais ni bénévole, ni coach autorisé, ni admin : accès refusé
+    http_response_code(403);
+    include CC_ROOT . '/templates/403.php';
+    exit;
 }
 
 // ── Migrations tables bénévoles ───────────────────────────────
@@ -206,6 +210,7 @@ if ($_pdfAction) {
 
 
 $action  = $segments[1] ?? 'dashboard';
+if ($action === 'taches' && $_SERVER['REQUEST_METHOD'] === 'GET') { Helpers::redirect(u('/benevole/planning') . '#taches'); }
 $param   = $segments[2] ?? null;
 $userId  = Auth::id();
 $user    = Auth::user();
@@ -318,12 +323,85 @@ if (isset($_POST['leave_event'])) {
 }
 
 // ── Tâches ───────────────────────────────────────────────────
+// Retour sur le planning (même mois) après chaque action
+$benvMonth = preg_match('/^\d{4}-\d{2}$/', $_POST['month'] ?? '') ? $_POST['month'] : '';
+$benvBack  = u('/benevole/planning' . ($benvMonth ? '?month=' . $benvMonth : '')) . '#taches';
+$benvTaskRow = function (int $tid) { try { return Database::one("SELECT * FROM cc_benv_tasks WHERE id=?", [$tid]); } catch (Exception $e) { return null; } };
+$benvIsOnTask = function (int $tid) use ($userId) {
+    try { return (bool)Database::scalar("SELECT COUNT(*) FROM cc_benv_task_volunteers WHERE task_id=? AND user_id=?", [$tid, $userId]); } catch (Exception $e) { return false; }
+};
+
 if (isset($_POST['update_task_status'])) {
     $tid = (int)$_POST['task_id'];
     $st  = in_array($_POST['status']??'',['todo','inprogress','done']) ? $_POST['status'] : 'todo';
-    try { Database::run("UPDATE cc_benv_tasks SET status=? WHERE id=?", [$st,$tid]); } catch(Exception $e) {}
+    $tk  = $benvTaskRow($tid);
+    // Seuls l'équipe, la personne assignée ou un bénévole inscrit sur la tâche peuvent changer son état
+    if ($tk && ($isAdmin || $isCoach || (int)$tk['assigned_to'] === $userId || $benvIsOnTask($tid))) {
+        try { Database::run("UPDATE cc_benv_tasks SET status=? WHERE id=?", [$st,$tid]); } catch(Exception $e) {}
+    }
     if (Helpers::isAjax()) { ob_end_clean(); header('Content-Type: application/json'); echo json_encode(['ok'=>true]); exit; }
-    Helpers::redirect(u('/benevole/taches'));
+    Helpers::redirect($benvBack);
+}
+
+// Je m'en charge / je me retire
+if (isset($_POST['take_task'])) {
+    $tid = (int)$_POST['task_id'];
+    $tk  = $benvTaskRow($tid);
+    if ($tk && $tk['status'] !== 'done') {
+        $nb = (int)Database::scalar("SELECT COUNT(*) FROM cc_benv_task_volunteers WHERE task_id=?", [$tid]);
+        if ($nb < max(1, (int)$tk['max_volunteers'])) {
+            try { Database::run("INSERT IGNORE INTO cc_benv_task_volunteers (task_id,user_id) VALUES (?,?)", [$tid, $userId]); } catch(Exception $e) {}
+            if ($tk['status'] === 'todo') try { Database::run("UPDATE cc_benv_tasks SET status='inprogress' WHERE id=?", [$tid]); } catch(Exception $e) {}
+        }
+    }
+    Helpers::redirect($benvBack);
+}
+if (isset($_POST['drop_task'])) {
+    $tid = (int)$_POST['task_id'];
+    try {
+        Database::run("DELETE FROM cc_benv_task_volunteers WHERE task_id=? AND user_id=?", [$tid, $userId]);
+        if (!(int)Database::scalar("SELECT COUNT(*) FROM cc_benv_task_volunteers WHERE task_id=?", [$tid]))
+            Database::run("UPDATE cc_benv_tasks SET status='todo' WHERE id=? AND status='inprogress' AND assigned_to IS NULL", [$tid]);
+    } catch(Exception $e) {}
+    Helpers::redirect($benvBack);
+}
+// Supprimer une tâche (équipe ou auteur)
+if (isset($_POST['delete_task'])) {
+    $tid = (int)$_POST['task_id'];
+    $tk  = $benvTaskRow($tid);
+    if ($tk && ($isAdmin || $isCoach || (int)$tk['created_by'] === $userId)) {
+        try {
+            Database::run("DELETE FROM cc_benv_task_volunteers WHERE task_id=?", [$tid]);
+            Database::run("DELETE FROM cc_benv_tasks WHERE id=?", [$tid]);
+        } catch(Exception $e) {}
+    }
+    Helpers::redirect($benvBack);
+}
+// Proposer une tâche (bénévoles sans droit de création)
+if (isset($_POST['suggest_task'])) {
+    $title = Helpers::sanitize($_POST['title'] ?? '');
+    if ($title !== '') {
+        try { Database::run("INSERT INTO cc_benv_task_suggestions (title,description,suggested_by) VALUES (?,?,?)",
+            [mb_substr($title, 0, 200), Helpers::sanitize($_POST['description'] ?? ''), $userId]); } catch(Exception $e) {}
+    }
+    Helpers::redirect($benvBack);
+}
+// Valider / refuser une proposition
+if (isset($_POST['review_suggestion']) && ($isAdmin || $isCoach)) {
+    $sid = (int)$_POST['suggestion_id'];
+    $st  = ($_POST['status'] ?? '') === 'approved' ? 'approved' : 'rejected';
+    try {
+        $sg = Database::one("SELECT * FROM cc_benv_task_suggestions WHERE id=? AND status='pending'", [$sid]);
+        if ($sg) {
+            Database::run("UPDATE cc_benv_task_suggestions SET status=?, reviewed_by=?, review_note=? WHERE id=?",
+                [$st, $userId, Helpers::sanitize($_POST['review_note'] ?? ''), $sid]);
+            if ($st === 'approved') {
+                Database::run("INSERT INTO cc_benv_tasks (title,description,status,priority,created_by,color,max_volunteers) VALUES (?,?,'todo','normal',?,'#6366f1',1)",
+                    [$sg['title'], $sg['description'], $userId]);
+            }
+        }
+    } catch(Exception $e) {}
+    Helpers::redirect($benvBack);
 }
 
 // ── Créer tâche (bénévoles autorisés) ─────────────────────────
@@ -343,7 +421,7 @@ if (isset($_POST['create_task']) && $canAddTasks) {
         Database::run("INSERT INTO cc_benv_tasks (title,description,status,priority,due_date,time_start,time_end,recurring,recurring_days,assigned_to,color,created_by,max_volunteers) VALUES (?,?,'todo',?,?,?,?,?,?,?,?,?,?)",
             [$title,$desc,$prio,$due,$ts,$te,$rec,$recDays,$assignTo,$color,$userId,$maxVol]);
     }
-    Helpers::redirect(u('/benevole/taches'));
+    Helpers::redirect($benvBack);
 }
 
 // ── Alertes dismiss ───────────────────────────────────────────
@@ -489,15 +567,14 @@ $canVerifCarte = $isAdmin || $isCoach
     || ($verifWho === 'specific' && in_array($userId, $verifSpec));
 
 $pages = [
-    'dashboard'    => ['🏠','Tableau de bord','/benevole'],
-    'planning'     => ['📅','Planning',       '/benevole/planning'],
-    'taches'       => ['✅','Tâches',         '/benevole/taches'],
-    'chat'         => ['💬','Chat',           '/benevole/chat'],
-    'documents'    => ['📁','Documents',      '/benevole/documents'],
-    'annuaire'     => ['👥','Annuaire',        '/benevole/annuaire'],
+    'dashboard'    => ['home','Tableau de bord','/benevole'],
+    'planning'     => ['calendar','Planning & tâches','/benevole/planning'],
+    'chat'         => ['chat','Chat',           '/benevole/chat'],
+    'documents'    => ['file','Documents',      '/benevole/documents'],
+    'annuaire'     => ['users','Annuaire',      '/benevole/annuaire'],
 ];
 if ($canVerifCarte) {
-    $pages['verif'] = ['🔍','Vérif. carte', '/benevole/verif'];
+    $pages['verif'] = ['shield','Vérif. carte', '/benevole/verif'];
 }
 $initials = Helpers::e(mb_strtoupper(mb_substr($user['firstname']??'?',0,1).mb_substr($user['lastname']??'',0,1)));
 $pageTitle = 'Espace Bénévoles';
@@ -559,11 +636,22 @@ ob_start();
 <meta charset="utf-8">
 <?=Security::csrfScript()?>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>🤝 Espace Bénévoles — <?=Helpers::e(Config::get('club_name','Club'))?></title>
+<title>Espace bénévoles — <?=Helpers::e(Config::get('club_name','Club'))?></title>
+<meta name="robots" content="noindex,nofollow">
+<?=Theme::faviconTags(false)?>
 <style>
-:root{--bp:#6366f1;--bdk:#0f172a;--bbg:#f8fafc;--bsw:220px}
+<?php $bAcc = Config::get('primary_color', '#6366f1'); $bBase = Theme::get('base') ?: '#0e2a3f'; ?>
+:root{--bp:<?=Helpers::e($bAcc)?>;--bp-ink:<?=Theme::inkOn($bAcc)?>;--bdk:color-mix(in srgb,<?=Helpers::e($bBase)?> 42%,#02060a);--bbg:#f4f6f9;--bsw:248px}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bbg);color:#1e293b;min-height:100vh}
+body{font-family:'DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bbg);color:#1e293b;min-height:100vh}
+.bni svg{flex:none;opacity:.85}.bni.active svg{opacity:1}
+.bbrand img{width:40px;height:40px;object-fit:contain;flex:none}
+.bsb{background:radial-gradient(120% 60% at 0% 0%,color-mix(in srgb,var(--bp) 22%,transparent),transparent 60%),var(--bdk)!important}
+.bni.active{color:var(--bp-ink)!important;box-shadow:0 8px 20px color-mix(in srgb,var(--bp) 35%,transparent)}
+.bbt-p{background:var(--bp)!important;color:var(--bp-ink)!important}.bbt-p:hover{filter:brightness(1.08)}
+.btop-menu{display:none;background:none;border:0;cursor:pointer;color:#0f172a;padding:.25rem}
+.bveil{display:none}
+@media(max-width:768px){.btop-menu{display:inline-flex}.bveil.on{display:block;position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:90}}
 .bl{display:flex;min-height:100vh}
 /* Sidebar */
 .bsb{width:var(--bsw);background:var(--bdk);color:#e2e8f0;position:fixed;top:0;left:0;bottom:0;display:flex;flex-direction:column;z-index:100;overflow-y:auto}
@@ -571,7 +659,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .bbrand-i{width:34px;height:34px;background:var(--bp);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:1.1rem;flex-shrink:0}
 .bnav{padding:.5rem;flex:1}
 .bns{font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:rgba(255,255,255,.3);padding:.625rem .5rem .2rem}
-.bni{display:flex;align-items:center;gap:.625rem;padding:.5rem .75rem;border-radius:8px;color:rgba(255,255,255,.65);text-decoration:none;font-size:.83rem;transition:all .15s;margin-bottom:.1rem}
+.bni{display:flex;align-items:center;gap:.7rem;padding:.6rem .8rem;border-radius:10px;color:rgba(255,255,255,.7);text-decoration:none;font-size:.88rem;font-weight:500;transition:all .15s;margin-bottom:.15rem}
 .bni:hover,.bni.active{background:rgba(255,255,255,.1);color:#fff}
 .bni.active{background:var(--bp)}
 .bback{padding:.75rem 1rem;border-top:1px solid rgba(255,255,255,.08)}
@@ -643,6 +731,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .btag{display:inline-block;padding:.15rem .5rem;border-radius:99px;font-size:.7rem;font-weight:700}
 @media(max-width:768px){.bsb{transform:translateX(-100%);transition:transform .25s}.bsb.open{transform:translateX(0)}.bmain{margin-left:0}.bg2,.bg3,.bg4{grid-template-columns:1fr}}
 </style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap">
+</head>
+<body>
 
 <?php
 // Pour les requêtes AJAX, on ne doit pas arriver ici
@@ -653,12 +744,13 @@ try { $benevoles = Database::all("SELECT u.*,p.skills,p.blacklisted FROM cc_user
 ?>
 
 <div class="bl">
+<div class="bveil" id="bveil" onclick="document.getElementById('bsb').classList.remove('open');this.classList.remove('on')"></div>
 <!-- SIDEBAR -->
 <aside class="bsb" id="bsb">
   <div class="bbrand">
-    <div class="bbrand-i">🤝</div>
+    <?php $bLogo = Theme::navLogoUrl(); if ($bLogo): ?><img src="<?=Helpers::e($bLogo)?>" alt=""><?php else: ?><div class="bbrand-i"><?=Theme::icon('hands',18)?></div><?php endif; ?>
     <div>
-      <div style="font-weight:700;font-size:.875rem">Bénévoles</div>
+      <div style="font-weight:800;font-size:.95rem;letter-spacing:.01em">Espace bénévoles</div>
       <div style="font-size:.68rem;opacity:.45"><?=Helpers::e(Config::get('club_name','Club'))?></div>
     </div>
   </div>
@@ -666,23 +758,23 @@ try { $benevoles = Database::all("SELECT u.*,p.skills,p.blacklisted FROM cc_user
     <div class="bns">Navigation</div>
     <?php foreach($pages as $k=>[$ico,$lbl,$url]): ?>
     <a href="<?=u($url)?>" class="bni <?=$action===$k||($k==='dashboard'&&$action==='index')?'active':''?>">
-      <?=$ico?> <?=$lbl?>
+      <?=Theme::icon($ico, 18)?><span><?=$lbl?></span>
     </a>
     <?php endforeach; ?>
     <?php if($isAdmin||$isCoach): ?>
     <div class="bns">Admin</div>
-    <a href="<?=u('/admin/benevole')?>" class="bni">⚙️ Gérer les bénévoles</a>
+    <a href="<?=u('/admin/benevole')?>" class="bni"><?=Theme::icon('settings',18)?><span>Gérer les bénévoles</span></a>
     <?php endif; ?>
   </nav>
-  <div class="bback"><a href="<?=u('/')?>">← Retour au site</a></div>
+  <div class="bback" style="display:flex;justify-content:space-between;gap:.5rem"><a href="<?=u('/')?>">Retour au site</a><a href="<?=u('/logout')?>">Déconnexion</a></div>
 </aside>
 
 <!-- MAIN -->
 <main class="bmain">
   <div class="btop">
     <div style="display:flex;align-items:center;gap:.75rem">
-      <button onclick="document.getElementById('bsb').classList.toggle('open')" style="background:none;border:none;cursor:pointer;font-size:1.3rem">☰</button>
-      <strong style="font-size:1rem"><?php foreach($pages as $k=>[$ico,$lbl,$url]): if($action===$k||($k==='dashboard'&&$action==='index')): echo $ico.' '.$lbl; endif; endforeach; ?></strong>
+      <button class="btop-menu" onclick="document.getElementById('bsb').classList.toggle('open');document.getElementById('bveil').classList.toggle('on')" aria-label="Menu"><?=Theme::icon('list',22)?></button>
+      <strong style="font-size:1.05rem"><?php foreach($pages as $k=>[$ico,$lbl,$url]): if($action===$k||($k==='dashboard'&&$action==='index')): echo Helpers::e($lbl); endif; endforeach; ?></strong>
     </div>
     <div style="display:flex;align-items:center;gap:.625rem;font-size:.82rem;color:#64748b">
       <div class="bav" style="width:32px;height:32px;font-size:.8rem"><?=$initials?></div>
@@ -751,362 +843,285 @@ if ($action==='dashboard'||$action==='index'):
 </div>
 
 <?php
-// ══ PLANNING ════════════════════════════════════════════════
+// ══ PLANNING + TÂCHES (une seule page) ══════════════════════
 elseif($action==='planning'):
   $month  = preg_match('/^\d{4}-\d{2}$/',$_GET['month']??'') ? $_GET['month'] : date('Y-m');
   $mDt    = new DateTime($month.'-01');
   $prevM  = (clone $mDt)->modify('-1 month')->format('Y-m');
   $nextM  = (clone $mDt)->modify('+1 month')->format('Y-m');
-  $planTasks = [];
+  $moisFr = ['','Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
+  $moisC  = ['','janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
+  $monthLabel = $moisFr[(int)$mDt->format('n')].' '.$mDt->format('Y');
+  $daysIn = (int)$mDt->format('t');
+  $events = []; $tasks = [];
   try {
-    // Événements bénévoles du mois
     $benvEvts = Database::all(
-        "SELECT e.id, e.title, e.date_start, e.date_end, e.location, e.color,
-         e.max_volunteers, 'benv' AS source,
+        "SELECT e.id, e.title, e.date_start, e.date_end, e.location, e.color, e.max_volunteers, 'benv' AS source,
          COUNT(CASE WHEN p.status='confirmed' THEN 1 END) AS nb_parts,
          MAX(CASE WHEN p.user_id=? AND p.status='confirmed' THEN 1 ELSE 0 END) AS i_join
          FROM cc_benv_events e LEFT JOIN cc_benv_participations p ON p.event_id=e.id
-         WHERE DATE_FORMAT(e.date_start,'%Y-%m')=? GROUP BY e.id ORDER BY e.date_start",
-        [$userId,$month]
-    );
-    // Créneaux du planning site
+         WHERE DATE_FORMAT(e.date_start,'%Y-%m')=? GROUP BY e.id ORDER BY e.date_start", [$userId,$month]);
     $siteSlots = Database::all(
-        "SELECT s.id, s.title, s.date_start, s.date_end, '' AS location, s.color,
-         s.max_participants AS max_volunteers, 'site' AS source,
-         (SELECT COUNT(*) FROM cc_planning_bookings b WHERE b.slot_id=s.id AND b.status='confirmed') AS nb_parts,
-         0 AS i_join,
+        "SELECT s.id, s.title, s.date_start, s.date_end, '' AS location, s.color, s.max_participants AS max_volunteers, 'site' AS source,
+         (SELECT COUNT(*) FROM cc_planning_bookings b WHERE b.slot_id=s.id AND b.status='confirmed') AS nb_parts, 0 AS i_join,
          (SELECT COUNT(*) FROM cc_benv_slot_volunteers sv WHERE sv.slot_id=s.id) AS nb_volunteers,
-         MAX(CASE WHEN sv2.user_id=? THEN 1 ELSE 0 END) AS i_volunteer
-         FROM cc_planning_slots s
-         LEFT JOIN cc_benv_slot_volunteers sv2 ON sv2.slot_id=s.id AND sv2.user_id=?
-         WHERE DATE_FORMAT(s.date_start,'%Y-%m')=? AND s.published=1
-         GROUP BY s.id ORDER BY s.date_start",
-        [$userId, $userId, $month]
-    );
+         (SELECT COUNT(*) FROM cc_benv_slot_volunteers sv2 WHERE sv2.slot_id=s.id AND sv2.user_id=?) AS i_volunteer
+         FROM cc_planning_slots s WHERE DATE_FORMAT(s.date_start,'%Y-%m')=? AND s.published=1 ORDER BY s.date_start", [$userId,$month]);
     $events = array_merge($benvEvts, $siteSlots);
     usort($events, fn($a,$b)=>strtotime($a['date_start'])<=>strtotime($b['date_start']));
+    $tasks = Database::all("SELECT t.*,u.firstname,u.lastname FROM cc_benv_tasks t LEFT JOIN cc_users u ON t.assigned_to=u.id
+         ORDER BY t.priority='high' DESC, ISNULL(t.due_date), t.due_date, t.created_at");
+    $vols = [];
+    foreach (Database::all("SELECT tv.task_id,u.id,u.firstname FROM cc_benv_task_volunteers tv JOIN cc_users u ON u.id=tv.user_id") as $v) $vols[$v['task_id']][] = $v;
+  } catch(Exception $e) { $events=[]; $tasks=[]; $vols=[]; }
 
-    // Si mois courant et aucun event, montrer les prochains
-    if (empty($events) && $month === date('Y-m')) {
-        $benvEvts = Database::all(
-            "SELECT e.id,e.title,e.date_start,e.date_end,e.location,e.color,
-             e.max_volunteers,'benv' AS source,
-             COUNT(CASE WHEN p.status='confirmed' THEN 1 END) AS nb_parts,
-             MAX(CASE WHEN p.user_id=? AND p.status='confirmed' THEN 1 ELSE 0 END) AS i_join
-             FROM cc_benv_events e LEFT JOIN cc_benv_participations p ON p.event_id=e.id
-             WHERE e.date_start>=NOW() GROUP BY e.id ORDER BY e.date_start LIMIT 5",
-            [$userId]
-        );
-        $siteSlots = Database::all(
-            "SELECT s.id,s.title,s.date_start,s.date_end,'' AS location,s.color,
-             s.max_participants AS max_volunteers,'site' AS source,
-             (SELECT COUNT(*) FROM cc_planning_bookings b WHERE b.slot_id=s.id AND b.status='confirmed') AS nb_parts,
-             0 AS i_join,
-             (SELECT COUNT(*) FROM cc_benv_slot_volunteers sv WHERE sv.slot_id=s.id) AS nb_volunteers,
-             MAX(CASE WHEN sv2.user_id=? THEN 1 ELSE 0 END) AS i_volunteer
-             FROM cc_planning_slots s
-             LEFT JOIN cc_benv_slot_volunteers sv2 ON sv2.slot_id=s.id AND sv2.user_id=?
-             WHERE s.date_start>=NOW() AND s.published=1
-             GROUP BY s.id ORDER BY s.date_start LIMIT 5",
-            [$userId, $userId]
-        );
-        $events = array_merge($benvEvts, $siteSlots);
-        usort($events, fn($a,$b)=>strtotime($a['date_start'])<=>strtotime($b['date_start']));
-        if (!empty($events)) $month = 'all';
+  // Jours du mois où apparaît une tâche (date d'échéance + répétitions)
+  $taskDays = function(array $t) use ($month, $daysIn) {
+    $out = [];
+    $start = $t['due_date'] ?: substr((string)$t['created_at'], 0, 10);
+    if (!$start) return $out;
+    $rec = $t['recurring'] ?? 'none';
+    if ($rec === 'none') { if (!$t['due_date'] || substr($t['due_date'],0,7) !== $month) return $out; return [(int)substr($t['due_date'],8,2)]; }
+    $wd = array_filter(explode(',', (string)($t['recurring_days'] ?? '')), 'strlen');
+    for ($d = 1; $d <= $daysIn; $d++) {
+      $date = sprintf('%s-%02d', $month, $d);
+      if ($date < $start) continue;
+      $ts = strtotime($date);
+      if ($rec === 'daily') $out[] = $d;
+      elseif ($rec === 'weekly' && ($wd ? in_array(date('w', $ts), $wd) : date('w', $ts) === date('w', strtotime($start)))) $out[] = $d;
+      elseif ($rec === 'monthly' && (int)date('j', strtotime($start)) === $d) $out[] = $d;
     }
-    // TOUTES les tâches non terminées (avec ou sans date) pour ce mois
-    // Si 'all' : les 20 prochaines non terminées
-    // Sinon : tâches du mois OU sans date
-    if ($month === 'all') {
-        $planTasks = Database::all(
-            "SELECT t.*,u.firstname AS v_firstname, u.lastname AS v_lastname
-             FROM cc_benv_tasks t
-             LEFT JOIN cc_users u ON t.volunteer_id=u.id
-             WHERE t.status!='done'
-             ORDER BY ISNULL(t.due_date), t.due_date ASC, t.created_at ASC
-             LIMIT 20"
-        );
-    } else {
-        $planTasks = Database::all(
-            "SELECT t.*,u.firstname AS v_firstname, u.lastname AS v_lastname
-             FROM cc_benv_tasks t
-             LEFT JOIN cc_users u ON t.volunteer_id=u.id
-             WHERE t.status!='done'
-               AND (DATE_FORMAT(t.due_date,'%Y-%m')=? OR t.due_date IS NULL)
-             ORDER BY ISNULL(t.due_date), t.due_date ASC, t.created_at ASC",
-            [$month]
-        );
-    }
-  } catch(Exception $e) { $events=[]; $planTasks=[]; }
-
+    return $out;
+  };
+  $cal = [];
+  foreach ($events as $ev) $cal[(int)date('j', strtotime($ev['date_start']))][] = ['k'=>$ev['source']==='site'?'slot':'ev','t'=>$ev['title'],'c'=>$ev['color'] ?: '#6366f1','h'=>date('H:i', strtotime($ev['date_start'])),'id'=>$ev['source'].'-'.$ev['id']];
+  foreach ($tasks as $t) foreach ($taskDays($t) as $d) $cal[$d][] = ['k'=>'task','t'=>$t['title'],'c'=>$t['color'] ?: '#6366f1','h'=>$t['time_start'] ? substr($t['time_start'],0,5) : '','id'=>'t-'.$t['id'],'done'=>$t['status']==='done'];
+  $cols = ['todo'=>['À faire','#64748b'],'inprogress'=>['En cours','#f59e0b'],'done'=>['Terminé','#16a34a']];
+  // Tâches affichées : non terminées + terminées récemment
+  $boardTasks = array_filter($tasks, fn($t) => $t['status'] !== 'done' || strtotime($t['created_at']) > strtotime('-45 days') || ($t['due_date'] && substr($t['due_date'],0,7) === $month));
+  $firstDow = (int)$mDt->format('N'); // 1 = lundi
+  $today = date('Y-m-d');
 ?>
-<div class="bcard">
-  <div class="bcard-h">
-    <div style="display:flex;align-items:center;gap:.75rem">
-      <a href="<?=u('/benevole/planning?month='.$prevM)?>" class="bbt bbt-g" style="padding:.3rem .5rem">‹</a>
-      <h2>📅 <?=$month==='all'?'Prochains événements':ucfirst($mDt->format('F Y'))?></h2>
-      <a href="<?=u('/benevole/planning?month='.$nextM)?>" class="bbt bbt-g" style="padding:.3rem .5rem">›</a>
-    </div>
-    <a href="<?=u('/benevole/planning?month='.$month.'&pdf=1')?>" class="bbt bbt-g" style="font-size:.78rem">📄 PDF</a>
+<style>
+.pl-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;margin-bottom:1rem}
+.pl-nav{display:flex;align-items:center;gap:.5rem}
+.pl-nav h2{font-size:1.25rem;font-weight:800;min-width:170px;text-align:center}
+.pl-acts{display:flex;gap:.5rem;flex-wrap:wrap}
+.pl-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:1px;background:#e2e8f0;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden}
+.pl-dn{background:#f8fafc;padding:.45rem;text-align:center;font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#64748b}
+.pl-d{background:#fff;min-height:104px;padding:.35rem;display:flex;flex-direction:column;gap:3px}
+.pl-d.out{background:#f8fafc}
+.pl-d b{font-size:.75rem;color:#334155;margin-bottom:2px}
+.pl-d.today b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--bp);color:#fff}
+.pl-chip{display:block;font-size:.68rem;line-height:1.25;padding:.2rem .4rem;border-radius:6px;color:#fff;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-chip.task{background:#fff!important;color:#1e293b;border:1.5px solid var(--c);border-left-width:4px}
+.pl-chip.done{opacity:.5;text-decoration:line-through}
+.pl-chip.slot{box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
+.pl-legend{display:flex;gap:1rem;flex-wrap:wrap;font-size:.72rem;color:#64748b;margin:.6rem 0 1.25rem}
+.pl-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:.35rem;vertical-align:-2px}
+.pl-board{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem}
+.pl-tk-date{font-size:.72rem;color:#64748b}
+.bmodal{position:fixed;inset:0;background:rgba(15,23,42,.5);display:none;align-items:flex-start;justify-content:center;padding:4vh 12px;z-index:300;overflow:auto}
+.bmodal.open{display:flex}
+.bmodal-b{background:#fff;border-radius:16px;width:min(640px,100%);box-shadow:0 30px 80px rgba(0,0,0,.3)}
+.bmodal-h{display:flex;justify-content:space-between;align-items:center;padding:1rem 1.25rem;border-bottom:1px solid #f1f5f9}
+.bmodal-h h3{font-size:1.05rem}
+.bmodal-c{padding:1.25rem}
+.bf-l{font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem}
+.bf-g{display:grid;gap:.75rem;margin-bottom:.75rem}
+@media(max-width:900px){
+  .pl-d{min-height:64px}.pl-chip,.pl-chip.task{font-size:0;padding:0;width:8px;height:8px;border-radius:50%;display:inline-block;border:0!important;background:var(--c)!important}
+  .bev{flex-wrap:wrap}.bev>div:last-child{width:100%;justify-content:flex-start!important}
+  .pl-d{flex-direction:row;flex-wrap:wrap;align-content:flex-start}.pl-d b{width:100%}
+  .pl-board{grid-template-columns:1fr}.bf-g{grid-template-columns:1fr!important}
+}
+</style>
+
+<div class="pl-head">
+  <div class="pl-nav">
+    <a href="<?=u('/benevole/planning?month='.$prevM)?>" class="bbt bbt-g" aria-label="Mois précédent"><?=Theme::icon('left',16)?></a>
+    <h2><?=$monthLabel?></h2>
+    <a href="<?=u('/benevole/planning?month='.$nextM)?>" class="bbt bbt-g" aria-label="Mois suivant"><?=Theme::icon('right',16)?></a>
+    <?php if($month !== date('Y-m')): ?><a href="<?=u('/benevole/planning')?>" class="bbt bbt-g" style="font-size:.78rem">Aujourd'hui</a><?php endif; ?>
   </div>
-  <div class="bcard-b">
-    <?php if(empty($events)): ?><p style="color:#94a3b8;text-align:center;padding:2rem">Aucun événement ce mois</p>
-    <?php else: foreach($events as $ev): $dt=new DateTime($ev['date_start']); $de=$ev['date_end']?new DateTime($ev['date_end']):null; ?>
-    <div class="bev">
-      <div class="bev-d" style="background:<?=Helpers::e($ev['color'])?>"><div class="dy"><?=$dt->format('d')?></div><div class="mo"><?=$dt->format('M')?></div></div>
-      <div style="flex:1">
-        <div style="font-weight:700;font-size:.9rem">
-          <?=Helpers::e($ev['title'])?>
-          <?php if(($ev['source']??'benv')==='site'): ?>
-          <span style="font-size:.65rem;background:#e0f2fe;color:#0369a1;padding:.1rem .4rem;border-radius:4px;margin-left:.35rem">Créneau site</span>
-          <?php endif; ?>
-        </div>
-        <div style="font-size:.75rem;color:#64748b">🕐 <?=$dt->format('H:i')?><?=$de?' – '.$de->format('H:i'):''?><?php if($ev['location']): ?> · 📍 <?=Helpers::e($ev['location'])?><?php endif; ?>
-        · 👥 <?=$ev['nb_parts']?><?=$ev['max_volunteers']?' / '.$ev['max_volunteers']:''?>
-        </div>
-      </div>
-      <div style="display:flex;gap:.35rem;align-items:center">
-        <?php if(($ev['source']??'benv')==='site'): ?>
-          <?php $iVol=(int)($ev['i_volunteer']??0); $nbVol=(int)($ev['nb_volunteers']??0); ?>
-          <div style="display:flex;flex-direction:column;gap:.35rem;align-items:flex-end">
-            <a href="<?=u('/planning')?>" class="bbt bbt-s" style="font-size:.72rem;padding:.25rem .5rem">📅 S'inscrire (site)</a>
-            <?php if($iVol): ?>
-            <form method="post" style="margin:0"><?=Auth::csrfField()?>
-              <input type="hidden" name="slot_id" value="<?=$ev['id']?>">
-              <span style="font-size:.7rem;color:#16a34a;font-weight:600">🙋 Bénévole inscrit (<?=$nbVol?>)</span>
-              <button type="submit" name="leave_slot_volunteer" class="bbt bbt-g" style="font-size:.68rem;padding:.2rem .4rem">↩ Se retirer</button>
-            </form>
-            <?php else: ?>
-            <form method="post" style="margin:0"><?=Auth::csrfField()?>
-              <input type="hidden" name="slot_id" value="<?=$ev['id']?>">
-              <button type="submit" name="join_slot_volunteer" class="bbt bbt-g" style="font-size:.7rem;padding:.25rem .5rem">🤝 Je serai bénévole<?php if($nbVol>0): ?> (<?=$nbVol?>)<?php endif; ?></button>
-            </form>
-            <?php endif; ?>
-          </div>
-        <?php elseif($ev['i_join']): ?>
-        <span class="btag" style="background:#dcfce7;color:#16a34a">✓ Inscrit</span>
-        <form method="post" style="margin:0"><?=Auth::csrfField()?><input type="hidden" name="event_id" value="<?=$ev['id']?>"><button type="submit" name="leave_event" class="bbt bbt-d" style="font-size:.72rem;padding:.25rem .5rem">Annuler</button></form>
-        <?php else: $full=$ev['max_volunteers']>0&&$ev['nb_parts']>=$ev['max_volunteers']; ?>
-        <form method="post" style="margin:0"><?=Auth::csrfField()?><input type="hidden" name="event_id" value="<?=$ev['id']?>"><button type="submit" name="join_event" class="bbt bbt-s" style="font-size:.72rem;padding:.25rem .5rem" <?=$full?'disabled':''?>><?=$full?'🔴 Complet':'🙋 Je participe'?></button></form>
-        <?php endif; ?>
-      </div>
-    </div>
-    <?php endforeach; endif; ?>
+  <div class="pl-acts">
+    <?php if($canAddTasks): ?>
+    <button type="button" class="bbt bbt-p" onclick="bOpen('m-task')"><?=Theme::icon('plus',16)?> Ajouter une tâche</button>
+    <?php else: ?>
+    <button type="button" class="bbt bbt-p" onclick="bOpen('m-sug')"><?=Theme::icon('plus',16)?> Proposer une tâche</button>
+    <?php endif; ?>
+    <a href="<?=u('/benevole/planning?month='.$month.'&pdf=1')?>" class="bbt bbt-g"><?=Theme::icon('download',16)?> PDF</a>
   </div>
 </div>
 
-<?php if(!empty($planTasks)): ?>
+<!-- Calendrier du mois -->
+<div class="pl-cal">
+  <?php foreach(['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'] as $dn): ?><div class="pl-dn"><?=$dn?></div><?php endforeach; ?>
+  <?php for($k=1;$k<$firstDow;$k++): ?><div class="pl-d out"></div><?php endfor; ?>
+  <?php for($d=1;$d<=$daysIn;$d++): $iso=sprintf('%s-%02d',$month,$d); ?>
+  <div class="pl-d<?=$iso===$today?' today':''?>"><b><?=$d?></b>
+    <?php foreach($cal[$d] ?? [] as $it): ?>
+    <a href="#<?=$it['id']?>" class="pl-chip <?=$it['k']?><?=!empty($it['done'])?' done':''?>" style="--c:<?=Helpers::e($it['c'])?>;background:<?=Helpers::e($it['c'])?>"><?=$it['h']?Helpers::e($it['h']).' ':''?><?=Helpers::e($it['t'])?></a>
+    <?php endforeach; ?>
+  </div>
+  <?php endfor; ?>
+  <?php $rest=(7-(($firstDow-1+$daysIn)%7))%7; for($k=0;$k<$rest;$k++): ?><div class="pl-d out"></div><?php endfor; ?>
+</div>
+<div class="pl-legend"><span><i style="background:var(--bp)"></i>Événement bénévoles</span><span><i style="background:#0ea5e9"></i>Créneau du site</span><span><i style="background:#fff;border:2px solid var(--bp)"></i>Tâche</span></div>
+
+<?php if(!empty($events)): ?>
 <div class="bcard">
-  <div class="bcard-h"><h2>✅ Tâches planifiées ce mois</h2></div>
+  <div class="bcard-h"><h2>Événements du mois</h2></div>
   <div class="bcard-b">
-    <?php foreach($planTasks as $tk): ?>
-    <div style="display:flex;gap:.875rem;align-items:center;padding:.625rem;border-radius:8px;border:1.5px solid #e2e8f0;background:#fff;margin-bottom:.5rem">
-      <div style="width:8px;height:36px;border-radius:4px;background:<?=Helpers::e($tk['color']??'#6366f1')?>;flex-shrink:0"></div>
-      <div style="flex:1">
-        <div style="font-weight:600;font-size:.875rem"><?=Helpers::e($tk['title'])?></div>
-        <div style="font-size:.75rem;color:#64748b">
-          <?php if($tk['due_date']): ?>📅 <?=(new DateTime($tk['due_date']))->format('d/m/Y')?><?php if(!empty($tk['time_start'])): ?> <?=substr($tk['time_start'],0,5)?><?php endif; ?>
-          <?php else: ?><span style="color:#94a3b8">Sans échéance</span><?php endif; ?>
-          <?php if($tk['v_firstname']): ?> · 🙋 <?=Helpers::e($tk['v_firstname'].' '.($tk['v_lastname']??''))?><?php endif; ?>
-        </div>
+    <?php foreach($events as $ev): $dt=new DateTime($ev['date_start']); $de=$ev['date_end']?new DateTime($ev['date_end']):null; $isSite=($ev['source']??'benv')==='site'; ?>
+    <div class="bev" id="<?=$ev['source'].'-'.$ev['id']?>">
+      <div class="bev-d" style="background:<?=Helpers::e($ev['color'] ?: '#6366f1')?>"><div class="dy"><?=$dt->format('d')?></div><div class="mo"><?=$moisC[(int)$dt->format('n')]?></div></div>
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:700;font-size:.9rem"><?=Helpers::e($ev['title'])?><?php if($isSite): ?> <span class="btag" style="background:#e0f2fe;color:#0369a1">Créneau du site</span><?php endif; ?></div>
+        <div style="font-size:.75rem;color:#64748b"><?=$dt->format('H:i')?><?=$de?' – '.$de->format('H:i'):''?><?php if($ev['location']): ?> · <?=Helpers::e($ev['location'])?><?php endif; ?> · <?=(int)$ev['nb_parts']?><?=$ev['max_volunteers']?' / '.(int)$ev['max_volunteers']:''?> inscrit<?=$ev['nb_parts']>1?'s':''?></div>
       </div>
-      <span style="padding:.2rem .6rem;border-radius:99px;font-size:.7rem;font-weight:700;
-        background:<?=['todo'=>'#f1f5f9','inprogress'=>'#fef3c7','done'=>'#dcfce7'][$tk['status']]??'#f1f5f9'?>;
-        color:<?=['todo'=>'#64748b','inprogress'=>'#d97706','done'=>'#16a34a'][$tk['status']]??'#64748b'?>">
-        <?=['todo'=>'À faire','inprogress'=>'En cours','done'=>'Terminé'][$tk['status']]?>
-      </span>
+      <div style="display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+        <?php if($isSite): $iVol=(int)($ev['i_volunteer']??0); $nbVol=(int)($ev['nb_volunteers']??0); ?>
+          <form method="post" style="margin:0"><?=Auth::csrfField()?><input type="hidden" name="slot_id" value="<?=$ev['id']?>">
+          <?php if($iVol): ?><span class="btag" style="background:#dcfce7;color:#16a34a">Bénévole inscrit</span> <button type="submit" name="leave_slot_volunteer" class="bbt bbt-g" style="font-size:.72rem;padding:.3rem .6rem">Se retirer</button>
+          <?php else: ?><button type="submit" name="join_slot_volunteer" class="bbt bbt-s" style="font-size:.72rem;padding:.3rem .6rem">Je serai bénévole<?=$nbVol>0?' ('.$nbVol.')':''?></button><?php endif; ?>
+          </form>
+        <?php elseif($ev['i_join']): ?>
+          <span class="btag" style="background:#dcfce7;color:#16a34a">Inscrit</span>
+          <form method="post" style="margin:0"><?=Auth::csrfField()?><input type="hidden" name="event_id" value="<?=$ev['id']?>"><button type="submit" name="leave_event" class="bbt bbt-d" style="font-size:.72rem;padding:.3rem .6rem">Annuler</button></form>
+        <?php else: $full=$ev['max_volunteers']>0&&$ev['nb_parts']>=$ev['max_volunteers']; ?>
+          <form method="post" style="margin:0"><?=Auth::csrfField()?><input type="hidden" name="event_id" value="<?=$ev['id']?>"><button type="submit" name="join_event" class="bbt bbt-s" style="font-size:.72rem;padding:.3rem .6rem" <?=$full?'disabled':''?>><?=$full?'Complet':'Je participe'?></button></form>
+        <?php endif; ?>
+      </div>
     </div>
     <?php endforeach; ?>
   </div>
 </div>
 <?php endif; ?>
 
-<?php
-// ══ TÂCHES ══════════════════════════════════════════════════
-elseif($action==='taches'):
-  try { $tasks=Database::all("SELECT t.*,u.firstname,u.lastname,v.firstname AS v_firstname,v.lastname AS v_lastname FROM cc_benv_tasks t LEFT JOIN cc_users u ON t.assigned_to=u.id LEFT JOIN cc_users v ON t.volunteer_id=v.id ORDER BY t.priority='high' DESC,t.due_date,t.created_at"); } catch(Exception $e) { $tasks=[]; }
-  $cols=['todo'=>['À faire','#64748b','📋'],'inprogress'=>['En cours','#f59e0b','⚡'],'done'=>['Terminé','#22c55e','✅']];
-  $dayNames=['1'=>'Lun','2'=>'Mar','3'=>'Mer','4'=>'Jeu','5'=>'Ven','6'=>'Sam','0'=>'Dim'];
-?>
-<?php if($canAddTasks): ?>
-<div class="bcard" style="margin-bottom:1.25rem">
-  <div class="bcard-h"><h2>➕ Nouvelle tâche</h2></div>
+<!-- Tâches -->
+<div class="bcard" id="taches">
+  <div class="bcard-h"><h2>Tâches</h2>
+    <?php if($canAddTasks): ?><button type="button" class="bbt bbt-p" style="font-size:.78rem;padding:.35rem .7rem" onclick="bOpen('m-task')"><?=Theme::icon('plus',14)?> Ajouter</button><?php endif; ?>
+  </div>
   <div class="bcard-b">
-    <form method="post">
-      <?=Auth::csrfField()?>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-bottom:.75rem">
-        <div><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem">Titre *</label>
-          <input type="text" name="title" class="bi" required placeholder="Titre de la tâche"></div>
-        <div><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem">Priorité</label>
-          <select name="priority" class="bi"><option value="normal">🟡 Normale</option><option value="high">🔴 Haute</option><option value="low">🟢 Basse</option></select></div>
+  <div class="pl-board">
+  <?php foreach($cols as $st=>[$lbl,$col]): $cT=array_filter($boardTasks,fn($t)=>$t['status']===$st); ?>
+  <div class="kc">
+    <div class="kch"><span style="color:<?=$col?>"><?=$lbl?></span>
+      <span style="margin-left:auto;background:<?=$col?>;color:#fff;border-radius:99px;min-width:20px;height:20px;display:flex;align-items:center;justify-content:center;font-size:.68rem;padding:0 6px"><?=count($cT)?></span></div>
+    <?php if(!$cT): ?><div style="font-size:.78rem;color:#94a3b8;text-align:center;padding:.75rem 0">Aucune tâche</div><?php endif; ?>
+    <?php foreach($cT as $tk):
+      $tv = $vols[$tk['id']] ?? []; $maxVol=max(1,(int)($tk['max_volunteers']??1));
+      $iMine = (bool)array_filter($tv, fn($v)=>(int)$v['id']===$userId); $taskFull = count($tv) >= $maxVol;
+      $canSt = $isAdmin||$isCoach||(int)$tk['assigned_to']===$userId||$iMine;
+      $rec = ['daily'=>'Tous les jours','weekly'=>'Chaque semaine','monthly'=>'Chaque mois'][$tk['recurring']??'none'] ?? '';
+    ?>
+    <div class="kcrd" id="t-<?=$tk['id']?>" style="border-left:4px solid <?=Helpers::e($tk['color'] ?: '#6366f1')?>">
+      <div class="kcrd-t"><?=Helpers::e($tk['title'])?><?php if($tk['priority']==='high'): ?> <span class="btag" style="background:#fee2e2;color:#dc2626">Urgent</span><?php endif; ?></div>
+      <?php if($tk['description']): ?><div style="font-size:.75rem;color:#475569;margin-bottom:.3rem"><?=nl2br(Helpers::e($tk['description']))?></div><?php endif; ?>
+      <div class="kcrd-m">
+        <span class="pl-tk-date"><?=$tk['due_date']?(new DateTime($tk['due_date']))->format('d/m/Y').($tk['time_start']?' '.substr($tk['time_start'],0,5):''):'Sans échéance'?></span>
+        <?php if($rec): ?><span><?=$rec?></span><?php endif; ?>
+        <?php if($tk['firstname']): ?><span>Assigné : <?=Helpers::e($tk['firstname'])?></span><?php endif; ?>
+        <?php foreach($tv as $vv): ?><span style="color:#16a34a"><?=Helpers::e($vv['firstname'])?></span><?php endforeach; ?>
+        <?php if($maxVol>1): ?><span><?=count($tv)?>/<?=$maxVol?> bénévoles</span><?php endif; ?>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:.75rem;margin-bottom:.75rem">
-        <div><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem">Date échéance</label>
-          <input type="date" name="due_date" class="bi"></div>
-        <div><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem">Heure début</label>
-          <input type="time" name="time_start" class="bi"></div>
-        <div><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem">Heure fin</label>
-          <input type="time" name="time_end" class="bi"></div>
+      <div style="margin-top:.5rem;display:flex;gap:.3rem;flex-wrap:wrap">
+        <?php if(!$iMine && !$taskFull && $st!=='done'): ?>
+        <form method="post" style="margin:0"><?=Auth::csrfField()?><input type="hidden" name="month" value="<?=$month?>"><input type="hidden" name="task_id" value="<?=$tk['id']?>"><button type="submit" name="take_task" class="bbt bbt-s" style="font-size:.7rem;padding:.25rem .55rem">Je m'en charge</button></form>
+        <?php elseif($iMine): ?>
+        <form method="post" style="margin:0"><?=Auth::csrfField()?><input type="hidden" name="month" value="<?=$month?>"><input type="hidden" name="task_id" value="<?=$tk['id']?>"><button type="submit" name="drop_task" class="bbt bbt-g" style="font-size:.7rem;padding:.25rem .55rem">Me retirer</button></form>
+        <?php elseif($taskFull && $st!=='done'): ?><span style="font-size:.7rem;color:#94a3b8">Complet</span><?php endif; ?>
+        <?php if($canSt): foreach($cols as $s2=>[$l2]): if($s2===$st) continue; ?>
+        <form method="post" style="margin:0"><?=Auth::csrfField()?><input type="hidden" name="month" value="<?=$month?>"><input type="hidden" name="task_id" value="<?=$tk['id']?>"><input type="hidden" name="status" value="<?=$s2?>"><button type="submit" name="update_task_status" class="bbt bbt-g" style="font-size:.68rem;padding:.25rem .5rem"><?=$l2?></button></form>
+        <?php endforeach; endif; ?>
+        <?php if($isAdmin||$isCoach||(int)$tk['created_by']===$userId): ?>
+        <form method="post" style="margin:0" onsubmit="return confirm('Supprimer cette tâche ?')"><?=Auth::csrfField()?><input type="hidden" name="month" value="<?=$month?>"><input type="hidden" name="task_id" value="<?=$tk['id']?>"><button type="submit" name="delete_task" class="bbt bbt-d" style="font-size:.68rem;padding:.25rem .45rem" aria-label="Supprimer"><?=Theme::icon('trash',14)?></button></form>
+        <?php endif; ?>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:.75rem;margin-bottom:.75rem">
-        <div><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem">Assigner à</label>
-          <select name="assigned_to" class="bi">
-            <option value="">— Personne —</option>
-            <?php foreach($benevoles as $bv): ?><option value="<?=$bv['id']?>"><?=Helpers::e($bv['firstname'].' '.$bv['lastname'])?></option><?php endforeach; ?>
-          </select></div>
-        <div><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem">Nb bénévoles nécessaires</label>
-          <input type="number" name="max_volunteers" class="bi" value="1" min="1" max="50"></div>
-        <div><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem">Récurrence</label>
-          <select name="recurring" class="bi" onchange="document.getElementById('rec-days').style.display=this.value==='weekly'?'block':'none'">
-            <option value="none">Aucune</option>
-            <option value="daily">Quotidien</option>
-            <option value="weekly">Hebdomadaire</option>
-            <option value="monthly">Mensuel</option>
-          </select></div>
-        <div><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem">Couleur</label>
-          <input type="color" name="color" value="#6366f1" style="height:40px;width:100%;border-radius:8px;border:1.5px solid #e2e8f0;cursor:pointer;padding:2px"></div>
-      </div>
-      <!-- Jours de la semaine (récurrence hebdo) -->
-      <div id="rec-days" style="display:none;margin-bottom:.75rem;padding:.75rem;background:#f8fafc;border-radius:8px">
-        <div style="font-size:.78rem;font-weight:600;color:#64748b;margin-bottom:.4rem">Jours de la semaine</div>
-        <div style="display:flex;gap:.4rem;flex-wrap:wrap">
-          <?php foreach(['1'=>'Lun','2'=>'Mar','3'=>'Mer','4'=>'Jeu','5'=>'Ven','6'=>'Sam','0'=>'Dim'] as $v=>$l): ?>
-          <label style="display:inline-flex;align-items:center;gap:.25rem;padding:.3rem .6rem;border-radius:99px;border:1.5px solid #e2e8f0;cursor:pointer;font-size:.78rem;font-weight:600">
-            <input type="checkbox" name="recurring_days[]" value="<?=$v?>" style="accent-color:var(--bp)"> <?=$l?>
-          </label>
-          <?php endforeach; ?>
-        </div>
-      </div>
-      <div><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem">Description</label>
-        <textarea name="description" class="bi" rows="2" placeholder="Description optionnelle" style="resize:vertical"></textarea></div>
-      <div style="margin-top:.75rem"><button type="submit" name="create_task" class="bbt bbt-p">➕ Créer la tâche</button></div>
-    </form>
-  </div>
-</div>
-<?php endif; ?>
-
-<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1rem">
-<?php foreach($cols as $st=>[$lbl,$col,$ico]): $cT=array_filter($tasks,fn($t)=>$t['status']===$st); ?>
-<div class="kc">
-  <div class="kch"><?=$ico?> <span style="color:<?=$col?>"><?=$lbl?></span>
-    <span style="margin-left:auto;background:<?=$col?>;color:#fff;border-radius:99px;width:18px;height:18px;display:flex;align-items:center;justify-content:center;font-size:.65rem"><?=count($cT)?></span>
-  </div>
-  <?php
-  foreach($cT as $tk):
-    $recStr='';
-    if($tk['recurring']!=='none') $recStr=['daily'=>'📅 Quotidien','weekly'=>'📅 Hebdo','monthly'=>'📅 Mensuel'][$tk['recurring']]??'';
-    $maxVol = max(1,(int)($tk['max_volunteers']??1));
-    try { $taskVols = Database::all("SELECT u.id,u.firstname FROM cc_benv_task_volunteers tv JOIN cc_users u ON u.id=tv.user_id WHERE tv.task_id=?",[$tk['id']]); } catch(Exception $e) { $taskVols=[]; }
-    $iMine = !empty(array_filter($taskVols, fn($v)=>$v['id']==$userId));
-    $volCount = count($taskVols);
-    $taskFull = $volCount >= $maxVol;
-  ?>
-  <div class="kcrd" style="border-left:3px solid <?=Helpers::e($tk['color'])?>">
-    <div class="kcrd-t"><?=Helpers::e($tk['title'])?></div>
-    <div class="kcrd-m">
-      <?php if($tk['priority']==='high'): ?><span style="color:#dc2626">⚠ Urgent</span><?php endif; ?>
-      <?php if($tk['firstname']): ?><span>👤 Assigné: <?=Helpers::e($tk['firstname'])?></span><?php endif; ?>
-      <?php foreach($taskVols as $vv): ?><span style="color:#16a34a">🙋 <?=Helpers::e($vv['firstname'])?></span><?php endforeach; ?>
-      <?php if($maxVol>1): ?><span style="color:#64748b"><?=$volCount?>/<?=$maxVol?> bénévoles</span><?php endif; ?>
-      <?php if($tk['due_date']): ?><span>📅 <?=(new DateTime($tk['due_date']))->format('d/m')?><?php if($tk['time_start']): ?> <?=substr($tk['time_start'],0,5)?><?php endif; ?></span><?php endif; ?>
-      <?php if($recStr): ?><span><?=$recStr?></span><?php endif; ?>
     </div>
-    <!-- Bouton Je m'en charge / Je me décharge -->
-    <div style="margin-top:.5rem;display:flex;gap:.25rem;flex-wrap:wrap">
-      <?php if(!$iMine && !$taskFull && $st!=='done'): ?>
-      <form method="post" style="margin:0"><?=Auth::csrfField()?>
-        <input type="hidden" name="task_id" value="<?=$tk['id']?>">
-        <button type="submit" name="take_task" class="bbt bbt-s" style="font-size:.7rem;padding:.25rem .5rem">🙋 Je m'en charge</button>
-      </form>
-      <?php elseif($taskFull && !$iMine): ?>
-      <span style="font-size:.7rem;color:#94a3b8;padding:.25rem 0">🔴 Complet (<?=$volCount?>/<?=$maxVol?>)</span>
-      <?php endif; ?>
-      <?php if($iMine): ?>
-      <span style="font-size:.7rem;color:#16a34a;font-weight:600;padding:.25rem 0">✓ Je m'en charge</span>
-      <form method="post" style="margin:0"><?=Auth::csrfField()?>
-        <input type="hidden" name="task_id" value="<?=$tk['id']?>">
-        <button type="submit" name="drop_task" class="bbt bbt-g" style="font-size:.68rem;padding:.2rem .4rem">↩ Se retirer</button>
-      </form>
-      <?php endif; ?>
-      <?php if($tk['assigned_to']==$userId||$isAdmin||$isCoach): ?>
-      <?php foreach($cols as $s=>[$l]): if($s===$st) continue; ?>
-      <form method="post" style="margin:0"><?=Auth::csrfField()?>
-        <input type="hidden" name="task_id" value="<?=$tk['id']?>">
-        <input type="hidden" name="status" value="<?=$s?>">
-        <button type="submit" name="update_task_status" class="bbt bbt-g" style="font-size:.68rem;padding:.2rem .4rem">→ <?=$l?></button>
-      </form>
-      <?php endforeach; ?>
-      <?php if($isAdmin||$isCoach): ?>
-      <form method="post" style="margin:0" onsubmit="return confirm('Supprimer cette tâche ?')"><?=Auth::csrfField()?>
-        <input type="hidden" name="task_id" value="<?=$tk['id']?>">
-        <button type="submit" name="delete_task" class="bbt bbt-d" style="font-size:.68rem;padding:.2rem .4rem">🗑</button>
-      </form>
-      <?php endif; ?>
-      <?php endif; ?>
-    </div>
+    <?php endforeach; ?>
   </div>
   <?php endforeach; ?>
-</div>
-<?php endforeach; ?>
-</div>
-
-<?php if(!$isAdmin && !$isCoach): ?>
-<!-- Suggérer une tâche -->
-<div class="bcard" style="margin-top:1.25rem">
-  <div class="bcard-h"><h2>💡 Suggérer une tâche</h2></div>
-  <div class="bcard-b">
-    <form method="post">
-      <?=Auth::csrfField()?>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-bottom:.75rem">
-        <div><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem">Titre *</label>
-          <input type="text" name="title" class="bi" required placeholder="Idée de tâche…"></div>
-        <div><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.25rem">Description</label>
-          <input type="text" name="description" class="bi" placeholder="Détails optionnels…"></div>
-      </div>
-      <button type="submit" name="suggest_task" class="bbt bbt-p">💡 Proposer cette tâche</button>
-    </form>
+  </div>
+  <?php if($canAddTasks): ?><p style="font-size:.75rem;color:#94a3b8;margin-top:.75rem">Les tâches avec une date apparaissent aussi dans le calendrier (y compris les répétitions).</p>
+  <?php else: ?><p style="font-size:.75rem;color:#94a3b8;margin-top:.75rem">Une idée ? <a href="#" onclick="bOpen('m-sug');return false" style="color:var(--bp)">Proposez une tâche</a>, l'équipe la validera.</p><?php endif; ?>
   </div>
 </div>
-<?php endif; ?>
 
-<?php
-// Suggestions en attente (admin/coach les voient pour valider)
-if ($isAdmin || $isCoach):
+<?php if ($isAdmin || $isCoach):
   try { $suggestions = Database::all("SELECT s.*,u.firstname,u.lastname FROM cc_benv_task_suggestions s LEFT JOIN cc_users u ON s.suggested_by=u.id WHERE s.status='pending' ORDER BY s.created_at DESC"); } catch(Exception $e) { $suggestions=[]; }
-  if (!empty($suggestions)):
-?>
-<div class="bcard" style="margin-top:1.25rem">
-  <div class="bcard-h"><h2>📬 Suggestions en attente (<?=count($suggestions)?>)</h2></div>
+  if ($suggestions): ?>
+<div class="bcard">
+  <div class="bcard-h"><h2>Propositions des bénévoles (<?=count($suggestions)?>)</h2></div>
   <div class="bcard-b">
     <?php foreach($suggestions as $sg): ?>
-    <div style="background:#f8fafc;border-radius:10px;padding:.875rem;margin-bottom:.75rem;border:1.5px solid #e2e8f0">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:.75rem">
-        <div style="flex:1">
-          <div style="font-weight:700;font-size:.9rem"><?=Helpers::e($sg['title'])?></div>
-          <?php if($sg['description']): ?><div style="font-size:.8rem;color:#64748b;margin-top:.2rem"><?=Helpers::e($sg['description'])?></div><?php endif; ?>
-          <div style="font-size:.72rem;color:#94a3b8;margin-top:.35rem">Proposé par <?=Helpers::e($sg['firstname'].' '.$sg['lastname'])?> · <?=(new DateTime($sg['created_at']))->format('d/m/Y')?></div>
-        </div>
-        <div style="display:flex;gap:.5rem;flex-shrink:0;flex-direction:column">
-          <form method="post" style="display:flex;flex-direction:column;gap:.3rem">
-            <?=Auth::csrfField()?>
-            <input type="hidden" name="suggestion_id" value="<?=$sg['id']?>">
-            <input type="hidden" name="status" value="approved">
-            <button type="submit" name="review_suggestion" class="bbt bbt-s" style="font-size:.75rem;padding:.3rem .6rem">✅ Approuver</button>
-          </form>
-          <form method="post" style="display:flex;flex-direction:column;gap:.3rem">
-            <?=Auth::csrfField()?>
-            <input type="hidden" name="suggestion_id" value="<?=$sg['id']?>">
-            <input type="hidden" name="status" value="rejected">
-            <input type="text" name="review_note" class="bi" placeholder="Raison du refus…" style="font-size:.75rem">
-            <button type="submit" name="review_suggestion" class="bbt bbt-d" style="font-size:.75rem;padding:.3rem .6rem">❌ Refuser</button>
-          </form>
-        </div>
+    <div style="background:#f8fafc;border-radius:10px;padding:.875rem;margin-bottom:.75rem;border:1.5px solid #e2e8f0;display:flex;justify-content:space-between;gap:.75rem;flex-wrap:wrap">
+      <div style="flex:1;min-width:200px">
+        <div style="font-weight:700;font-size:.9rem"><?=Helpers::e($sg['title'])?></div>
+        <?php if($sg['description']): ?><div style="font-size:.8rem;color:#64748b;margin-top:.2rem"><?=Helpers::e($sg['description'])?></div><?php endif; ?>
+        <div style="font-size:.72rem;color:#94a3b8;margin-top:.35rem">Proposé par <?=Helpers::e(trim($sg['firstname'].' '.$sg['lastname']))?> · <?=(new DateTime($sg['created_at']))->format('d/m/Y')?></div>
+      </div>
+      <div style="display:flex;gap:.4rem;align-items:flex-start;flex-wrap:wrap">
+        <form method="post" style="margin:0"><?=Auth::csrfField()?><input type="hidden" name="month" value="<?=$month?>"><input type="hidden" name="suggestion_id" value="<?=$sg['id']?>"><input type="hidden" name="status" value="approved"><button type="submit" name="review_suggestion" class="bbt bbt-s" style="font-size:.75rem">Accepter</button></form>
+        <form method="post" style="margin:0;display:flex;gap:.3rem"><?=Auth::csrfField()?><input type="hidden" name="month" value="<?=$month?>"><input type="hidden" name="suggestion_id" value="<?=$sg['id']?>"><input type="hidden" name="status" value="rejected"><input type="text" name="review_note" class="bi" placeholder="Raison (facultatif)" style="font-size:.75rem;width:150px"><button type="submit" name="review_suggestion" class="bbt bbt-d" style="font-size:.75rem">Refuser</button></form>
       </div>
     </div>
     <?php endforeach; ?>
   </div>
 </div>
 <?php endif; endif; ?>
+
+<?php if($canAddTasks): ?>
+<!-- Fenêtre : nouvelle tâche -->
+<div class="bmodal" id="m-task" onclick="if(event.target===this)bClose(this)">
+  <div class="bmodal-b">
+    <div class="bmodal-h"><h3>Nouvelle tâche</h3><button type="button" class="bbt bbt-g" onclick="bClose(this.closest('.bmodal'))" aria-label="Fermer"><?=Theme::icon('close',16)?></button></div>
+    <form method="post" class="bmodal-c"><?=Auth::csrfField()?><input type="hidden" name="month" value="<?=$month?>">
+      <div class="bf-g" style="grid-template-columns:2fr 1fr">
+        <div><label class="bf-l">Titre *</label><input type="text" name="title" class="bi" required placeholder="Ex : Arroser la piste"></div>
+        <div><label class="bf-l">Priorité</label><select name="priority" class="bi"><option value="normal">Normale</option><option value="high">Urgente</option><option value="low">Basse</option></select></div>
+      </div>
+      <div class="bf-g" style="grid-template-columns:1fr 1fr 1fr">
+        <div><label class="bf-l">Date</label><input type="date" name="due_date" class="bi" value="<?=$month===date('Y-m')?date('Y-m-d'):$month.'-01'?>"></div>
+        <div><label class="bf-l">Début</label><input type="time" name="time_start" class="bi"></div>
+        <div><label class="bf-l">Fin</label><input type="time" name="time_end" class="bi"></div>
+      </div>
+      <div class="bf-g" style="grid-template-columns:1fr 1fr 1fr 70px">
+        <div><label class="bf-l">Confier à</label><select name="assigned_to" class="bi"><option value="">Personne (au choix)</option><?php foreach($benevoles as $bv): ?><option value="<?=$bv['id']?>"><?=Helpers::e($bv['firstname'].' '.$bv['lastname'])?></option><?php endforeach; ?></select></div>
+        <div><label class="bf-l">Bénévoles nécessaires</label><input type="number" name="max_volunteers" class="bi" value="1" min="1" max="50"></div>
+        <div><label class="bf-l">Répéter</label><select name="recurring" class="bi" onchange="document.getElementById('rec-days').style.display=this.value==='weekly'?'flex':'none'"><option value="none">Non</option><option value="daily">Tous les jours</option><option value="weekly">Chaque semaine</option><option value="monthly">Chaque mois</option></select></div>
+        <div><label class="bf-l">Couleur</label><input type="color" name="color" value="#6366f1" style="height:40px;width:100%;border-radius:8px;border:1.5px solid #e2e8f0;padding:2px"></div>
+      </div>
+      <div id="rec-days" style="display:none;gap:.4rem;flex-wrap:wrap;margin-bottom:.75rem">
+        <?php foreach(['1'=>'Lun','2'=>'Mar','3'=>'Mer','4'=>'Jeu','5'=>'Ven','6'=>'Sam','0'=>'Dim'] as $v=>$l): ?>
+        <label style="display:inline-flex;align-items:center;gap:.25rem;padding:.3rem .6rem;border-radius:99px;border:1.5px solid #e2e8f0;font-size:.78rem;font-weight:600"><input type="checkbox" name="recurring_days[]" value="<?=$v?>"> <?=$l?></label>
+        <?php endforeach; ?>
+      </div>
+      <div><label class="bf-l">Description</label><textarea name="description" class="bi" rows="3" placeholder="Consignes, matériel…"></textarea></div>
+      <div style="display:flex;justify-content:flex-end;gap:.5rem;margin-top:1rem"><button type="button" class="bbt bbt-g" onclick="bClose(this.closest('.bmodal'))">Annuler</button><button type="submit" name="create_task" class="bbt bbt-p">Créer la tâche</button></div>
+    </form>
+  </div>
+</div>
+<?php else: ?>
+<!-- Fenêtre : proposer une tâche -->
+<div class="bmodal" id="m-sug" onclick="if(event.target===this)bClose(this)">
+  <div class="bmodal-b">
+    <div class="bmodal-h"><h3>Proposer une tâche</h3><button type="button" class="bbt bbt-g" onclick="bClose(this.closest('.bmodal'))" aria-label="Fermer"><?=Theme::icon('close',16)?></button></div>
+    <form method="post" class="bmodal-c"><?=Auth::csrfField()?><input type="hidden" name="month" value="<?=$month?>">
+      <div style="margin-bottom:.75rem"><label class="bf-l">Titre *</label><input type="text" name="title" class="bi" required placeholder="Ex : Réparer le grillage"></div>
+      <div><label class="bf-l">Détails</label><textarea name="description" class="bi" rows="3"></textarea></div>
+      <div style="display:flex;justify-content:flex-end;gap:.5rem;margin-top:1rem"><button type="button" class="bbt bbt-g" onclick="bClose(this.closest('.bmodal'))">Annuler</button><button type="submit" name="suggest_task" class="bbt bbt-p">Envoyer la proposition</button></div>
+    </form>
+  </div>
+</div>
+<?php endif; ?>
+<script>
+function bOpen(id){var m=document.getElementById(id);if(m){m.classList.add('open');var f=m.querySelector('input[type=text]');if(f)setTimeout(function(){f.focus()},50);}}
+function bClose(m){if(m)m.classList.remove('open');}
+document.addEventListener('keydown',function(e){if(e.key==='Escape')document.querySelectorAll('.bmodal.open').forEach(bClose);});
+</script>
 
 <?php
 // ══ CHAT ════════════════════════════════════════════════════
@@ -1611,6 +1626,11 @@ function dismissAlert(id){
 }
 </script>
 
+</body>
+</html>
 <?php
-$content = ob_get_clean();
-include CC_ROOT . '/templates/layout.php';
+// Panneau autonome (pas d'en-tête ni de pied de page du site) ; emoji remplacés / retirés
+$html = ob_get_clean();
+$html = str_replace(['>🗑<', '>🗑️<'], '>' . Theme::icon('trash', 14) . '<', $html);
+echo Theme::removeEmoji($html);
+exit;

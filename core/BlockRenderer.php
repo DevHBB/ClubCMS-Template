@@ -27,7 +27,8 @@ class BlockRenderer {
             $type = $block['type'] ?? 'paragraph';
             $html .= self::renderBlock($type, $block, $context);
         }
-        return $html;
+        // Images : chargement différé (pages plus rapides = meilleur référencement)
+        return preg_replace('/<img(?![^>]*\sloading=)/i', '<img loading="lazy" decoding="async"', $html);
     }
 
     private static function renderBlock(string $type, array $b, string $ctx): string {
