@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Admin Controller
  * Coach : accès planning + licences uniquement
@@ -42,7 +42,8 @@ if (Helpers::isAjax() && $_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCs
         $field = in_array($_POST['field']??'',['role','status']) ? $_POST['field'] : null;
         $val   = Helpers::sanitize($_POST['value'] ?? '');
         if ($uid && $field) {
-            if ($field==='role' && !Auth::isSuperAdmin()) Helpers::json(['error'=>'Interdit'],403);
+            $err = Auth::canChangeUser($uid, $field, $val);
+            if ($err) Helpers::json(['error'=>$err],403);
             Database::run("UPDATE cc_users SET `$field`=? WHERE id=?",[$val,$uid]);
         }
         Helpers::json(['success'=>true]);

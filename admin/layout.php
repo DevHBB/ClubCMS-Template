@@ -1,11 +1,12 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Admin Layout
  */
 ?><!DOCTYPE html>
 <html lang="fr">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="UTF-8">
+<?=Security::csrfScript()?><meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?=Helpers::e($pageTitle??'Admin')?> — <?=Helpers::e(Config::get('club_name','ClubCMS'))?></title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=<?=urlencode(Config::get('font_heading','Bebas+Neue'))?>:wght@400;700&display=swap" rel="stylesheet">
@@ -335,7 +336,14 @@ $admLogo = Theme::navLogoUrl();
 </div>
 <script src="<?= asset('assets/js/main.js') ?>"></script>
 <script>window.csrfToken='<?=Auth::csrfToken()?>';
-async function apiPost(url,data){data.csrf_token=window.csrfToken;const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest'},body:JSON.stringify(data)});return r.json();}</script>
+async function apiPost(url,data){
+  // '/admin/x?y=1' -> index.php?route=admin/x&y=1 (fonctionne avec ou sans réécriture d'URL)
+  if(url.charAt(0)==='/'&&url.indexOf('index.php')<0){var q=url.slice(1).split('?');url='<?=CC_BASE?>/index.php?route='+q[0]+(q[1]?'&'+q[1]:'');}
+  var fd=new URLSearchParams();Object.keys(data||{}).forEach(function(k){fd.append(k,data[k]);});
+  fd.append('csrf_token',document.querySelector('meta[name="csrf-token"]').content);
+  const r=await fetch(url,{method:'POST',headers:{'X-Requested-With':'XMLHttpRequest','Content-Type':'application/x-www-form-urlencoded'},body:fd.toString()});
+  try{return await r.json();}catch(e){return {error:'Réponse invalide'};}
+}</script>
 <?=$extraJs??''?>
 <div class="admin-sidebar-overlay" id="admin-overlay" onclick="closeAdminMenu()"></div>
 <script>

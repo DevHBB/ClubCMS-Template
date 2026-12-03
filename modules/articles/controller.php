@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * Page Actualités — liste de tous les articles publiés
  */

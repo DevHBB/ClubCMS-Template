@@ -19,10 +19,13 @@ class Auth {
     // ── Session ──────────────────────────────────────────────────
     public static function startSession(): void {
         if (session_status() === PHP_SESSION_NONE) {
+            @ini_set('session.use_strict_mode', '1');
+            @ini_set('session.use_only_cookies', '1');
+            $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
             session_set_cookie_params([
                 'lifetime' => 0,
                 'path'     => '/',
-                'secure'   => isset($_SERVER['HTTPS']),
+                'secure'   => $https,
                 'httponly' => true,
                 'samesite' => 'Lax',
             ]);
@@ -32,7 +35,23 @@ class Auth {
 
     public static function check(): bool {
         self::startSession();
-        return isset($_SESSION['user_id']);
+        if (!isset($_SESSION['user_id'])) return false;
+        // Une fois par requête : le compte existe-t-il encore, est-il actif, quel est son rôle réel ?
+        // (un membre suspendu, supprimé ou rétrogradé perd immédiatement ses droits)
+        static $checked = null;
+        if ($checked !== $_SESSION['user_id']) {
+            $checked = $_SESSION['user_id'];
+            try {
+                $r = Database::one("SELECT role, status FROM cc_users WHERE id = ?", [(int)$_SESSION['user_id']]);
+                if (!$r || $r['status'] !== 'active') {
+                    unset($_SESSION['user_id'], $_SESSION['user_role'], $_SESSION['user_email']);
+                    $checked = null;
+                    return false;
+                }
+                $_SESSION['user_role'] = $r['role'];
+            } catch (Throwable $e) {}
+        }
+        return true;
     }
 
     public static function user(): ?array {
@@ -119,24 +138,40 @@ class Auth {
 
     private static function redirectWithReturn(string $url): void {
         $return = urlencode($_SERVER['REQUEST_URI'] ?? '/');
-        header("Location: {$url}?return={$return}");
+        header('Location: ' . (function_exists('u') ? u($url . '?return=' . $return) : $url . '?return=' . $return));
         exit;
+    }
+
+    /** Contrôle d'un changement rapide de rôle / statut d'un membre. Retourne un message d'erreur ou null. */
+    public static function canChangeUser(int $uid, string $field, string $val): ?string {
+        if (!self::isAdmin()) return 'Accès refusé.';
+        if ($field === 'role' && !in_array($val, self::ROLES, true)) return 'Rôle inconnu.';
+        if ($field === 'status' && !in_array($val, ['pending', 'active', 'suspended', 'banned'], true)) return 'Statut inconnu.';
+        if ($uid === self::id()) return 'Vous ne pouvez pas modifier votre propre rôle ou statut.';
+        $target = Database::one("SELECT role FROM cc_users WHERE id=?", [$uid]);
+        if (!$target) return 'Utilisateur introuvable.';
+        if (!self::isSuperAdmin()) {
+            if (in_array($target['role'], ['admin', 'superadmin'], true)) return 'Seul un super-administrateur peut modifier ce compte.';
+            if ($field === 'role' && in_array($val, ['admin', 'superadmin'], true)) return 'Seul un super-administrateur peut nommer un administrateur.';
+        }
+        return null;
     }
 
     // ── Connexion ────────────────────────────────────────────────
     public static function login(string $email, string $password): array {
-        $user = Database::one(
-            "SELECT * FROM cc_users WHERE email = ?",
-            [strtolower(trim($email))]
-        );
+        $email = strtolower(trim($email));
+        // Anti-force brute : 8 essais ratés par compte (16 par connexion internet) toutes les 15 minutes
+        if (class_exists('Security') && Security::tooManyAttempts('login', $email)) {
+            return ['success' => false, 'error' => 'Trop de tentatives. Réessayez dans 15 minutes ou utilisez « Mot de passe oublié ».'];
+        }
+        $user = Database::one("SELECT * FROM cc_users WHERE email = ?", [$email]);
 
-        if (!$user) {
+        if (!$user || !password_verify($password, (string)$user['password'])) {
+            if (!$user) password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]); // même durée de réponse qu'un compte existant
+            if (class_exists('Security')) Security::recordAttempt('login', $email);
             return ['success' => false, 'error' => 'Email ou mot de passe incorrect.'];
         }
-
-        if (!password_verify($password, $user['password'])) {
-            return ['success' => false, 'error' => 'Email ou mot de passe incorrect.'];
-        }
+        if (class_exists('Security')) Security::clearAttempts('login', $email);
 
         if ($user['status'] === 'pending') {
             return ['success' => false, 'error' => 'Votre compte est en attente de validation. Vérifiez votre email.'];
@@ -233,6 +268,7 @@ class Auth {
 
     // ── Vérification email ───────────────────────────────────────
     public static function verifyEmail(string $token): bool {
+        if (!preg_match('/^[a-f0-9]{32,128}$/', $token)) return false;
         $user = Database::one(
             "SELECT id FROM cc_users WHERE email_token = ? AND email_verified = 0",
             [$token]
@@ -248,6 +284,11 @@ class Auth {
 
     // ── Mot de passe oublié ──────────────────────────────────────
     public static function requestPasswordReset(string $email): void {
+        // Limite l'envoi de mails (spam / énumération)
+        if (class_exists('Security')) {
+            if (Security::tooManyAttempts('reset', $email, 3, 30)) return;
+            Security::recordAttempt('reset', $email);
+        }
         $user = Database::one("SELECT id, firstname FROM cc_users WHERE email = ?", [strtolower($email)]);
         if (!$user) return; // Ne pas révéler si l'email existe
 
@@ -267,6 +308,9 @@ class Auth {
             return ['success' => false, 'error' => 'Mot de passe trop court (8 caractères minimum).'];
         }
 
+        if (!preg_match('/^[a-f0-9]{32,128}$/', $token)) {
+            return ['success' => false, 'error' => 'Lien invalide ou expiré.'];
+        }
         $user = Database::one(
             "SELECT id FROM cc_users WHERE reset_token = ? AND reset_expires > NOW()",
             [$token]
@@ -348,7 +392,14 @@ class Auth {
 
     public static function verifyCsrf(): bool {
         self::startSession();
-        $token = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
-        return hash_equals($_SESSION['csrf_token'] ?? '', $token);
+        $sess = $_SESSION['csrf_token'] ?? '';
+        if ($sess === '') return false;
+        $token = $_POST['csrf_token'] ?? $_POST['_csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        if ($token === '' && str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'json')) {
+            static $json = null;
+            if ($json === null) { $json = json_decode((string)file_get_contents('php://input'), true); if (!is_array($json)) $json = []; }
+            $token = $json['csrf_token'] ?? $json['csrf'] ?? '';
+        }
+        return is_string($token) && hash_equals($sess, $token);
     }
 }

@@ -126,25 +126,95 @@ class Helpers {
     }
 
     // ── Images ───────────────────────────────────────────────────
-    public static function uploadImage(array $file, string $destDir, int $maxMb = 10): array {
-        if ($file['error'] !== UPLOAD_ERR_OK) {
-            return ['success'=>false,'error'=>'Erreur d\'upload : '.$file['error']];
-        }
-        $allowed = ['image/jpeg','image/png','image/gif','image/webp','image/svg+xml'];
-        $mime    = mime_content_type($file['tmp_name']);
-        if (!in_array($mime, $allowed)) {
-            return ['success'=>false,'error'=>'Format non autorisé : '.$mime];
+    /**
+     * Envoi sécurisé d'une image (ou d'un PDF / SVG si autorisés explicitement).
+     * L'extension n'est JAMAIS reprise du nom envoyé : elle est déduite du contenu réel du fichier
+     * (un fichier « photo.php » déguisé en image ne peut donc pas devenir exécutable).
+     * $extra : types supplémentaires acceptés, ex. ['application/pdf'] ou ['image/svg+xml'].
+     */
+    public static function uploadImage(array $file, string $destDir, int $maxMb = 10, ?array $extra = null): array {
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'] ?? '')) {
+            return ['success'=>false,'error'=>'Erreur d\'envoi du fichier.'];
         }
         if ($file['size'] > $maxMb * 1024 * 1024) {
-            return ['success'=>false,'error'=>'Fichier trop lourd (max '.$maxMb.'Mo)'];
+            return ['success'=>false,'error'=>'Fichier trop lourd (max '.$maxMb.' Mo)'];
         }
+        $extra = $extra ?? [];
+        $ext   = null;
+        $info  = @getimagesize($file['tmp_name']);
+        $types = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_GIF => 'gif', IMAGETYPE_WEBP => 'webp'];
+        if ($info && isset($types[$info[2]])) {
+            $ext = $types[$info[2]];
+        } else {
+            $mime = function_exists('mime_content_type') ? (string)@mime_content_type($file['tmp_name']) : '';
+            $head = (string)@file_get_contents($file['tmp_name'], false, null, 0, 2048);
+            if (in_array('application/pdf', $extra, true) && str_starts_with($head, '%PDF-')) {
+                $ext = 'pdf';
+            } elseif (in_array('image/svg+xml', $extra, true) && ($mime === 'image/svg+xml' || stripos($head, '<svg') !== false)) {
+                $svg = (string)file_get_contents($file['tmp_name']);
+                if (stripos($svg, '<svg') === false || self::svgUnsafe($svg)) {
+                    return ['success'=>false,'error'=>'SVG refusé (contenu non autorisé).'];
+                }
+                $ext = 'svg';
+            }
+        }
+        if (!$ext) return ['success'=>false,'error'=>'Format non autorisé (JPG, PNG, GIF ou WEBP'
+            . (in_array('application/pdf', $extra, true) ? ', PDF' : '') . (in_array('image/svg+xml', $extra, true) ? ', SVG' : '') . ').'];
         @mkdir($destDir, 0755, true);
-        $ext      = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-        $filename = uniqid('img_', true) . '.' . $ext;
+        self::protectUploadDir($destDir);
+        $filename = date('Ymd') . '_' . bin2hex(random_bytes(12)) . '.' . $ext;
         if (!move_uploaded_file($file['tmp_name'], $destDir . '/' . $filename)) {
-            return ['success'=>false,'error'=>'Impossible de déplacer le fichier'];
+            return ['success'=>false,'error'=>'Impossible d\'enregistrer le fichier (droits du dossier).'];
         }
+        @chmod($destDir . '/' . $filename, 0644);
         return ['success'=>true,'filename'=>$filename];
+    }
+
+    /** Inscrit l'acheteur aux tombolas liées aux produits d'une commande payée (une seule fois par commande) */
+    public static function tombolaFromOrder(int $orderId): void {
+        try {
+            $o = Database::one("SELECT * FROM cc_shop_orders WHERE id=?", [$orderId]);
+            if (!$o || !$o['user_id']) return;
+            if (Database::scalar("SELECT COUNT(*) FROM cc_tombola_participants WHERE order_id=?", [$orderId])) return;
+            $u = Database::one("SELECT firstname, lastname, email FROM cc_users WHERE id=?", [$o['user_id']]);
+            if (!$u) return;
+            foreach (json_decode((string)$o['items'], true) ?: [] as $item) {
+                $t = Database::one("SELECT * FROM cc_tombola WHERE product_id=? AND status='active'", [(int)($item['product_id'] ?? 0)]);
+                if (!$t) continue;
+                if (!$t['multi_entry'] && Database::scalar("SELECT COUNT(*) FROM cc_tombola_participants WHERE tombola_id=? AND user_id=?", [$t['id'], $o['user_id']])) continue;
+                $n = $t['multi_entry'] ? max(1, (int)($item['qty'] ?? 1)) : 1;
+                for ($k = 0; $k < $n; $k++) {
+                    Database::run("INSERT INTO cc_tombola_participants (tombola_id,user_id,name,email,order_id) VALUES (?,?,?,?,?)",
+                        [$t['id'], $o['user_id'], trim($u['firstname'] . ' ' . $u['lastname']), $u['email'], $orderId]);
+                }
+            }
+        } catch (Throwable $e) {}
+    }
+
+    /** Un SVG contient-il du code actif (script, événements, liens javascript, contenu externe) ? */
+    public static function svgUnsafe(string $svg): bool {
+        return (bool)preg_match('/<script|<foreignObject|<iframe|<embed|<object|\son[a-z]+\s*=|javascript:|data:text\/html|<!ENTITY|xlink:href\s*=\s*["\']?\s*(?!#|data:image)/i', $svg);
+    }
+
+    /** Empêche l'exécution de scripts dans un dossier d'envoi (Apache) */
+    public static function protectUploadDir(string $dir): void {
+        $ht = rtrim($dir, '/') . '/.htaccess';
+        if (is_file($ht) || !is_dir($dir) || !is_writable($dir)) return;
+        if (class_exists('Security')) @file_put_contents($ht, Security::UPLOAD_HTACCESS);
+    }
+
+    /** Adresse de retour sûre (même site uniquement) — évite les redirections vers un site externe */
+    public static function safeReturn(?string $url, string $default = '/membre'): string {
+        $url = trim((string)$url);
+        if ($url === '' || $url[0] !== '/' || str_starts_with($url, '//') || str_contains($url, '\\')
+            || preg_match('/[\x00-\x1f]/', $url) || preg_match('~^/[^?]*:~', $url)) {
+            $url = $default;
+        }
+        // URL déjà au format index.php?route=…
+        if (preg_match('~^(?:' . preg_quote(defined('CC_BASE') ? CC_BASE : '', '~') . ')?/index\.php\?route=(.*)$~', $url, $m)) {
+            $url = '/' . ltrim(preg_replace('/&/', '?', $m[1], 1), '/');
+        }
+        return u($url);
     }
 
     // ── Prix ─────────────────────────────────────────────────────

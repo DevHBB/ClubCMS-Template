@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 // ── POST : Sauvegarde profil complet ──────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Auth::verifyCsrf()) {
     adminFlash('error','CSRF invalide'); Helpers::redirect(u('/admin/users'));
@@ -14,6 +14,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_user'])) {
         adminFlash('error', 'Vous ne pouvez pas supprimer votre propre compte.');
     } elseif ($target['role'] === 'superadmin') {
         adminFlash('error', 'Impossible de supprimer un super-administrateur.');
+    } elseif ($target['role'] === 'admin' && !Auth::isSuperAdmin()) {
+        adminFlash('error', 'Seul un super-administrateur peut supprimer un administrateur.');
     } else {
         foreach (['cc_planning_bookings','cc_planning_criteria_values',
                   'cc_benv_participations','cc_benv_task_volunteers',
@@ -63,21 +65,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($subact === 'save' || isset($_POST
         'lastname'      => Helpers::sanitize($_POST['lastname'] ?? ''),
         'email'         => strtolower(trim($_POST['email'] ?? '')),
         'phone'         => Helpers::sanitize($_POST['phone'] ?? ''),
-        'birthdate'     => $_POST['birthdate'] ?: null,
+        'birthdate'     => ($_POST['birthdate'] ?? '') ?: null,
         'address'       => Helpers::sanitize($_POST['address'] ?? ''),
         'city'          => Helpers::sanitize($_POST['city'] ?? ''),
         'zip'           => Helpers::sanitize($_POST['zip'] ?? ''),
         'role'          => in_array($_POST['role'] ?? '', Auth::ROLES) ? $_POST['role'] : 'member',
-        'status'        => in_array($_POST['status'],['pending','active','suspended','banned']) ? $_POST['status'] : 'active',
-        'license_status'=> in_array($_POST['license_status'],['none','pending','valid','expired','rejected']) ? $_POST['license_status'] : 'none',
+        'status'        => in_array($_POST['status'] ?? '',['pending','active','suspended','banned']) ? $_POST['status'] : 'active',
+        'license_status'=> in_array($_POST['license_status'] ?? '',['none','pending','valid','expired','rejected']) ? $_POST['license_status'] : 'none',
         'license_number'=> Helpers::sanitize($_POST['license_number'] ?? ''),
-        'license_expiry'=> $_POST['license_expiry'] ?: null,
+        'license_expiry'=> ($_POST['license_expiry'] ?? '') ?: null,
     ];
     // Changement mot de passe optionnel
     if (!empty($_POST['new_password']) && strlen($_POST['new_password']) >= 8) {
         $fields['password'] = password_hash($_POST['new_password'], PASSWORD_BCRYPT, ['cost'=>12]);
     }
     $oldUser = Database::one("SELECT role FROM cc_users WHERE id=?", [$uid]);
+    if (!$oldUser) { adminFlash('error', 'Utilisateur introuvable.'); Helpers::redirect(u('/admin/users')); }
+    // Seul un super-administrateur peut modifier un compte administrateur ou donner un rôle d'administration
+    if (!Auth::isSuperAdmin()) {
+        if (in_array($oldUser['role'], ['admin', 'superadmin'], true) && $uid !== Auth::id()) {
+            adminFlash('error', 'Seul un super-administrateur peut modifier ce compte.'); Helpers::redirect(u('/admin/users'));
+        }
+        if (in_array($fields['role'], ['admin', 'superadmin'], true) && $fields['role'] !== $oldUser['role']) $fields['role'] = $oldUser['role'];
+    }
+    // On ne peut pas se retirer soi-même ses droits ni se suspendre
+    if ($uid === Auth::id()) { $fields['role'] = $oldUser['role']; $fields['status'] = 'active'; }
+    if (!filter_var($fields['email'], FILTER_VALIDATE_EMAIL)) { adminFlash('error', 'Adresse email invalide.'); Helpers::redirect(u('/admin/users/edit/'.$uid)); }
+    if (Database::scalar("SELECT COUNT(*) FROM cc_users WHERE email=? AND id<>?", [$fields['email'], $uid])) { adminFlash('error', 'Cette adresse email est déjà utilisée.'); Helpers::redirect(u('/admin/users/edit/'.$uid)); }
     $sets = implode(', ', array_map(fn($k) => "`$k`=?", array_keys($fields)));
     Database::run("UPDATE cc_users SET $sets, updated_at=NOW() WHERE id=?", [...array_values($fields), $uid]);
     // Si rôle changé : invalider toutes les sessions de cet utilisateur
@@ -90,9 +104,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($subact === 'save' || isset($_POST
 // ── POST : Changement rapide role/status via AJAX ─────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && Helpers::isAjax()) {
     $uid   = (int)($_POST['user_id'] ?? 0);
-    $field = in_array($_POST['field'],['role','status']) ? $_POST['field'] : null;
+    $field = in_array($_POST['field'] ?? '',['role','status']) ? $_POST['field'] : null;
     $val   = Helpers::sanitize($_POST['value'] ?? '');
     if ($uid && $field) {
+        $err = Auth::canChangeUser($uid, $field, $val);
+        if ($err) Helpers::json(['error' => $err], 403);
         Database::run("UPDATE cc_users SET `$field`=? WHERE id=?", [$val, $uid]);
         Helpers::json(['success'=>true]);
     }

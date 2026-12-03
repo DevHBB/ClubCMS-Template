@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — API REST interne
  * Routes : /api/{resource}/{id}/{action}
@@ -7,19 +7,26 @@
 header('Content-Type: application/json');
 
 $resource = $segments[1] ?? '';
-$id       = (int)($segments[2] ?? 0);
-$action   = $segments[3] ?? '';
-$method   = $_SERVER['REQUEST_METHOD'];
+// /api/{ressource}/{type}/{id}/{action}  (ex. /api/forum/topic/12/lock)
+$segments = array_pad($segments, 5, '');
+$id       = (int)($segments[3] ?? 0);
+$action   = $segments[4] ?? '';
+$method   = strtoupper($_SERVER['REQUEST_METHOD']);
 
 // Lecture du body JSON
 $body = [];
 $raw  = file_get_contents('php://input');
 if ($raw) $body = json_decode($raw, true) ?? [];
+if (!is_array($body)) $body = [];
+// Formulaires qui ne peuvent envoyer que POST : {"_method":"DELETE"}
+if ($method === 'POST' && in_array(strtoupper($body['_method'] ?? $_POST['_method'] ?? ''), ['DELETE','PATCH','PUT'], true)) {
+    $method = strtoupper($body['_method'] ?? $_POST['_method']);
+}
 
 // CSRF pour les mutations
 if (in_array($method, ['POST','PATCH','DELETE','PUT'])) {
-    $csrf = $body['csrf'] ?? $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
-    if (!hash_equals(Auth::csrfToken(), $csrf)) {
+    $csrf = $body['csrf'] ?? $body['csrf_token'] ?? $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+    if (!is_string($csrf) || !hash_equals(Auth::csrfToken(), $csrf)) {
         Helpers::json(['error' => 'CSRF invalide'], 403);
     }
 }
@@ -28,11 +35,11 @@ if (in_array($method, ['POST','PATCH','DELETE','PUT'])) {
 match(true) {
 
     // ── Forum ──────────────────────────────────────────────────
-    $resource === 'forum' && $segments[2] === 'post' && $method === 'DELETE' => (function() use ($id) {
+    $resource === 'forum' && $segments[2] === 'post' && $method === 'DELETE' && $id => (function() use ($id) {
         Auth::require('member');
         $post = Database::one("SELECT * FROM cc_forum_posts WHERE id = ?", [$id]);
         if (!$post) Helpers::json(['error' => 'Introuvable'], 404);
-        if ($post['user_id'] !== Auth::id() && !Auth::isAdmin()) Helpers::json(['error' => 'Interdit'], 403);
+        if ((int)$post['user_id'] !== Auth::id() && !Auth::isAdmin()) Helpers::json(['error' => 'Interdit'], 403);
         if ($post['is_first_post'] && !Auth::isAdmin()) Helpers::json(['error' => 'Supprimez le sujet entier'], 403);
         Database::run("DELETE FROM cc_forum_posts WHERE id = ?", [$id]);
         Helpers::json(['success' => true]);
@@ -42,7 +49,7 @@ match(true) {
         Auth::require('member');
         $post = Database::one("SELECT * FROM cc_forum_posts WHERE id = ?", [$id]);
         if (!$post) Helpers::json(['error' => 'Introuvable'], 404);
-        if ($post['user_id'] !== Auth::id() && !Auth::isAdmin()) Helpers::json(['error' => 'Interdit'], 403);
+        if ((int)$post['user_id'] !== Auth::id() && !Auth::isAdmin()) Helpers::json(['error' => 'Interdit'], 403);
         $content = trim($body['content'] ?? '');
         if (strlen($content) < 3) Helpers::json(['error' => 'Message trop court'], 400);
         Database::run("UPDATE cc_forum_posts SET content = ?, edited_at = NOW() WHERE id = ?", [$content, $id]);
@@ -129,7 +136,7 @@ match(true) {
         Auth::require('member');
         $booking = Database::one("SELECT * FROM cc_planning_bookings WHERE id = ?", [$id]);
         if (!$booking) Helpers::json(['error' => 'Introuvable'], 404);
-        if ($booking['user_id'] !== Auth::id() && !Auth::isCoach()) Helpers::json(['error' => 'Interdit'], 403);
+        if ((int)$booking['user_id'] !== Auth::id() && !Auth::isCoach()) Helpers::json(['error' => 'Interdit'], 403);
         Database::run("UPDATE cc_planning_bookings SET status = 'cancelled' WHERE id = ?", [$id]);
         Helpers::json(['success' => true]);
     })(),
@@ -165,6 +172,8 @@ match(true) {
         $email = strtolower(trim($_POST['email'] ?? ''));
         $fname = Helpers::sanitize($_POST['firstname'] ?? '');
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) Helpers::json(['error'=>'Email invalide'],400);
+        if (Security::tooManyAttempts('newsletter', '', 5, 30)) Helpers::json(['error'=>'Trop de demandes, réessayez plus tard.'],429);
+        Security::recordAttempt('newsletter');
         $existing = Database::one("SELECT id, active FROM cc_newsletter_subscribers WHERE email=?", [$email]);
         if ($existing) {
             if ($existing['active']) Helpers::json(['error'=>'Déjà inscrit !'],409);
@@ -195,7 +204,8 @@ match(true) {
         $field  = in_array($body['field'] ?? '', ['role','status']) ? $body['field'] : null;
         $value  = Helpers::sanitize($body['value'] ?? '');
         if ($userId && $field) {
-            if ($field === 'role' && !Auth::isSuperAdmin()) Helpers::json(['error' => 'Interdit'], 403);
+            $err = Auth::canChangeUser($userId, $field, $value);
+            if ($err) Helpers::json(['error' => $err], 403);
             Database::run("UPDATE cc_users SET `$field` = ? WHERE id = ?", [$value, $userId]);
             Helpers::json(['success' => true]);
         }

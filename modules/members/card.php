@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Carte Membre PDF
  * Générée avec FPDF (inclus sans composer)
@@ -180,7 +180,7 @@ if ((defined('CARD_DOWNLOAD_MODE') && CARD_DOWNLOAD_MODE) || ($_GET['dl'] ?? '')
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_TIMEOUT => 8,
                 CURLOPT_FOLLOWLOCATION => true,
-                CURLOPT_SSL_VERIFYPEER => false,
+                CURLOPT_SSL_VERIFYPEER => true,
             ]);
             $qrData = curl_exec($ch);
             curl_close($ch);

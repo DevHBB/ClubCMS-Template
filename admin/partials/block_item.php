@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * Rendu d'un bloc individuel
  * Variables : $bi (index), $block (données), $type, $def, $fieldPrefix, $blockCatalog

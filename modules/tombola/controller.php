@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Page Tombola
  */
@@ -263,7 +263,7 @@ ob_start();
       <!-- Participation réservée aux membres -->
       <div style="color:rgba(255,255,255,.5);font-size:.85rem;margin-bottom:.75rem">🔒 Réservé aux membres du club</div>
       <a href="<?=u('/login')?>" class="tb-cta" style="margin-right:.5rem">Se connecter</a>
-      <a href="<?=u('/register')?>" class="tb-cta" style="background:rgba(255,255,255,.1);color:#fff">S'inscrire</a>
+      <?php if (Config::get('allow_register', '1')): ?><a href="<?=u('/register')?>" class="tb-cta" style="background:rgba(255,255,255,.1);color:#fff">S'inscrire</a><?php endif; ?>
 
       <?php elseif($tombola['paid'] && $linkedProduct): ?>
       <!-- Payant avec produit boutique -->
@@ -358,7 +358,7 @@ ob_start();
 </div>
 
 <script>
-var NAMES      = <?=json_encode($names, JSON_UNESCAPED_UNICODE)?>;
+var NAMES      = <?=json_encode($names, JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT)?>;
 var TOMBOLA_ID = <?=(int)($tombola['id']??0)?>;
 var DRAW_URL   = "<?=u('/tombola')?>";
 var COLORS     = ['#6366f1','#ec4899','#f59e0b','#10b981','#3b82f6','#ef4444','#8b5cf6','#06b6d4','#84cc16','#f97316'];

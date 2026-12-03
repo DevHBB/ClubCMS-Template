@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Espace Membre
  * Routes : /membre, /membre/profil, /membre/licence, /membre/carte, /membre/commandes
@@ -108,7 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'profil') {
         'firstname' => Helpers::sanitize($_POST['firstname'] ?? ''),
         'lastname'  => Helpers::sanitize($_POST['lastname'] ?? ''),
         'phone'     => Helpers::sanitize($_POST['phone'] ?? ''),
-        'birthdate' => $_POST['birthdate'] ?? null,
+        'birthdate' => ($_POST['birthdate'] ?? '') ?: null,
         'address'   => Helpers::sanitize($_POST['address'] ?? ''),
         'city'      => Helpers::sanitize($_POST['city'] ?? ''),
         'zip'       => Helpers::sanitize($_POST['zip'] ?? ''),

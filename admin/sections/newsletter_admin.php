@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 // Créer la table si elle n'existe pas
 Database::run("CREATE TABLE IF NOT EXISTS `cc_newsletter_subscribers` (
   `id` int(11) NOT NULL AUTO_INCREMENT,

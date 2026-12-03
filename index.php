@@ -4,7 +4,7 @@
  * Compatible XAMPP : toutes les URLs = index.php?route=xxx
  */
 if (!defined('CC_ROOT'))    define('CC_ROOT', __DIR__);
-if (!defined('CC_VERSION')) define('CC_VERSION', '1.5.2');
+if (!defined('CC_VERSION')) define('CC_VERSION', '1.6.0');
 
 // ── Vérification config + BDD ────────────────────────────────
 if (!file_exists(__DIR__ . '/config/config.php')) {
@@ -26,8 +26,11 @@ try {
 // ── Classes ajoutées après l'installation (config.php n'est jamais remplacé par les mises à jour)
 require_once __DIR__ . '/core/Migrator.php';
 require_once __DIR__ . '/core/Theme.php';
+require_once __DIR__ . '/core/Security.php';
+Security::headers();
 // ── Base à niveau automatiquement si schema.sql / migrations.php ont changé (mise à jour GitHub)
 Migrator::autoRun();
+Security::harden();
 
 Auth::startSession();
 // ── Tracking RGPD-friendly (pas de cookie, pas d'IP stockée) ──
@@ -74,6 +77,9 @@ $action   = $segments[1] ?? 'index';
 $param    = $segments[2] ?? null;
 
 if ($module === 'install') { header('Location: install.php'); exit; }
+
+// Jeton anti-CSRF obligatoire pour toute requête qui modifie des données
+Security::csrfGuard($module);
 
 // Maintenance
 if (Config::get('maintenance_mode') && !Auth::isSuperAdmin()) {

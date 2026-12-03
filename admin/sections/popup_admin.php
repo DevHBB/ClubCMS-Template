@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 Auth::require('admin');
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Auth::verifyCsrf()) {
     adminFlash('error','CSRF'); Helpers::redirect(u('/admin/popup'));

@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Page d'accueil
  */
@@ -91,7 +91,7 @@ if($statsEnabled && Theme::on()):
       if(!$val && !$box['label']) continue;
     ?>
     <div>
-      <div style="font-family:var(--font-heading);font-size:2.2rem;letter-spacing:.05em"><?=$val?></div>
+      <div style="font-family:var(--font-heading);font-size:2.2rem;letter-spacing:.05em"><?=Helpers::e((string)$val)?></div>
       <div style="font-size:.7rem;letter-spacing:.12em;opacity:.75"><?=Helpers::e($label)?></div>
     </div>
     <?php endforeach; ?>

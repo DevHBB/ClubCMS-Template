@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 // ═══ Ce fichier crée les sections manquantes ═══
 // modules_admin, config_admin, licences, planning_admin, gallery_admin
 
@@ -115,7 +115,7 @@ if ($section === 'config') {
         foreach(['logo','hero_image'] as $img) {
             if (!empty($_FILES[$img]['tmp_name'])) {
                 $dir = $img==='logo' ? CC_ROOT.'/assets/uploads/logos' : CC_ROOT.'/assets/uploads/heroes';
-                $up  = Helpers::uploadImage($_FILES[$img], $dir);
+                $up  = Helpers::uploadImage($_FILES[$img], $dir, 10, $img === 'logo' ? ['image/svg+xml'] : null);
                 if ($up['success']) Config::set($img, 'assets/uploads/'.($img==='logo'?'logos':'heroes').'/'.$up['filename'], 'general');
             }
         }

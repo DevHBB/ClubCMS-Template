@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 if (defined('CC_ROOT') && function_exists('u')) {
     $pageTitle = 'Page introuvable — ' . Config::get('club_name','ClubCMS');
     ob_start();

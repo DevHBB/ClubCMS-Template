@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Module Bénévoles
  */
@@ -368,7 +368,7 @@ if (isset($_POST['upload_doc'])) {
     $dl       = in_array($_POST['can_download']??'',['all','coach','admin'])?$_POST['can_download']:'all';
     if (!empty($_FILES['doc_file']['name']) && $_FILES['doc_file']['error'] === UPLOAD_ERR_OK) {
         $allowed = ['pdf','doc','docx','xls','xlsx','ppt','pptx','odt','ods','odp',
-                    'jpg','jpeg','png','gif','webp','svg','mp4','zip','txt','csv'];
+                    'jpg','jpeg','png','gif','webp','mp4','zip','txt','csv'];
         $origName = basename($_FILES['doc_file']['name']);
         $ext      = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
         $title    = Helpers::sanitize($_POST['doc_title'] ?? '') ?: pathinfo($origName, PATHINFO_FILENAME);
@@ -430,8 +430,9 @@ if (isset($_POST['create_note'])) {
 if (isset($_POST['update_note'])) {
     $did = (int)$_POST['doc_id'];
     $fid = (int)($_POST['folder_id'] ?? 0) ?: null;
-    try { Database::run("UPDATE cc_benv_docs SET title=?,content=? WHERE id=?",
-        [Helpers::sanitize($_POST['doc_title']??''), Helpers::sanitize($_POST['doc_content']??''), $did]); } catch(Exception $e) {}
+    // Seul l'auteur de la note, un coach ou un admin peut la modifier
+    try { Database::run("UPDATE cc_benv_docs SET title=?,content=? WHERE id=? AND (created_by=? OR ?=1)",
+        [Helpers::sanitize($_POST['doc_title']??''), Helpers::sanitize($_POST['doc_content']??''), $did, $userId, ($isAdmin||$isCoach)?1:0]); } catch(Exception $e) {}
     Helpers::redirect(u('/benevole/documents'.($fid?'?folder='.$fid:'')));
 }
 
@@ -498,7 +499,7 @@ $pages = [
 if ($canVerifCarte) {
     $pages['verif'] = ['🔍','Vérif. carte', '/benevole/verif'];
 }
-$initials = strtoupper(substr($user['firstname']??'?',0,1).substr($user['lastname']??'',0,1));
+$initials = Helpers::e(mb_strtoupper(mb_substr($user['firstname']??'?',0,1).mb_substr($user['lastname']??'',0,1)));
 $pageTitle = 'Espace Bénévoles';
 
 // ── Vérification QR (AJAX depuis le portail bénévole) ─────────
@@ -556,6 +557,7 @@ ob_start();
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<?=Security::csrfScript()?>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>🤝 Espace Bénévoles — <?=Helpers::e(Config::get('club_name','Club'))?></title>
 <style>
@@ -1185,13 +1187,13 @@ if(chatBox)chatBox.scrollTop=chatBox.scrollHeight;
 function chatAddMsg(id,uid,fn,ln,msg,ts){
     if(document.getElementById('cm'+id))return;
     var mine=(uid==chatMyId);
-    var ini=((fn||'?')[0]+((ln||'')[0]||'')).toUpperCase();
+    var ini=((fn||'?')[0]+((ln||'')[0]||'')).toUpperCase().replace(/[^A-Za-zÀ-ÿ0-9?]/g,'');
     var hm=ts?ts.substr(11,5):new Date().toTimeString().substr(0,5);
     var txt=String(msg).replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c];}).replace(/\n/g,'<br>');
     var d=document.createElement('div');
     d.id='cm'+id;d.className='cmsg '+(mine?'mine':'other');
     d.innerHTML=(mine?'':'<div class="bav" style="width:26px;height:26px;font-size:.65rem;align-self:flex-end">'+ini+'</div>')
-        +'<div>'+(mine?'':'<div class="cmeta">'+fn+'</div>')
+        +'<div>'+(mine?'':'<div class="cmeta">'+String(fn).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];})+'</div>')
         +'<div class="cbub">'+txt+'</div>'
         +'<div class="cmeta" style="text-align:'+(mine?'right':'left')+'">'+hm+'</div></div>';
     if(chatBox){chatBox.appendChild(d);chatBox.scrollTop=chatBox.scrollHeight;}

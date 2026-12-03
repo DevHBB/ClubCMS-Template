@@ -677,3 +677,14 @@ INSERT IGNORE INTO `cc_planning_types` (`slug`,`label`,`color`,`is_system`,`sort
   ('event',       'Événement',   '#f59e0b', 1, 3),
   ('maintenance', 'Fermé',       '#6b7280', 1, 4),
   ('competition', 'Compétition', '#ef4444', 1, 5);
+
+CREATE TABLE IF NOT EXISTS `cc_login_attempts` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `action` VARCHAR(20) NOT NULL DEFAULT 'login',
+  `ip_hash` CHAR(64) NOT NULL DEFAULT '',
+  `ident` CHAR(64) NOT NULL DEFAULT '',
+  `created_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_ip` (`action`,`ip_hash`,`created_at`),
+  KEY `idx_ident` (`action`,`ident`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

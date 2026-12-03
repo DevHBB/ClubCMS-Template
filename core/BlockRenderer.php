@@ -375,7 +375,7 @@ class BlockRenderer {
         return '<div style="margin-bottom:1.75rem;background:var(--color-primary);border-radius:16px;padding:2rem;text-align:center">'
             . '<div style="font-weight:700;font-size:1.1rem;color:#fff;margin-bottom:.25rem">'.$title.'</div>'
             . '<div style="font-size:.875rem;color:rgba(255,255,255,.8);margin-bottom:1.25rem">'.$subtitle.'</div>'
-            . '<form action="'.u('/newsletter/subscribe').'" method="post" style="display:flex;gap:.5rem;max-width:400px;margin:0 auto">'
+            . '<form action="'.u('/api/newsletter/subscribe').'" method="post" style="display:flex;gap:.5rem;max-width:400px;margin:0 auto;flex-wrap:wrap" onsubmit="event.preventDefault();var f=this;fetch(f.action,{method:\'POST\',headers:{\'X-Requested-With\':\'XMLHttpRequest\'},body:new FormData(f)}).then(function(r){return r.json()}).then(function(j){f.outerHTML=\'<div style=&quot;color:#fff;font-weight:700&quot;>\'+(j.success?\'Merci, vous êtes inscrit !\':(j.error||\'Erreur\')).replace(/</g,\'&lt;\')+\'</div>\'}).catch(function(){})">'
             . '<input type="email" name="email" placeholder="votre@email.fr" required style="flex:1;border:none;border-radius:6px;padding:.55rem .875rem;font-size:.9rem">'
             . '<button type="submit" style="background:#fff;color:var(--color-primary);border:none;border-radius:6px;padding:.55rem 1.25rem;font-weight:700;cursor:pointer">S\'inscrire</button>'
             . '</form></div>';

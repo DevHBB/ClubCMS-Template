@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Journal d'activité & Sauvegardes
  */
@@ -18,7 +18,9 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['backup_now']) && Auth::
         $dir = CC_ROOT . '/uploads/backups/';
         if (!is_dir($dir)) mkdir($dir, 0755, true);
 
-        $filename = 'backup_' . date('Y-m-d_H-i-s') . '.sql';
+        $filename = 'backup_' . date('Y-m-d_H-i-s') . '_' . bin2hex(random_bytes(8)) . '.sql';
+        Security::harden();
+        if (is_writable($dir) && !is_file($dir . '.htaccess')) @file_put_contents($dir . '.htaccess', Security::DENY_HTACCESS);
         $filepath = $dir . $filename;
 
         // Générer le dump SQL via PHP (sans mysqldump pour compatibilité hébergeur)
@@ -65,7 +67,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['backup_now']) && Auth::
 if (isset($_GET['download']) && Auth::isAdmin()) {
     $fname = basename($_GET['download']);
     $fpath = CC_ROOT . '/uploads/backups/' . $fname;
-    if (file_exists($fpath) && preg_match('/^backup_[\d_-]+\.sql$/', $fname)) {
+    if (file_exists($fpath) && preg_match('/^backup_[\d_-]+(_[a-f0-9]{16})?\.sql$/', $fname)) {
         header('Content-Type: application/octet-stream');
         header('Content-Disposition: attachment; filename="' . $fname . '"');
         readfile($fpath); exit;
@@ -76,7 +78,7 @@ if (isset($_GET['download']) && Auth::isAdmin()) {
 if ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['delete_backup']) && Auth::verifyCsrf()) {
     $fname = basename($_POST['filename'] ?? '');
     $fpath = CC_ROOT . '/uploads/backups/' . $fname;
-    if (file_exists($fpath)) @unlink($fpath);
+    if (preg_match('/^backup_[\d_-]+(_[a-f0-9]{16})?\.sql$/', $fname) && file_exists($fpath)) @unlink($fpath);
     try { Database::run("DELETE FROM cc_backups WHERE filename=?", [$fname]); } catch(Exception $e) {}
     adminFlash('success', 'Sauvegarde supprimée.');
     Helpers::redirect(u('/admin/logs?tab=backups'));

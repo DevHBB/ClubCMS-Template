@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Module Vidéos
  * Routes : /videos, /videos?folder=X, /videos?v=X, /videos?dl=X

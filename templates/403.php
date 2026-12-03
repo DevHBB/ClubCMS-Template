@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 // Si config existe, on a accès aux helpers
 if (defined('CC_ROOT') && function_exists('u')) {
     $pageTitle = 'Accès refusé — ' . Config::get('club_name','ClubCMS');

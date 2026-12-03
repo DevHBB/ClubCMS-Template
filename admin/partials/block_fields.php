@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * Champs de saisie selon le type de bloc
  * Variables : $p (prefix name), $block, $type

@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * Envoi d'une image depuis l'éditeur de texte (blocs Paragraphe) — réponse JSON
  */

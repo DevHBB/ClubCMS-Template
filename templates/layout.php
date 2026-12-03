@@ -1,7 +1,9 @@
+<?php defined('CC_ROOT') || exit; ?>
 <!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
+<?=Security::csrfScript()?>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="<?= Config::get('primary_color','#1d4ed8') ?>">
 <title><?= Helpers::e($pageTitle ?? Config::get('club_name','ClubCMS')) ?></title>

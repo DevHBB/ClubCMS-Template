@@ -1,0 +1,174 @@
+<?php
+/**
+ * ClubCMS — Protections globales
+ *  - en-têtes de sécurité HTTP
+ *  - jeton anti-CSRF vérifié pour TOUTE requête POST (front + admin + API)
+ *  - dossiers d'envoi protégés (aucun script exécutable, sauvegardes inaccessibles)
+ *  - limitation des tentatives de connexion / mot de passe oublié
+ */
+class Security
+{
+    /** Contenu du .htaccess déposé dans chaque dossier d'envoi (mod_rewrite : déjà requis par le site) */
+    public const UPLOAD_HTACCESS = "# ClubCMS : aucun script ne peut être exécuté dans ce dossier\n"
+        . "Options -Indexes\n"
+        . "<IfModule mod_rewrite.c>\n"
+        . "  RewriteEngine On\n"
+        . "  RewriteRule \\.(php[0-9]?|phtml|phar|pht|phps|shtml|cgi|pl|py|asp|aspx|jsp|htaccess|htpasswd|ini|sh)$ - [F,NC]\n"
+        . "</IfModule>\n"
+        . "<IfModule mod_headers.c>\n"
+        . "  Header set X-Content-Type-Options \"nosniff\"\n"
+        . "  Header set Content-Security-Policy \"script-src 'none'; object-src 'none'\"\n"
+        . "</IfModule>\n";
+
+    /** Dossier totalement interdit en accès direct (sauvegardes de la base) */
+    public const DENY_HTACCESS = "# ClubCMS : accès direct interdit\n"
+        . "Options -Indexes\n"
+        . "<IfModule mod_rewrite.c>\n"
+        . "  RewriteEngine On\n"
+        . "  RewriteRule .* - [F]\n"
+        . "</IfModule>\n"
+        . "<IfModule mod_authz_core.c>\n"
+        . "  Require all denied\n"
+        . "</IfModule>\n";
+
+    private const HARDEN_VERSION = '2';
+
+    // ── En-têtes HTTP ─────────────────────────────────────────────
+    public static function headers(): void
+    {
+        if (headers_sent()) return;
+        header('X-Content-Type-Options: nosniff');
+        header('X-Frame-Options: SAMEORIGIN');
+        header('Referrer-Policy: strict-origin-when-cross-origin');
+        header('Permissions-Policy: camera=(self), microphone=(), geolocation=(self), payment=(self)');
+        header("Content-Security-Policy: frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self' https://www.paypal.com https://www.sandbox.paypal.com");
+        if (self::isHttps()) header('Strict-Transport-Security: max-age=15552000');
+        header_remove('X-Powered-By');
+    }
+
+    public static function isHttps(): bool
+    {
+        return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')
+            || ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443);
+    }
+
+    // ── CSRF : toute requête qui modifie quelque chose doit porter le jeton de la session ──
+    public static function csrfGuard(string $module): void
+    {
+        $m = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+        if (!in_array($m, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) return;
+        if (Auth::verifyCsrf()) return;
+
+        // Envoi plus gros que la limite du serveur : PHP vide le formulaire (jeton compris)
+        $max = self::iniBytes((string)ini_get('post_max_size'));
+        $tooBig = $max > 0 && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > $max;
+        $msg = $tooBig
+            ? 'Fichier trop lourd pour le serveur (limite : ' . ini_get('post_max_size') . ').'
+            : 'Votre session a expiré ou la page est trop ancienne. Rechargez la page puis recommencez.';
+
+        $ajax = Helpers::isAjax() || $module === 'api'
+            || str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')
+            || str_contains($_SERVER['CONTENT_TYPE'] ?? '', 'application/json');
+        if ($ajax) Helpers::json(['error' => $msg, 'ok' => false], 403);
+
+        http_response_code(403);
+        $back = u('/' . ltrim($_GET['route'] ?? '', '/'));
+        echo '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Action refusée</title>'
+           . '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1f30;color:#fff;font:16px/1.6 system-ui,sans-serif;padding:20px}'
+           . '.b{max-width:460px;background:#16283b;border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:28px;text-align:center}'
+           . 'a{display:inline-block;margin-top:14px;padding:12px 22px;border-radius:999px;background:#e3122d;color:#fff;text-decoration:none;font-weight:700}</style></head>'
+           . '<body><div class="b"><h1 style="margin:0 0 8px;font-size:1.3rem">Action non enregistrée</h1><p style="margin:0;opacity:.85">' . Helpers::e($msg) . '</p>'
+           . '<a href="' . Helpers::e($back) . '">Revenir à la page</a></div></body></html>';
+        exit;
+    }
+
+    private static function iniBytes(string $v): int
+    {
+        $n = (int)$v; $u = strtolower(substr(trim($v), -1));
+        return $u === 'g' ? $n << 30 : ($u === 'm' ? $n << 20 : ($u === 'k' ? $n << 10 : $n));
+    }
+
+    /** Petit script qui ajoute le jeton à tous les formulaires et requêtes JS du site */
+    public static function csrfScript(): string
+    {
+        $t = Helpers::e(Auth::csrfToken());
+        return '<meta name="csrf-token" content="' . $t . '">'
+            . '<script>(function(){var t=document.querySelector(\'meta[name="csrf-token"]\').content;'
+            . 'function same(u){try{return new URL(u,location.href).origin===location.origin}catch(e){return true}}'
+            . 'if(window.fetch){var f=window.fetch;window.fetch=function(u,o){o=o||{};var m=(o.method||"GET").toUpperCase();'
+            . 'if(m!=="GET"&&m!=="HEAD"&&same(typeof u==="string"?u:(u&&u.url)||"")){if(o.headers instanceof Headers)o.headers.set("X-CSRF-Token",t);else o.headers=Object.assign({},o.headers||{},{"X-CSRF-Token":t});}return f.call(this,u,o)}}'
+            . 'var op=XMLHttpRequest.prototype.open,sd=XMLHttpRequest.prototype.send;'
+            . 'XMLHttpRequest.prototype.open=function(m,u){this._ccm=String(m).toUpperCase();this._ccu=u;return op.apply(this,arguments)};'
+            . 'XMLHttpRequest.prototype.send=function(){if(this._ccm&&this._ccm!=="GET"&&same(this._ccu)){try{this.setRequestHeader("X-CSRF-Token",t)}catch(e){}}return sd.apply(this,arguments)};'
+            . 'function add(f){if(f&&(f.getAttribute("method")||"").toLowerCase()==="post"&&!f.querySelector(\'[name="csrf_token"]\')){var i=document.createElement("input");i.type="hidden";i.name="csrf_token";i.value=t;f.appendChild(i)}}'
+            . 'document.addEventListener("submit",function(e){add(e.target)},true);'
+            . 'document.addEventListener("DOMContentLoaded",function(){document.querySelectorAll("form").forEach(add)});'
+            . '})();</script>';
+    }
+
+    // ── Dossiers d'envoi : protections posées une seule fois (et à chaque nouvelle version) ──
+    public static function harden(): void
+    {
+        try {
+            if (Config::get('security_harden_v') === self::HARDEN_VERSION) return;
+        } catch (Throwable $e) { return; }
+
+        foreach (['assets/uploads', 'uploads', 'uploads/videos', 'uploads/benevoles'] as $d) {
+            $dir = CC_ROOT . '/' . $d;
+            if (is_dir($dir) && is_writable($dir)) @file_put_contents($dir . '/.htaccess', self::UPLOAD_HTACCESS);
+        }
+        // Sauvegardes : interdites en accès direct + noms imprévisibles (protège aussi les serveurs Nginx)
+        $bk = CC_ROOT . '/uploads/backups';
+        @mkdir($bk, 0755, true);
+        if (is_writable($bk)) {
+            @file_put_contents($bk . '/.htaccess', self::DENY_HTACCESS);
+            if (!is_file($bk . '/index.html')) @file_put_contents($bk . '/index.html', '');
+            foreach (glob($bk . '/backup_*.sql') ?: [] as $f) {
+                $b = basename($f);
+                if (preg_match('/^backup_[\d_-]+\.sql$/', $b)) {
+                    $nb = substr($b, 0, -4) . '_' . bin2hex(random_bytes(8)) . '.sql';
+                    if (@rename($f, $bk . '/' . $nb)) {
+                        try { Database::run("UPDATE cc_backups SET filename=? WHERE filename=?", [$nb, $b]); } catch (Throwable $e) {}
+                    }
+                }
+            }
+        }
+        try { Config::set('security_harden_v', self::HARDEN_VERSION, 'system'); } catch (Throwable $e) {}
+    }
+
+    // ── Limitation des tentatives (connexion, mot de passe oublié) ──
+    private static function ipKey(): string
+    {
+        return hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? '0') . '|' . (defined('DB_NAME') ? DB_NAME : 'cc'));
+    }
+
+    /** true si trop de tentatives récentes pour cette action (par adresse IP et par identifiant) */
+    public static function tooManyAttempts(string $action, string $ident = '', int $max = 8, int $minutes = 15): bool
+    {
+        try {
+            $since = date('Y-m-d H:i:s', time() - $minutes * 60);
+            $byIp  = (int)Database::scalar("SELECT COUNT(*) FROM cc_login_attempts WHERE action=? AND ip_hash=? AND created_at>?", [$action, self::ipKey(), $since]);
+            if ($byIp >= $max * 2) return true;
+            if ($ident !== '') {
+                $byId = (int)Database::scalar("SELECT COUNT(*) FROM cc_login_attempts WHERE action=? AND ident=? AND created_at>?", [$action, hash('sha256', strtolower($ident)), $since]);
+                if ($byId >= $max) return true;
+            }
+        } catch (Throwable $e) {}
+        return false;
+    }
+
+    public static function recordAttempt(string $action, string $ident = ''): void
+    {
+        try {
+            Database::run("INSERT INTO cc_login_attempts (action, ip_hash, ident, created_at) VALUES (?,?,?,NOW())",
+                [$action, self::ipKey(), $ident !== '' ? hash('sha256', strtolower($ident)) : '']);
+            if (random_int(1, 50) === 1) Database::run("DELETE FROM cc_login_attempts WHERE created_at < (NOW() - INTERVAL 1 DAY)");
+        } catch (Throwable $e) {}
+    }
+
+    public static function clearAttempts(string $action, string $ident): void
+    {
+        try { Database::run("DELETE FROM cc_login_attempts WHERE action=? AND ident=?", [$action, hash('sha256', strtolower($ident))]); } catch (Throwable $e) {}
+    }
+}

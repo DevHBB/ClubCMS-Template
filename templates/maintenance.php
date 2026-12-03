@@ -1,3 +1,4 @@
+<?php defined('CC_ROOT') || exit; ?>
 <!DOCTYPE html>
 <html lang="fr">
 <head>

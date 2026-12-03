@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Auth::verifyCsrf()) { adminFlash('error','CSRF'); Helpers::redirect(u('/admin/shop')); }
 
 // Sauvegarde produit
@@ -120,7 +120,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_delivery_setting
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_order_status'])) {
     $oid = (int)($_POST['order_id'] ?? 0);
     $s   = in_array($_POST['new_status'],['pending','paid','shipped','cancelled','refunded']) ? $_POST['new_status'] : null;
-    if ($oid && $s) Database::run("UPDATE cc_shop_orders SET status=? WHERE id=?",[$s,$oid]);
+    if ($oid && $s) {
+        Database::run("UPDATE cc_shop_orders SET status=? WHERE id=?",[$s,$oid]);
+        if ($s === 'paid') Helpers::tombolaFromOrder($oid);
+    }
     adminFlash('success','Commande mise à jour.');
     Helpers::redirect(u('/admin/shop?tab=orders'));
 }
@@ -159,7 +162,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
                     CURLOPT_POST           => true,
                     CURLOPT_USERPWD        => "$ppClient:$ppSecret",
                     CURLOPT_POSTFIELDS     => 'grant_type=client_credentials',
-                    CURLOPT_SSL_VERIFYPEER => false,
+                    CURLOPT_SSL_VERIFYPEER => true,
                     CURLOPT_HTTPHEADER     => ['Accept: application/json','Accept-Language: fr_FR'],
                 ]);
                 $tokenResp = json_decode(curl_exec($ch), true);
@@ -171,7 +174,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
                     $ch2 = curl_init("$ppBase/v2/checkout/orders/$paymentId");
                     curl_setopt_array($ch2, [
                         CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_SSL_VERIFYPEER => false,
+                        CURLOPT_SSL_VERIFYPEER => true,
                         CURLOPT_HTTPHEADER     => ["Authorization: Bearer $token",'Content-Type: application/json'],
                     ]);
                     $orderResp = json_decode(curl_exec($ch2), true);
@@ -186,7 +189,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
                             CURLOPT_RETURNTRANSFER => true,
                             CURLOPT_POST           => true,
                             CURLOPT_POSTFIELDS     => $body,
-                            CURLOPT_SSL_VERIFYPEER => false,
+                            CURLOPT_SSL_VERIFYPEER => true,
                             CURLOPT_HTTPHEADER     => ["Authorization: Bearer $token",'Content-Type: application/json'],
                         ]);
                         $refundResp = json_decode(curl_exec($ch3), true);

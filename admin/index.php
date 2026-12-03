@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Pont admin pour XAMPP/Windows
  * Apache sur Windows cherche parfois index.php dans le sous-dossier.

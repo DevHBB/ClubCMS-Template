@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Bannière d'accueil du nouveau design (Holeshot / Night Race)
  * Variables attendues (définies dans modules/home/controller.php) : $heroSub, $heroBtn1L/U, $heroBtn2L/U

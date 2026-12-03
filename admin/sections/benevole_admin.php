@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 Auth::require('coach');
 if (!Auth::isAdmin() && !Auth::canAccessBenevole()) {
     adminFlash('error','Accès refusé'); Helpers::redirect(u('/admin'));

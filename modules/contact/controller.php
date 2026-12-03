@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Page Contact
  */
@@ -49,7 +49,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_contact']) && Au
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'Adresse email invalide.';
         $fields = $_POST;
+    } elseif (!empty($_POST['website'])) {
+        $sent = true; // piège à robots : champ invisible rempli
+    } elseif (Security::tooManyAttempts('contact', '', 3, 30)) {
+        $error = 'Trop de messages envoyés. Merci de réessayer un peu plus tard.';
+        $fields = $_POST;
     } else {
+        Security::recordAttempt('contact');
         // Sauvegarder en BDD
         try {
             Database::run(
@@ -136,6 +142,7 @@ ob_start();
             <textarea name="message" rows="6" required
               style="width:100%;border:1.5px solid #e2e8f0;border-radius:8px;padding:.6rem .875rem;font-family:inherit;font-size:.875rem;resize:vertical;box-sizing:border-box"><?=Helpers::e($fields['message']??'')?></textarea>
           </div>
+          <div style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden" aria-hidden="true"><label>Ne pas remplir<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
           <button type="submit" name="send_contact"
             style="background:var(--color-primary);color:#fff;border:none;border-radius:8px;padding:.75rem 1.75rem;font-family:inherit;font-size:.9rem;font-weight:600;cursor:pointer;width:100%">
             📨 Envoyer le message

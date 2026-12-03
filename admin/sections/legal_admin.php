@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Auth::verifyCsrf()) { adminFlash('error','CSRF'); Helpers::redirect(u('/admin/legal')); }
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach(['cgv','cgu','reglement','confidentialite','mentions_legales','cookies'] as $key) {

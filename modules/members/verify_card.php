@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Vérification publique de carte membre
  * URL : /verifier-carte?id=12&hash=abc123...

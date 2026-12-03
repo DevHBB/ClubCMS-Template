@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Auth::verifyCsrf()) { adminFlash('error','CSRF'); Helpers::redirect(u('/admin/forum')); }
 
 // Créer / modifier catégorie
@@ -122,12 +122,12 @@ ob_start();
 <?php
 $extraJs = "<script>
 async function toggleTopic(id, action) {
-  const r = await apiPost('/api/forum/topic/'+id+'/'+action, {});
+  const r = await apiPost('<?=CC_BASE?>/index.php?route=api/forum/topic/'+id+'/'+action, {});
   if(r.success) location.reload();
 }
 async function deleteTopic(id) {
   if(!confirm('Supprimer ce topic ?')) return;
-  const r = await apiPost('/api/forum/topic/'+id, {_method:'DELETE'});
+  const r = await apiPost('<?=CC_BASE?>/index.php?route=api/forum/topic/'+id, {_method:'DELETE'});
   if(r.success) location.reload();
   else Toast.show(r.error||'Erreur','error');
 }

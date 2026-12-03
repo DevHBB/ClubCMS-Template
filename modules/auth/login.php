@@ -1,12 +1,12 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Connexion
  */
 
-if (Auth::check()) Helpers::redirect('/membre');
+if (Auth::check()) Helpers::redirect(u('/membre'));
 
 $error  = '';
-$return = Helpers::sanitize($_GET['return'] ?? '/membre');
+$return = (string)($_POST['return'] ?? $_GET['return'] ?? '/membre');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!Auth::verifyCsrf()) {
@@ -14,7 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $result = Auth::login($_POST['email'] ?? '', $_POST['password'] ?? '');
         if ($result['success']) {
-            Helpers::redirect($return);
+            Helpers::redirect(Helpers::safeReturn($return));
         } else {
             $error = $result['error'];
         }
@@ -82,9 +82,11 @@ ob_start();
       <button type="submit" class="btn-submit">Se connecter</button>
     </form>
 
+    <?php if (Config::get('allow_register', '1')): ?>
     <p class="auth-switch">
       Pas encore membre ? <a href="<?=u('/register')?>">Créer un compte</a>
     </p>
+    <?php endif; ?>
   </div>
 </div>
 

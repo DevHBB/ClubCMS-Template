@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Tableau de bord de l'administration
  * Mêmes informations qu'avant, présentées dans l'esprit du design du site (icônes SVG, aucune emoji).

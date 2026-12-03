@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Mot de passe oublié / Réinitialisation
  */
@@ -28,7 +28,7 @@ if ($isReset && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $_POST['password'] ?? ''
         );
         if ($result['success']) {
-            Helpers::redirect('/login?reset=1');
+            Helpers::redirect(u('/login?reset=1'));
         } else {
             $error = $result['error'];
         }

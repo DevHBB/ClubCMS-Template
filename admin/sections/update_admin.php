@@ -1,7 +1,7 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 Auth::require('superadmin');
 
-define('CC_LATEST_VERSION', '1.5.2');
+define('CC_LATEST_VERSION', '1.6.0');
 define('CC_GITHUB_REPO',    'DevHBB/CMS_Club');
 define('CC_GITHUB_API',     'https://api.github.com/repos/'.CC_GITHUB_REPO.'/releases/latest');
 define('CC_GITHUB_ZIP',     'https://github.com/'.CC_GITHUB_REPO.'/archive/refs/heads/main.zip');

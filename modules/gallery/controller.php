@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Module Galerie
  * Routes : /galerie, /galerie/{slug}
@@ -44,7 +44,7 @@ ob_start();?>
           if ($lastPhoto) $coverSrc = '/assets/uploads/gallery/' . $lastPhoto['filename'];
       }
     ?>
-    <a href="/galerie/<?= Helpers::e($f['slug']) ?>" class="gallery-folder-card">
+    <a href="<?=u('/galerie/' . (Helpers::e($f['slug'])))?>" class="gallery-folder-card">
       <div class="gf-cover">
         <?php if ($coverSrc): ?>
           <img src="<?= Helpers::e($coverSrc) ?>" alt="<?= Helpers::e($f['name']) ?>" loading="lazy">
@@ -83,7 +83,7 @@ if (!$folder) { http_response_code(404); include CC_ROOT . '/templates/404.php';
 
 // Accès restreint ?
 if ($folder['require_login'] && !Auth::check()) {
-    Helpers::redirect('/login?return=/galerie/' . urlencode($slug));
+    Helpers::redirect(u('/login?return=/galerie/' . urlencode($slug)));
 }
 
 $pageTitle = Helpers::e($folder['name']) . ' — Galerie — ' . Config::get('club_name');
@@ -115,9 +115,9 @@ $photos = Database::all(
 <div class="gallery-hero">
   <div class="container">
     <nav class="breadcrumb">
-      <a href="/galerie">Galerie</a>
+      <a href="<?=u('/galerie')?>">Galerie</a>
       <?php if ($parent): ?>
-        <span>›</span> <a href="/galerie/<?= Helpers::e($parent['slug']) ?>"><?= Helpers::e($parent['name']) ?></a>
+        <span>›</span> <a href="<?=u('/galerie/' . (Helpers::e($parent['slug'])))?>"><?= Helpers::e($parent['name']) ?></a>
       <?php endif; ?>
       <span>›</span> <span><?= Helpers::e($folder['name']) ?></span>
     </nav>
@@ -140,7 +140,7 @@ $photos = Database::all(
         $lp = Database::one("SELECT filename FROM cc_gallery_photos WHERE folder_id = ? ORDER BY id DESC LIMIT 1", [$sf['id']]);
         if ($lp) $coverSrc = '/assets/uploads/gallery/' . $lp['filename'];
       ?>
-      <a href="/galerie/<?= Helpers::e($sf['slug']) ?>" class="gallery-folder-card sub">
+      <a href="<?=u('/galerie/' . (Helpers::e($sf['slug'])))?>" class="gallery-folder-card sub">
         <div class="gf-cover">
           <?php if ($coverSrc): ?>
             <img src="<?= Helpers::e($coverSrc) ?>" alt="<?= Helpers::e($sf['name']) ?>" loading="lazy">
@@ -193,7 +193,7 @@ $photos = Database::all(
       <div class="empty-icon">📷</div>
       <p>Aucune photo dans cet album.</p>
       <?php if (Auth::isAdmin()): ?>
-        <a href="/admin/galerie/upload?folder=<?= $folder['id'] ?>" class="btn btn-primary">Ajouter des photos</a>
+        <a href="<?=u('/admin/gallery?folder=' . (int)$folder['id'])?>" class="btn btn-primary">Ajouter des photos</a>
       <?php endif; ?>
     </div>
   <?php endif; ?>

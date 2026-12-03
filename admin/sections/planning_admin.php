@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 Auth::require('coach');
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Auth::verifyCsrf()) { adminFlash('error','CSRF'); Helpers::redirect(u('/admin/planning')); }
 
@@ -311,7 +311,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_booking'])) {
         adminFlash('success','Réservation mise à jour.');
     }
     $slotId = $booking['slot_id'] ?? 0;
-    Helpers::redirect('/admin/planning?view_slot='.$slotId);
+    Helpers::redirect(u('/admin/planning?view_slot='.$slotId));
 }
 
 $editId   = (int)($_GET['edit']??0);

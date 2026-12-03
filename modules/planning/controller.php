@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Module Planning / Calendrier
  */
@@ -27,6 +27,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reserver') {
     $slotId = (int)$param;
     $slot   = Database::one("SELECT * FROM cc_planning_slots WHERE id = ? AND published = 1", [$slotId]);
     if (!$slot) Helpers::json(['error' => 'Créneau introuvable'], 404);
+    // Créneau réservé aux membres : vérifié côté serveur (pas seulement à l'affichage)
+    if (!empty($slot['members_only']) && !Auth::check()) Helpers::json(['error' => $slot['members_msg_text'] ?? 'Il faut être membre pour participer.'], 403);
+    if (!Auth::check()) {
+        $gn = trim((string)($_POST['guest_name'] ?? '')); $ge = trim((string)($_POST['guest_email'] ?? ''));
+        if ($gn === '' || !filter_var($ge, FILTER_VALIDATE_EMAIL)) Helpers::json(['error' => 'Indiquez votre nom et une adresse email valide.'], 400);
+        if (class_exists('Security')) {
+            if (Security::tooManyAttempts('booking', $ge, 10, 60)) Helpers::json(['error' => 'Trop de réservations envoyées. Réessayez plus tard.'], 429);
+            Security::recordAttempt('booking', $ge);
+        }
+    }
 
     // Lire les paramètres de réservation
     $bookingMode  = Config::get('booking_mode', 'auto');
@@ -583,7 +593,7 @@ ob_start();?>
           </a>
           <?php else: ?>
           <span class="cal-ev" style="background:<?=Helpers::e($pt['color']??'#94a3b8')?>;cursor:pointer"
-            onclick="showSlotPopup(<?=json_encode(['title'=>$s['title'],'time'=>(new DateTime($s['date_start']))->format('H:i').' – '.(new DateTime($s['date_end']))->format('H:i'),'coach'=>($s['coach_firstname']??'').($s['coach_firstname']?' '.($s['coach_lastname']??''):''),'desc'=>$s['description']??''])?>)"
+            onclick="showSlotPopup(<?=Helpers::e(json_encode(['title'=>$s['title'],'time'=>(new DateTime($s['date_start']))->format('H:i').' – '.(new DateTime($s['date_end']))->format('H:i'),'coach'=>($s['coach_firstname']??'').($s['coach_firstname']?' '.($s['coach_lastname']??''):''),'desc'=>$s['description']??''], JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT))?>)"
             title="<?= Helpers::e($s['title']) ?>">
             <?= (new DateTime($s['date_start']))->format('H:i') ?> <?= Helpers::e(Helpers::excerpt($s['title'], 16)) ?>
           </span>
@@ -631,7 +641,7 @@ while ($d <= $end) { $days[] = clone $d; $d->modify('+1 day'); }
               $durMin = ((new DateTime($s['date_end']))->getTimestamp() - (new DateTime($s['date_start']))->getTimestamp()) / 60;
               $h = max(24, round($durMin * 32/60)); // 32px/heure
           ?>
-            <a href="/planning/reserver/<?= $s['id'] ?>" class="cw-ev <?= $s['type'] ?>" style="height:<?= $h ?>px" title="<?= Helpers::e($s['title']) ?>">
+            <a href="<?=u('/planning/reserver/' . ($s['id']))?>" class="cw-ev <?= $s['type'] ?>" style="height:<?= $h ?>px" title="<?= Helpers::e($s['title']) ?>">
               <span class="cwe-time"><?= (new DateTime($s['date_start']))->format('H:i') ?></span>
               <span class="cwe-title"><?= Helpers::e(Helpers::excerpt($s['title'],20)) ?></span>
             </a>
@@ -697,7 +707,7 @@ $customFields = json_decode($slot['custom_form_fields'] ?? '[]', true) ?? [];
         <div style="font-size:1.5rem;margin-bottom:.5rem">🔒</div>
         <div style="font-weight:700;color:#92400e;margin-bottom:.5rem"><?=Helpers::e($slot['members_msg_text'] ?? 'Il faut être membre pour participer.')?></div>
         <a href="<?=u('/login')?>" class="btn btn-primary" style="margin-top:.5rem">Se connecter</a>
-        <a href="<?=u('/register')?>" class="btn btn-ghost" style="margin-top:.5rem">S'inscrire</a>
+      <?php if (Config::get('allow_register', '1')): ?><a href="<?=u('/register')?>" class="btn btn-ghost" style="margin-top:.5rem">S'inscrire</a><?php endif; ?>
       </div>
     <?php elseif (isset($bookingError)): ?>
       <div class="alert alert-error"><?= Helpers::e($bookingError) ?></div>

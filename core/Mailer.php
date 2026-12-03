@@ -110,7 +110,7 @@ class Mailer {
     }
 
     // ── Template HTML ────────────────────────────────────────────
-    private static function template(string $title, string $content): string {
+    public static function template(string $title, string $content): string {
         $club    = Config::get('club_name', 'ClubCMS');
         $color   = Config::get('primary_color', '#1d4ed8');
         $logo    = Config::get('logo') ? self::baseUrl() . '/' . Config::get('logo') : '';

@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Enregistrement de l'onglet « Design du site » (Admin > Paramètres > Design du site)
  * Inclus par modules_admin.php (section config). Tout est stocké dans cc_config (clés th_*).
@@ -36,16 +36,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf() && isset($_POST[
         if ($v !== '' && !preg_match('/^#[0-9a-fA-F]{6}$/', $v)) Config::set('th_'.$k, '', 'design');
     }
 
+    $err = [];
     // Logo du club (utilisé partout : menu, carte membre, factures, e-mails) — même dossier qu'avant
     if (!empty($_FILES['logo']['tmp_name']) && ($_FILES['logo']['error'] ?? 1) === UPLOAD_ERR_OK) {
-        $up = Helpers::uploadImage($_FILES['logo'], CC_ROOT . '/assets/uploads/logos');
+        $up = Helpers::uploadImage($_FILES['logo'], CC_ROOT . '/assets/uploads/logos', 10, ['image/svg+xml']);
+        if (empty($up['success'])) $err[] = 'Logo : ' . ($up['error'] ?? 'envoi impossible');
         if (!empty($up['success'])) Config::set('logo', 'assets/uploads/logos/' . $up['filename'], 'general');
     }
 
     // Fichiers : emblème (SVG/PNG), image centrale, photo de fond
     $dir = CC_ROOT . '/assets/uploads/design';
     @mkdir($dir, 0755, true);
-    $err = [];
+    Helpers::protectUploadDir($dir);
     foreach (['emblem' => true, 'nav_logo' => true, 'center_image' => false, 'hero_bg' => false] as $k => $svgOk) {
         if (!empty($_POST['th_'.$k.'_remove'])) {
             Config::set('th_'.$k, '', 'design');
@@ -59,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf() && isset($_POST[
             if (!$svgOk) { $err[] = 'Le SVG n\'est accepté que pour l\'emblème et le logo du menu.'; continue; }
             $svg = (string)file_get_contents($f['tmp_name']);
             // Sécurité : un SVG ne doit contenir ni script ni événement
-            if (stripos($svg, '<svg') === false || preg_match('/<script|<foreignObject|\son\w+\s*=|javascript:/i', $svg)) {
+            if (stripos($svg, '<svg') === false || Helpers::svgUnsafe($svg)) {
                 $err[] = 'SVG refusé (contenu non autorisé).'; continue;
             }
             $name = $k . '_' . time() . '.svg';

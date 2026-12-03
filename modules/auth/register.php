@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 ob_start(); // Capturer tout output pour éviter les headers already sent
 if(!class_exists('CriteriaRenderer'))require_once CC_ROOT.'/core/CriteriaRenderer.php';
 
@@ -7,8 +7,27 @@ if(!class_exists('CriteriaRenderer'))require_once CC_ROOT.'/core/CriteriaRendere
  */
 
 if (Auth::check()) {
-    if(class_exists('ActivityLog')) ActivityLog::log('register', 'user', 0, ['email' => $email]);
     Helpers::redirect(u('/membre'));
+}
+
+// Inscriptions fermées (Admin > Paramètres) : page d'information, aucun compte ne peut être créé
+if (!Config::get('allow_register', '1')) {
+    while (ob_get_level()) ob_end_clean();
+    http_response_code(200);
+    $pageTitle = 'Inscriptions fermées — ' . Config::get('club_name', 'Mon Club');
+    ob_start(); ?>
+<div class="auth-container">
+  <div class="auth-card" style="text-align:center">
+    <h1 class="auth-title">Inscriptions fermées</h1>
+    <p class="auth-subtitle" style="margin:.75rem 0 1.5rem">Les inscriptions en ligne ne sont pas ouvertes pour le moment.<br>Pour rejoindre le club, contactez-nous directement.</p>
+    <a href="<?=u('/contact')?>" class="btn-submit" style="display:inline-block;width:auto;padding:.85rem 1.8rem;text-decoration:none">Nous contacter</a>
+    <p class="auth-switch">Déjà membre ? <a href="<?=u('/login')?>">Se connecter</a></p>
+  </div>
+</div>
+<?php
+    $content = ob_get_clean();
+    include CC_ROOT . '/templates/layout.php';
+    return;
 }
 
 $error         = '';

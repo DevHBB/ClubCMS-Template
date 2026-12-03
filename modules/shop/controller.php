@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Module Boutique
  * Routes : /boutique, /boutique/produit/{slug}, /boutique/panier, /boutique/commande, /boutique/confirmation
@@ -64,7 +64,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
 
     $cart   = $_SESSION['cart'];
     $total  = array_sum(array_map(fn($i) => $i['price'] * $i['qty'], $cart));
-    $method = Helpers::sanitize($_POST['payment_method'] ?? 'offline');
+    // Moyens de paiement réellement proposés (un autre choix envoyé à la main est ignoré)
+    $allowedMethods = ['offline'];
+    if (Config::get('stripe_public')) $allowedMethods[] = 'stripe';
+    if (Config::get('paypal_client')) $allowedMethods[] = 'paypal';
+    if (Config::get('sumup_api_key')) $allowedMethods[] = 'sumup';
+    $method = in_array($_POST['payment_method'] ?? '', $allowedMethods, true) ? $_POST['payment_method'] : 'offline';
     $user   = Auth::user();
 
     $address = [
@@ -89,7 +94,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
     $orderId = Database::insert(
         "INSERT INTO cc_shop_orders (user_id, status, payment_method, total, items, shipping_address, created_at)
          VALUES (?, ?, ?, ?, ?, ?, NOW())",
-        [Auth::id(), $method === 'offline' ? 'pending' : 'paid', $method, $total,
+        // Toujours « en attente » : le paiement n'est jamais considéré comme reçu sur la seule parole du navigateur.
+        // Le club passe la commande en « payée » dans Admin > Boutique (les tickets de tombola sont alors attribués).
+        [Auth::id(), 'pending', $method, $total,
          json_encode($items), json_encode($address)]
     );
 
@@ -99,33 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
             "UPDATE cc_shop_products SET stock = GREATEST(stock - ?, 0) WHERE id = ? AND stock != -1",
             [$item['qty'], $item['product_id']]
         );
-        // ── Hook Tombola : si produit = ticket tombola, inscrire l'acheteur ──
-        if ($method !== 'offline' && Auth::id()) {
-            try {
-                $tombola = Database::one("SELECT * FROM cc_tombola WHERE product_id=? AND status='active'", [$item['product_id']]);
-                if ($tombola) {
-                    $uid = Auth::id();
-                    $user = Auth::user();
-                    // Vérifier multi_entry
-                    if (!$tombola['multi_entry']) {
-                        $exists = Database::scalar("SELECT id FROM cc_tombola_participants WHERE tombola_id=? AND user_id=?", [$tombola['id'], $uid]);
-                    } else {
-                        $exists = false;
-                    }
-                    if (!$exists) {
-                        for ($t = 0; $t < max(1,(int)$item['qty']); $t++) {
-                            Database::run("INSERT INTO cc_tombola_participants (tombola_id,user_id,name,email,order_id) VALUES (?,?,?,?,?)",
-                                [$tombola['id'], $uid, $user['firstname'].' '.$user['lastname'], $user['email'], $orderId]);
-                        }
-                    } elseif ($tombola['multi_entry']) {
-                        for ($t = 0; $t < max(1,(int)$item['qty']); $t++) {
-                            Database::run("INSERT INTO cc_tombola_participants (tombola_id,user_id,name,email,order_id) VALUES (?,?,?,?,?)",
-                                [$tombola['id'], $uid, $user['firstname'].' '.$user['lastname'], $user['email'], $orderId]);
-                        }
-                    }
-                }
-            } catch(Exception $e) {}
-        }
+        // Tickets de tombola : attribués quand la commande est marquée « payée » (Helpers::tombolaFromOrder)
     }
 
     // Générer la facture (pour toutes les commandes)
@@ -149,7 +130,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
         $club  = Config::get('club_name', 'Mon Club');
         $invoiceNote = $method === 'offline'
             ? "<p style='background:#fff7ed;border-left:4px solid #f97316;padding:.875rem;border-radius:6px;color:#9a3412;margin:1rem 0'><strong>💳 Paiement par virement/remise :</strong> votre commande sera traitée dès réception du règlement.</p>"
-            : "<p style='background:#f0fdf4;border-left:4px solid #22c55e;padding:.875rem;border-radius:6px;color:#166534;margin:1rem 0'>✅ Paiement confirmé.</p>";
+            : "<p style='background:#eff6ff;border-left:4px solid #3b82f6;padding:.875rem;border-radius:6px;color:#1e3a8a;margin:1rem 0'>Votre paiement est en cours de vérification : vous recevrez une confirmation dès sa validation par le club.</p>";
         $invoiceRef = $invNumber ? "<p style='color:#374151'>🧾 <strong>Facture :</strong> " . htmlspecialchars($invNumber) . "</p>" : '';
         
         $itemsHtml = '';
@@ -168,7 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
 
         $emailBody = "
 <h2 style='color:#111827;margin-top:0'>Commande confirmée ✅</h2>
-<p style='color:#374151'>Bonjour <strong>{$user['firstname']}</strong>,</p>
+<p style='color:#374151'>Bonjour <strong>" . htmlspecialchars((string)$user['firstname']) . "</strong>,</p>
 <p style='color:#374151'>Votre commande <strong>#{$orderId}</strong> a bien été enregistrée.</p>
 {$invoiceNote}
 {$invoiceRef}
@@ -624,7 +605,7 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
     Un email de confirmation vous a été envoyé.
   </p>
   <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap">
-    <a href="/membre/commandes" class="btn btn-primary">Voir mes commandes</a>
+    <a href="<?=u('/membre/commandes')?>" class="btn btn-primary">Voir mes commandes</a>
     <a href="<?=u('/boutique')?>" class="btn btn-ghost">Continuer les achats</a>
   </div>
 </div>

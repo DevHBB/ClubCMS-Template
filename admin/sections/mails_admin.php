@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Admin Modèles d'emails
  */
@@ -10,7 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_mail'])) {
         Config::set('mail_tpl_subject_'.$key, Helpers::sanitize($_POST['subject'] ?? ''), 'mails');
         Config::set('mail_tpl_body_'.$key,    $_POST['body'] ?? '',                       'mails');
     }
-    adminFlash('success','Modèle sauvegardé.'); Helpers::redirect('/admin/mails?tab='.$key);
+    adminFlash('success','Modèle sauvegardé.'); Helpers::redirect(u('/admin/mails?tab='.$key));
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_test'])) {
@@ -20,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_test'])) {
     $body    = Config::get('mail_tpl_body_'.$key, '<p>Test</p>');
     Mailer::send($to, 'Test', $subject, $body);
     adminFlash('success', 'Email de test envoyé à '.$to);
-    Helpers::redirect('/admin/mails?tab='.$key);
+    Helpers::redirect(u('/admin/mails?tab='.$key));
 }
 
 // Définition des modèles d'emails

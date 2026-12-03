@@ -1,3 +1,4 @@
+<?php defined('CC_ROOT') || exit; ?>
 <script>
 var beCounters = {};
 

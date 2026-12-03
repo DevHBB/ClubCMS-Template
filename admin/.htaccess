@@ -1,5 +1,7 @@
 # Redirige tout vers le front controller de la racine
 Options -Indexes
 RewriteEngine On
+# Les fichiers internes de l'administration ne s'ouvrent jamais directement
+RewriteRule \.php$ - [F,L]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^(.*)$ ../index.php?route=admin/$1 [QSA,L]

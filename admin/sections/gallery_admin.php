@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 Auth::require('admin');
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Auth::verifyCsrf()) { adminFlash('error','CSRF'); Helpers::redirect(u('/admin/gallery')); }
 
@@ -75,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_photo'])) {
         @unlink(CC_ROOT . '/assets/uploads/gallery/' . $photo['filename']);
         Database::run("DELETE FROM cc_gallery_photos WHERE id=?", [$id]);
     }
-    adminFlash('success', 'Photo supprimée.'); Helpers::redirect('/admin/gallery?folder=' . ($_POST['folder_id'] ?? 0));
+    adminFlash('success', 'Photo supprimée.'); Helpers::redirect(u('/admin/gallery?folder=' . (int)($_POST['folder_id'] ?? 0)));
 }
 
 $editId   = (int)($_GET['edit'] ?? 0);
@@ -179,7 +179,7 @@ $photos = Database::all("SELECT * FROM cc_gallery_photos WHERE folder_id=? ORDER
           <td><?= $f['require_login'] ? '✅' : '—' ?></td>
           <td style="display:flex;gap:.35rem">
             <a href="?edit=<?= $f['id'] ?>" class="btn btn-ghost btn-sm">✏️</a>
-            <a href="/galerie/<?= $f['slug'] ?>" target="_blank" class="btn btn-ghost btn-sm">👁</a>
+            <a href="<?=u('/galerie/' . ($f['slug']))?>" target="_blank" class="btn btn-ghost btn-sm">👁</a>
             <form method="post" onsubmit="return confirm('Supprimer ce dossier et toutes ses photos ?')">
               <?= Auth::csrfField() ?><input type="hidden" name="folder_id" value="<?= $f['id'] ?>">
               <button type="submit" name="delete_folder" class="btn btn-danger btn-sm">🗑️</button>

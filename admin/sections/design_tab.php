@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Onglet « Design du site » (inclus par modules_admin.php, section config)
  * Pensé pour être utilisé sans connaissances techniques : on clique, on enregistre, l'aperçu se met à jour.

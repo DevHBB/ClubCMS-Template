@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * ClubCMS — Module Forum
  * Routes : /forum, /forum/categorie/{slug}, /forum/topic/{slug}, /forum/nouveau
@@ -34,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'nouveau') {
             [$topicId, Auth::id(), $body]
         );
 
-        Helpers::redirect('/forum/topic/' . $slug);
+        Helpers::redirect(u('/forum/topic/' . $slug));
     }
 }
 
@@ -71,7 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'topic') {
         // Redirige vers la dernière page
         $nbPosts = Database::scalar("SELECT COUNT(*) FROM cc_forum_posts WHERE topic_id = ?", [$topic['id']]);
         $lastPage = max(1, ceil($nbPosts / 20));
-        Helpers::redirect('/forum/topic/' . $topicSlug . '?page=' . $lastPage . '#bottom');
+        Helpers::redirect(u('/forum/topic/' . $topicSlug . '?page=' . $lastPage . '#bottom'));
     }
 }
 
@@ -91,7 +91,7 @@ ob_start();?>
 <div class="container forum-wrap">
   <?php if (Auth::check()): ?>
     <div class="forum-topbar">
-      <a href="/forum/nouveau" class="btn btn-primary">✏️ Nouveau sujet</a>
+      <a href="<?=u('/forum/nouveau')?>" class="btn btn-primary">✏️ Nouveau sujet</a>
     </div>
   <?php endif; ?>
 
@@ -114,7 +114,7 @@ ob_start();?>
   <div class="forum-category card">
     <div class="fc-icon"><?= Helpers::e($cat['icon'] ?? '💬') ?></div>
     <div class="fc-info">
-      <a href="/forum/categorie/<?= Helpers::e($cat['slug']) ?>" class="fc-name"><?= Helpers::e($cat['name']) ?></a>
+      <a href="<?=u('/forum/categorie/' . (Helpers::e($cat['slug'])))?>" class="fc-name"><?= Helpers::e($cat['name']) ?></a>
       <?php if ($cat['description']): ?>
         <p class="fc-desc"><?= Helpers::e($cat['description']) ?></p>
       <?php endif; ?>
@@ -126,7 +126,7 @@ ob_start();?>
     <div class="fc-last">
       <?php if ($lastPost): ?>
         <div class="fc-last-date"><?= Helpers::timeAgo($lastPost['created_at']) ?></div>
-        <a href="/forum/topic/<?= $lastPost['slug'] ?>" class="fc-last-topic">
+        <a href="<?=u('/forum/topic/' . ($lastPost['slug']))?>" class="fc-last-topic">
           <?= Helpers::e(Helpers::excerpt($lastPost['title'], 40)) ?>
         </a>
         <div class="fc-last-by">par <?= Helpers::e($lastPost['firstname'] . ' ' . $lastPost['lastname']) ?></div>
@@ -142,7 +142,7 @@ ob_start();?>
       <div class="empty-icon">💬</div>
       <p>Aucune catégorie créée pour le moment.</p>
       <?php if (Auth::isAdmin()): ?>
-        <a href="/admin/forum" class="btn btn-primary">Créer une catégorie</a>
+        <a href="<?=u('/admin/forum')?>" class="btn btn-primary">Créer une catégorie</a>
       <?php endif; ?>
     </div>
   <?php endif; ?>
@@ -173,7 +173,7 @@ $pageTitle = Helpers::e($cat['name']) . ' — Forum — ' . Config::get('club_na
 <div class="forum-hero">
   <div class="container">
     <nav class="breadcrumb">
-      <a href="/forum">Forum</a> <span>›</span> <span><?= Helpers::e($cat['name']) ?></span>
+      <a href="<?=u('/forum')?>">Forum</a> <span>›</span> <span><?= Helpers::e($cat['name']) ?></span>
     </nav>
     <h1 class="forum-title"><?= Helpers::e($cat['icon'] ?? '💬') ?> <?= Helpers::e($cat['name']) ?></h1>
     <?php if ($cat['description']): ?><p class="forum-subtitle"><?= Helpers::e($cat['description']) ?></p><?php endif; ?>
@@ -184,7 +184,7 @@ $pageTitle = Helpers::e($cat['name']) . ' — Forum — ' . Config::get('club_na
   <?php if (Auth::check()): ?>
     <div class="forum-topbar">
       <span style="color:var(--color-muted);font-size:.875rem"><?= $total ?> sujet<?= $total > 1 ? 's' : '' ?></span>
-      <a href="/forum/nouveau?cat=<?= $cat['id'] ?>" class="btn btn-primary">✏️ Nouveau sujet</a>
+      <a href="<?=u('/forum/nouveau?cat=' . ($cat['id']))?>" class="btn btn-primary">✏️ Nouveau sujet</a>
     </div>
   <?php endif; ?>
 
@@ -195,7 +195,7 @@ $pageTitle = Helpers::e($cat['name']) . ' — Forum — ' . Config::get('club_na
         <?= $t['pinned'] ? '📌' : ($t['locked'] ? '🔒' : '💬') ?>
       </div>
       <div class="topic-info">
-        <a href="/forum/topic/<?= Helpers::e($t['slug']) ?>" class="topic-title">
+        <a href="<?=u('/forum/topic/' . (Helpers::e($t['slug'])))?>" class="topic-title">
           <?= Helpers::e($t['title']) ?>
         </a>
         <div class="topic-meta">
@@ -256,8 +256,8 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
 ?>
 <div class="container forum-wrap" style="padding-top:2rem">
   <nav class="breadcrumb" style="margin-bottom:1.5rem">
-    <a href="/forum">Forum</a> <span>›</span>
-    <a href="/forum/categorie/<?= Helpers::e($cat['slug']) ?>"><?= Helpers::e($cat['name']) ?></a>
+    <a href="<?=u('/forum')?>">Forum</a> <span>›</span>
+    <a href="<?=u('/forum/categorie/' . (Helpers::e($cat['slug'])))?>"><?= Helpers::e($cat['name']) ?></a>
     <span>›</span> <span><?= Helpers::e(Helpers::excerpt($topic['title'], 40)) ?></span>
   </nav>
 
@@ -398,7 +398,7 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
 <?php Auth::require('member'); ?>
 <div class="container forum-wrap" style="max-width:720px;padding-top:2rem">
   <nav class="breadcrumb" style="margin-bottom:1.5rem">
-    <a href="/forum">Forum</a> <span>›</span> <span>Nouveau sujet</span>
+    <a href="<?=u('/forum')?>">Forum</a> <span>›</span> <span>Nouveau sujet</span>
   </nav>
   <h1 class="forum-title" style="font-size:2rem;margin-bottom:1.5rem">✏️ Nouveau sujet</h1>
 
@@ -434,7 +434,7 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
                   placeholder="Détaillez votre message ici…" required minlength="10"><?= Helpers::e($_POST['content'] ?? '') ?></textarea>
       </div>
       <div style="display:flex;gap:1rem;justify-content:flex-end;margin-top:1rem">
-        <a href="/forum" class="btn btn-ghost">Annuler</a>
+        <a href="<?=u('/forum')?>" class="btn btn-ghost">Annuler</a>
         <button type="submit" class="btn btn-primary">📤 Publier le sujet</button>
       </div>
     </form>
@@ -446,35 +446,41 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
 <script>
 async function deletePost(id) {
   confirm_action('Supprimer ce message définitivement ?', async () => {
-    const res = await apiRequest('/api/forum/post/' + id, 'DELETE', {csrf: '<?= Auth::csrfToken() ?>'});
+    const res = await apiRequest('<?=CC_BASE?>/index.php?route=api/forum/post/' + id, 'DELETE', {csrf: '<?= Auth::csrfToken() ?>'});
     if (res.success) { document.getElementById('post-' + id)?.remove(); Toast.show('Message supprimé', 'success'); }
     else Toast.show(res.error || 'Erreur', 'error');
   });
 }
 async function deleteTopic(id) {
   confirm_action('Supprimer ce sujet et tous ses messages ?', async () => {
-    const res = await apiRequest('/api/forum/topic/' + id, 'DELETE', {csrf: '<?= Auth::csrfToken() ?>'});
+    const res = await apiRequest('<?=CC_BASE?>/index.php?route=api/forum/topic/' + id, 'DELETE', {csrf: '<?= Auth::csrfToken() ?>'});
     if (res.success) window.location.href = '/forum';
     else Toast.show(res.error || 'Erreur', 'error');
   });
 }
 async function toggleLock(id, locked) {
-  const res = await apiRequest('/api/forum/topic/' + id + '/lock', 'POST', {csrf: '<?= Auth::csrfToken() ?>'});
+  const res = await apiRequest('<?=CC_BASE?>/index.php?route=api/forum/topic/' + id + '/lock', 'POST', {csrf: '<?= Auth::csrfToken() ?>'});
   if (res.success) location.reload();
 }
 async function togglePin(id, pinned) {
-  const res = await apiRequest('/api/forum/topic/' + id + '/pin', 'POST', {csrf: '<?= Auth::csrfToken() ?>'});
+  const res = await apiRequest('<?=CC_BASE?>/index.php?route=api/forum/topic/' + id + '/pin', 'POST', {csrf: '<?= Auth::csrfToken() ?>'});
   if (res.success) location.reload();
 }
 function editPost(id, btn) {
   const body = btn.closest('.post-body');
   const content = body.querySelector('.post-content');
   const original = content.innerText;
-  content.innerHTML = `<textarea style="width:100%;min-height:100px;padding:.5rem;border:1.5px solid var(--color-border);border-radius:6px">${original}</textarea>
-    <div style="display:flex;gap:.5rem;margin-top:.5rem;justify-content:flex-end">
-      <button class="btn btn-sm" onclick="cancelEdit(this, \`${original.replace(/`/g,'\\`')}\`)">Annuler</button>
-      <button class="btn btn-sm btn-primary" onclick="saveEdit(${id}, this)">💾 Enregistrer</button>
-    </div>`;
+  content.textContent = '';
+  const ta = document.createElement('textarea');
+  ta.style.cssText = 'width:100%;min-height:100px;padding:.5rem;border:1.5px solid var(--color-border);border-radius:6px';
+  ta.value = original;
+  const bar = document.createElement('div');
+  bar.style.cssText = 'display:flex;gap:.5rem;margin-top:.5rem;justify-content:flex-end';
+  const bc = document.createElement('button'); bc.className = 'btn btn-sm'; bc.textContent = 'Annuler';
+  bc.onclick = function(){ cancelEdit(bc, original); };
+  const bs = document.createElement('button'); bs.className = 'btn btn-sm btn-primary'; bs.textContent = 'Enregistrer';
+  bs.onclick = function(){ saveEdit(id, bs); };
+  bar.append(bc, bs); content.append(ta, bar);
   btn.style.display = 'none';
 }
 function cancelEdit(btn, original) {
@@ -484,7 +490,7 @@ function cancelEdit(btn, original) {
 }
 async function saveEdit(id, btn) {
   const content = btn.closest('.post-body').querySelector('textarea').value;
-  const res = await apiRequest('/api/forum/post/' + id, 'PATCH', {content, csrf: '<?= Auth::csrfToken() ?>'});
+  const res = await apiRequest('<?=CC_BASE?>/index.php?route=api/forum/post/' + id, 'PATCH', {content, csrf: '<?= Auth::csrfToken() ?>'});
   if (res.success) location.reload();
   else Toast.show(res.error || 'Erreur', 'error');
 }

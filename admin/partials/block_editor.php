@@ -1,4 +1,4 @@
-<?php
+<?php defined('CC_ROOT') || exit; // accès direct interdit
 /**
  * Éditeur de blocs universel — ClubCMS
  * Utilisé pour : Pages, Articles, Accueil
