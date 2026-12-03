@@ -62,7 +62,8 @@
     + '.rte.full{position:fixed;inset:12px;z-index:9999;display:flex;flex-direction:column;box-shadow:0 30px 80px rgba(0,0,0,.35)}.rte.full .be-wysiwyg,.rte.full .rte-src{flex:1;overflow:auto}.rte.full .rte-bar{position:static}'
     + '.rte-img{display:none;flex-wrap:wrap;align-items:center;gap:4px;padding:6px 8px;border-bottom:1px solid #eef2f6;background:#fff7ed;font-size:12px;color:#9a3412}'
     + '.rte-img.show{display:flex}.rte-img b{margin-right:6px}'
-    + '.rte-pop{position:absolute;z-index:40;top:46px;left:8px;width:min(340px,calc(100% - 16px));background:#fff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 18px 40px rgba(15,23,42,.18);padding:14px;display:none}'
+    + '.rte-pop{position:fixed;z-index:10001;left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:#fff;border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 30px 80px rgba(15,23,42,.35);padding:18px;display:none}'
+    + '.rte-veil{position:fixed;inset:0;z-index:10000;background:rgba(15,23,42,.45);display:none}.rte-veil.show{display:block}'
     + '.rte-pop.show{display:block}.rte-pop h4{margin:0 0 10px;font-size:13px;color:#0f172a}'
     + '.rte-pop label{display:block;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.05em;margin:8px 0 4px}'
     + '.rte-pop input[type=text],.rte-pop input[type=url]{width:100%;height:36px;border:1.5px solid #e2e8f0;border-radius:9px;padding:0 10px;font-size:14px}'
@@ -156,8 +157,8 @@
 
   // ── Fenêtres d'options ───────────────────────────────────────
   function pop(w, html, onOpen) {
-    var p = w.querySelector('.rte-pop');
-    p.innerHTML = html; p.classList.add('show');
+    var p = w._pop;
+    p.innerHTML = html; p.classList.add('show'); w._veil.classList.add('show');
     p.querySelectorAll('.rte-seg').forEach(function (g) {
       g.addEventListener('click', function (e) {
         var b = e.target.closest('button'); if (!b) return;
@@ -168,7 +169,7 @@
     if (onOpen) onOpen(p);
     var f = p.querySelector('input[type=text],input[type=url]'); if (f) setTimeout(function () { f.focus(); }, 30);
   }
-  function closePop(w) { var p = w.querySelector('.rte-pop'); p.classList.remove('show'); p.innerHTML = ''; }
+  function closePop(w) { if (!w._pop) return; w._pop.classList.remove('show'); w._pop.innerHTML = ''; w._veil.classList.remove('show'); }
   function seg(name, opts, cur) {
     return '<div class="rte-seg" data-n="' + name + '">' + opts.map(function (o) { return '<button type="button" data-v="' + o[0] + '"' + (o[0] === cur ? ' class="on"' : '') + '>' + o[1] + '</button>'; }).join('') + '</div>';
   }
@@ -345,9 +346,16 @@
     });
     bar.innerHTML = h;
     var ib = document.createElement('div'); ib.className = 'rte-img';
-    var pp = document.createElement('div'); pp.className = 'rte-pop';
+    // Fenêtre d'options + voile : attachés à la page pour ne jamais être coupés par le bloc
+    var pp = document.createElement('div'); pp.className = 'rte rte-pop-host'; pp.style.cssText = 'border:0;background:none;position:static';
+    var pop0 = document.createElement('div'); pop0.className = 'rte-pop';
+    var veil = document.createElement('div'); veil.className = 'rte-veil';
+    pp.appendChild(veil); pp.appendChild(pop0); document.body.appendChild(pp);
+    w._pop = pop0; w._veil = veil;
+    veil.addEventListener('click', function () { closePop(w); });
+    pop0.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePop(w); });
     var src = document.createElement('textarea'); src.className = 'rte-src'; src.spellcheck = false;
-    w.appendChild(bar); w.appendChild(ib); w.appendChild(pp); w.appendChild(ed); w.appendChild(src);
+    w.appendChild(bar); w.appendChild(ib); w.appendChild(ed); w.appendChild(src);
     ed.removeAttribute('onfocus'); ed.removeAttribute('onblur');
 
     // Garde la sélection quand on clique dans la barre
@@ -403,10 +411,6 @@
         document.execCommand('insertHTML', false, esc(txt).replace(/\r?\n\r?\n/g, '</p><p>').replace(/\r?\n/g, '<br>'));
       }
       sync(ed);
-    });
-    document.addEventListener('mousedown', function (e) {
-      if (!w.contains(e.target)) { closePop(w); }
-      else if (!e.target.closest('.rte-pop') && !e.target.closest('.rte-b')) closePop(w);
     });
     sync(ed);
   }
