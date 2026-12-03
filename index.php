@@ -162,12 +162,36 @@ require_once CC_ROOT . '/core/CriteriaRenderer.php';
             }
             $showAccessTeaser = ($access === 'teaser' && !Auth::check());
             $pageTitle = Helpers::e($article['title']).' — '.Config::get('club_name');
+            // En-tête des pages créées : auto (bannière si image) / banner / simple / none
+            $isPage = $article['type'] === 'page';
+            $hdr = $isPage ? Config::get('page_'.$article['id'].'_header', 'auto') : 'article';
+            if ($hdr === 'auto') $hdr = $article['cover'] ? 'banner' : 'simple';
+            if ($hdr === 'banner' && !$article['cover']) $hdr = 'banner-plain';
             ob_start(); ?>
+<?php if ($isPage && str_starts_with($hdr, 'banner')): ?>
+<style>
+.cc-phead{position:relative;isolation:isolate;display:flex;align-items:flex-end;min-height:clamp(260px,42vh,440px);padding:clamp(2rem,5vw,3.5rem) 0;color:#fff;background:var(--ink,#0b1520) center/cover no-repeat;overflow:hidden}
+.cc-phead::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(0,0,0,.25),rgba(0,0,0,.15) 35%,rgba(0,0,0,.78))}
+.cc-phead.plain{background:radial-gradient(60% 120% at 90% 0%,color-mix(in srgb,var(--accent,var(--color-primary)) 60%,transparent),transparent 70%),var(--ink,#0b1520)}
+.cc-phead.plain::before{background:repeating-linear-gradient(-55deg,transparent 0 22px,rgba(255,255,255,.05) 22px 24px)}
+.cc-phead .container{width:100%;max-width:1100px}
+.cc-phead h1{margin:0;font-family:var(--font-heading);font-size:clamp(2.3rem,6vw,4.6rem);line-height:.95;text-transform:uppercase;letter-spacing:.02em;text-shadow:0 3px 20px rgba(0,0,0,.4)}
+.cc-phead h1::before{content:"";display:block;width:64px;height:5px;border-radius:3px;background:var(--accent,var(--color-primary));margin-bottom:1rem}
+.cc-phead p{margin:.8rem 0 0;max-width:640px;font-size:clamp(1rem,1.6vw,1.2rem);color:rgba(255,255,255,.85)}
+</style>
+<section class="cc-phead<?=$hdr === 'banner-plain' ? ' plain' : ''?>"<?=$hdr === 'banner' ? ' style="background-image:url(\''.Helpers::e(asset($article['cover'])).'\')"' : ''?>>
+  <div class="container"><h1><?=Helpers::e($article['title'])?></h1><?php if ($article['excerpt']): ?><p><?=Helpers::e($article['excerpt'])?></p><?php endif; ?></div>
+</section>
+<?php endif; ?>
 <div class="container" style="padding:3rem 1.5rem;max-width:860px">
   <?php if(!$article['published']&&Auth::isAdmin()):?><div style="background:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:.75rem 1rem;margin-bottom:1.5rem;font-size:.875rem;color:#92400e">⚠️ <strong>Non publié</strong> — visible admins seulement. <a href="<?=u('/admin/articles?edit='.$article['id'])?>">✏️ Modifier</a></div><?php endif;?>
+  <?php if($isPage && $hdr === 'simple' && $article['cover']):?><img src="<?=asset($article['cover'])?>" alt="" style="width:100%;max-height:420px;object-fit:cover;border-radius:12px;margin-bottom:2rem"><?php endif;?>
   <?php if($article['type']==='article'&&$article['cover']):?><img src="<?=asset($article['cover'])?>" alt="" style="width:100%;max-height:420px;object-fit:cover;border-radius:12px;margin-bottom:2rem"><?php endif;?>
   <?php if($article['type']==='article'):?><div style="color:var(--color-muted);font-size:.875rem;margin-bottom:.5rem"><?=Helpers::dateFormat($article['created_at'])?></div><?php endif;?>
-  <h1 style="font-family:var(--font-heading);font-size:clamp(1.8rem,4vw,3rem);letter-spacing:.05em;margin-bottom:1.75rem;line-height:1.1"><?=Helpers::e($article['title'])?></h1>
+  <?php if(!$isPage || $hdr === 'simple'):?>
+  <h1 style="font-family:var(--font-heading);font-size:clamp(1.8rem,4vw,3rem);letter-spacing:.05em;margin-bottom:<?=$isPage && $article['excerpt'] ? '.5rem' : '1.75rem'?>;line-height:1.1"><?=Helpers::e($article['title'])?></h1>
+  <?php if($isPage && $article['excerpt']):?><p style="color:var(--color-muted);font-size:1.1rem;margin:0 0 1.75rem"><?=Helpers::e($article['excerpt'])?></p><?php endif;?>
+  <?php endif;?>
   <?php if ($showAccessTeaser ?? false): ?>
   <div style="background:#fef3c7;border:2px solid #fde68a;border-radius:14px;padding:2rem 2.5rem;text-align:center;margin:2rem 0">
     <div style="font-size:2rem;margin-bottom:.75rem">🔒</div>

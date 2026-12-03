@@ -574,27 +574,90 @@ class BlockRenderer {
         return $out;
     }
 
+    /** Derniers articles — cartes avec image, mise en page « À la une », grille ou liste */
+    private static bool $artCss = false;
     private static function p_latest_articles(array $b, string $wrap): string {
-        $count  = (int)($b['count'] ?? 3);
-        $layout = $b['layout'] ?? 'grid';
-        $title  = htmlspecialchars($b['title'] ?? 'Dernières actualités');
-        $arts   = Database::all("SELECT a.*, u.firstname, u.lastname FROM cc_articles a JOIN cc_users u ON a.user_id=u.id WHERE a.type='article' AND a.published=1 ORDER BY a.created_at DESC LIMIT ?", [$count]);
+        $count   = max(1, min(9, (int)($b['count'] ?? 3)));
+        $layout  = in_array($b['layout'] ?? '', ['featured','grid','list'], true) ? $b['layout'] : 'featured';
+        $title   = htmlspecialchars($b['title'] ?? 'Dernières actualités');
+        $showEx  = ($b['show_excerpt'] ?? '1') !== '0';
+        $btnTxt  = trim((string)($b['button_label'] ?? 'Toutes les actualités'));
+        $btnUrl  = trim((string)($b['button_url'] ?? '/actualites'));
+        try {
+            $arts = Database::all("SELECT a.*, u.firstname, u.lastname FROM cc_articles a JOIN cc_users u ON a.user_id=u.id WHERE a.type='article' AND a.published=1 ORDER BY a.created_at DESC LIMIT ?", [$count]);
+        } catch (Throwable $e) { $arts = []; }
         if (empty($arts)) return '';
-        $gridCss = $layout === 'grid' ? 'display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:1.25rem' : 'display:flex;flex-direction:column;gap:1rem';
-        $out = '<div '.$wrap.'>';
-        $out .= '<h2 style="font-family:var(--font-heading);font-size:1.6rem;margin-bottom:1.25rem">'.$title.'</h2>';
-        $out .= '<div style="'.$gridCss.'">';
-        foreach ($arts as $a) {
-            $out .= '<article style="background:#fff;border:1px solid var(--color-border);border-radius:10px;overflow:hidden">';
-            if ($a['cover'] && $layout === 'grid') $out .= '<img src="'.asset($a['cover']).'" style="width:100%;height:180px;object-fit:cover">';
-            $out .= '<div style="padding:1rem">';
-            $out .= '<div style="font-size:.75rem;color:var(--color-muted);margin-bottom:.3rem">'.Helpers::dateFormat($a['created_at']).'</div>';
-            $out .= '<h3 style="font-weight:700;font-size:.95rem;margin-bottom:.4rem"><a href="'.u('/'.$a['slug']).'" style="color:var(--color-text);text-decoration:none">'.htmlspecialchars($a['title']).'</a></h3>';
-            if ($a['excerpt']) $out .= '<p style="font-size:.82rem;color:var(--color-muted);line-height:1.55">'.htmlspecialchars(Helpers::excerpt($a['excerpt'],80)).'</p>';
-            $out .= '<a href="'.u('/'.$a['slug']).'" style="color:var(--color-primary);font-size:.82rem;font-weight:600;display:inline-block;margin-top:.5rem">Lire →</a>';
-            $out .= '</div></article>';
+
+        $mois = ['','janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
+        $out = '';
+        if (!self::$artCss) {
+            self::$artCss = true;
+            $out .= '<style>
+.cc-arts{--a:var(--accent,var(--color-primary,#e3122d));--k:var(--ink,#0b1520);margin-bottom:2rem}
+.cc-arts-h{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1.4rem}
+.cc-arts-h h2{margin:0;font-family:var(--font-heading);font-size:clamp(1.8rem,3.5vw,2.6rem);line-height:.95;text-transform:uppercase}
+.cc-arts-all{display:inline-flex;align-items:center;gap:.5rem;font-weight:700;font-size:.88rem;color:inherit!important;text-decoration:none!important;padding-bottom:3px;border-bottom:2px solid var(--a)}
+.cc-arts-all svg{transition:transform .25s}.cc-arts-all:hover svg{transform:translateX(4px)}
+.cc-arts-g{display:grid;gap:1.25rem}
+.cc-arts-g.featured{grid-template-columns:1.35fr 1fr;grid-auto-rows:1fr}
+.cc-arts-g.featured .cc-art:first-child{grid-row:span 2}
+.cc-arts-g.grid{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}.cc-arts-g.grid .cc-art{min-height:380px}
+.cc-arts-g.list{grid-template-columns:1fr}
+.cc-art{position:relative;display:flex;flex-direction:column;min-height:300px;border-radius:20px;overflow:hidden;color:#fff!important;text-decoration:none!important;background:var(--k);isolation:isolate;box-shadow:0 10px 30px rgba(10,20,30,.12);transition:transform .35s cubic-bezier(.2,.9,.2,1),box-shadow .35s}
+.cc-art:hover{transform:translateY(-6px);box-shadow:0 24px 50px rgba(10,20,30,.22)}
+.cc-art-img{position:absolute;inset:0;z-index:-2;background-size:cover;background-position:center;transition:transform .8s cubic-bezier(.2,.9,.2,1)}
+.cc-art:hover .cc-art-img{transform:scale(1.07)}
+.cc-art::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(0,0,0,.15) 0%,rgba(0,0,0,0) 22%,rgba(0,0,0,.55) 52%,rgba(0,0,0,.92))}
+.cc-art.noimg .cc-art-img{background:radial-gradient(70% 90% at 85% 10%,color-mix(in srgb,var(--a) 55%,transparent),transparent 65%),var(--k)}
+.cc-art.noimg .cc-art-img::before{content:"";position:absolute;inset:0;opacity:.09;background:repeating-linear-gradient(-55deg,transparent 0 22px,#fff 22px 24px)}
+.cc-art.noimg .cc-art-img::after{content:attr(data-l);position:absolute;right:-.06em;top:-.18em;font-family:var(--font-heading);font-size:13rem;line-height:1;color:transparent;-webkit-text-stroke:2px rgba(255,255,255,.14);text-transform:uppercase}
+.cc-art-top{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:1.1rem 1.1rem 0}
+.cc-art-tag{padding:.35rem .7rem;border-radius:999px;background:var(--a);color:var(--accent-ink,#fff);font-size:.68rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.cc-art-date{display:flex;flex-direction:column;align-items:center;min-width:52px;padding:.4rem .5rem;border-radius:12px;background:rgba(255,255,255,.14);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.2)}
+.cc-art-date b{font-family:var(--font-heading);font-size:1.5rem;line-height:1}
+.cc-art-date small{font-size:.62rem;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+.cc-art-body{margin-top:auto;padding:1.3rem}
+.cc-art h3{text-shadow:0 2px 14px rgba(0,0,0,.45);margin:0;font-family:var(--font-heading);font-size:clamp(1.35rem,2vw,1.7rem);line-height:1.02;text-transform:uppercase;letter-spacing:.01em;color:#fff}
+.cc-arts-g.featured .cc-art:first-child h3{font-size:clamp(1.8rem,3.2vw,2.8rem)}
+.cc-art p{margin:.6rem 0 0;font-size:.9rem;line-height:1.5;color:rgba(255,255,255,.8);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cc-art-more{display:inline-flex;align-items:center;gap:.55rem;margin-top:1rem;font-size:.82rem;font-weight:700}
+.cc-art-more i{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--a);color:var(--accent-ink,#fff);font-style:normal;transition:transform .3s}
+.cc-art:hover .cc-art-more i{transform:translateX(5px)}
+.cc-arts-g.list .cc-art{flex-direction:row;min-height:170px;color:inherit!important;background:#fff;border:1px solid #e5e9f0;box-shadow:none}
+.cc-arts-g.list .cc-art::after{display:none}
+.cc-arts-g.list .cc-art-img{position:relative;inset:auto;z-index:0;width:240px;flex:none;border-radius:0}
+.cc-arts-g.list .cc-art-top{position:absolute;left:0;top:0}
+.cc-arts-g.list .cc-art-body{margin:0;align-self:center}
+.cc-arts-g.list .cc-art h3{color:var(--color-text,#0f172a);text-shadow:none}
+.cc-arts-g.list .cc-art p{color:var(--color-muted,#64748b)}
+@media(max-width:820px){
+  .cc-arts-g.featured{grid-template-columns:1fr;grid-auto-rows:auto}
+  .cc-arts-g.featured .cc-art:first-child{grid-row:auto;min-height:380px}
+  .cc-arts-g.list .cc-art{flex-direction:column}
+  .cc-arts-g.list .cc-art-img{width:100%;height:180px}
+}
+@media(prefers-reduced-motion:reduce){.cc-art,.cc-art-img,.cc-art-more i{transition:none!important}}
+</style>';
         }
-        $out .= '</div></div>';
+        $arrow = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+        $out .= '<div ' . $wrap . '><section class="cc-arts">';
+        $out .= '<div class="cc-arts-h"><h2>' . $title . '</h2>';
+        if ($btnTxt !== '' && $btnUrl !== '') $out .= '<a class="cc-arts-all" href="' . u($btnUrl) . '">' . htmlspecialchars($btnTxt) . $arrow . '</a>';
+        $out .= '</div><div class="cc-arts-g ' . $layout . '">';
+        foreach ($arts as $a) {
+            $ts    = strtotime($a['created_at']);
+            $img   = !empty($a['cover']) ? asset($a['cover']) : '';
+            $ex    = trim((string)($a['excerpt'] ?: strip_tags((string)$a['content'])));
+            $ex    = $ex !== '' ? Helpers::excerpt($ex, 140) : '';
+            $first = mb_strtoupper(mb_substr(trim($a['title']), 0, 1));
+            $out .= '<a class="cc-art' . ($img ? '' : ' noimg') . '" href="' . u('/' . $a['slug']) . '">'
+                  . '<span class="cc-art-img"' . ($img ? ' style="background-image:url(\'' . htmlspecialchars($img) . '\')"' : ' data-l="' . htmlspecialchars($first) . '"') . '></span>'
+                  . '<span class="cc-art-top"><span class="cc-art-tag">Actualité</span><span class="cc-art-date"><b>' . date('d', $ts) . '</b><small>' . $mois[(int)date('n', $ts)] . '</small></span></span>'
+                  . '<span class="cc-art-body"><h3>' . htmlspecialchars($a['title']) . '</h3>'
+                  . ($showEx && $ex !== '' ? '<p>' . htmlspecialchars($ex) . '</p>' : '')
+                  . '<span class="cc-art-more"><i>' . $arrow . '</i>Lire l\'article</span></span></a>';
+        }
+        $out .= '</div></section></div>';
         return $out;
     }
 

@@ -375,9 +375,13 @@ var beTemplates = {
   },
 
   latest_articles: function(p) {
-    return '<div class="be-row"><div class="be-field"><label class="be-label">Titre</label><input type="text" name="' + p + '[title]" class="be-input" value="Dernieres actualites"></div>'
-      + '<div class="be-field"><label class="be-label">Nombre</label><input type="number" name="' + p + '[count]" class="be-input" value="3" min="1" max="9" style="max-width:80px"></div></div>'
-      + '<div class="be-field"><label class="be-label">Disposition</label><select name="' + p + '[layout]" class="be-select" style="max-width:200px"><option value="grid">Grille</option><option value="list">Liste</option></select></div>';
+    return '<div class="be-row"><div class="be-field"><label class="be-label">Titre de section</label><input type="text" name="' + p + '[title]" class="be-input" value="Dernières actualités"></div>'
+      + '<div class="be-field"><label class="be-label">Nombre d\'articles</label><input type="number" name="' + p + '[count]" class="be-input" value="3" min="1" max="9" style="max-width:80px"></div></div>'
+      + '<div class="be-row"><div class="be-field"><label class="be-label">Disposition</label><select name="' + p + '[layout]" class="be-select"><option value="featured">À la une (le plus récent en grand)</option><option value="grid">Grille de cartes</option><option value="list">Liste (image à gauche)</option></select></div>'
+      + '<div class="be-field"><label class="be-label">Résumé sous le titre</label><select name="' + p + '[show_excerpt]" class="be-select"><option value="1">Afficher</option><option value="0">Masquer</option></select></div></div>'
+      + '<div class="be-row"><div class="be-field"><label class="be-label">Bouton « voir tout » — texte</label><input type="text" name="' + p + '[button_label]" class="be-input" value="Toutes les actualités"></div>'
+      + '<div class="be-field"><label class="be-label">Bouton « voir tout » — lien</label><input type="text" name="' + p + '[button_url]" class="be-input" value="/actualites"></div></div>'
+      + '<p style="font-size:.78rem;color:#64748b;margin:.25rem 0 0">L\'image de chaque carte est l\'image de couverture de l\'article. Sans image, une carte aux couleurs du club est créée.</p>';
   },
 
   contact_info: function(p) {

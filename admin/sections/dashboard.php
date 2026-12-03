@@ -178,7 +178,7 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
   <?php if ($unreadContact > 0): ?>
   <div class="db-alert blue"><?=$I('mail', 20)?>
     <div><b><?=$unreadContact?> message<?=$unreadContact > 1 ? 's' : ''?> de contact non lu<?=$unreadContact > 1 ? 's' : ''?></b>
-      <a href="<?=u('/admin/pages?tab=contact_messages')?>">Lire les messages</a></div>
+      <a href="<?=u('/admin/contact')?>">Lire les messages</a></div>
   </div>
   <?php endif; ?>
 

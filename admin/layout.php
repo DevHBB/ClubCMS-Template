@@ -242,8 +242,8 @@ $admMenu = [
     ['licences', '/admin/licences', 'file', 'Licences', true],
   ]],
   ['Contenu', Auth::isAdmin(), [
-    ['pageheaders', '/admin/pageheaders', 'tag', 'En-têtes pages', true],
-    ['pages', '/admin/pages', 'page', 'Pages & accueil', true],
+    ['pages:home', '/admin/pages?tab=homepage', 'home', 'Accueil', true],
+    ['pages:list', '/admin/pages?tab=pages', 'page', 'Pages', true],
     ['articles', '/admin/articles', 'news', 'Articles', true],
     ['menu', '/admin/menu', 'link', 'Menu', true],
     ['legal', '/admin/legal', 'scale', 'Mentions légales', true],
@@ -273,6 +273,8 @@ $admMenu = [
   ]],
 ];
 $isActive = function ($key) use ($section, $tabNow) {
+    if ($key === 'pages:home') return $section === 'pages' && ($tabNow === '' || $tabNow === 'homepage');
+    if ($key === 'pages:list') return ($section === 'pages' && $tabNow === 'pages') || $section === 'pageheaders';
     if ($key === 'config:design') return $section === 'config' && $tabNow === 'design';
     if ($key === 'config') return $section === 'config' && $tabNow !== 'design';
     return $section === $key;

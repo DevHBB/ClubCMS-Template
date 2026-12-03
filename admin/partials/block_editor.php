@@ -42,7 +42,7 @@ $blockCatalog = [
   'contact_info'   => ['label'=>'Infos de contact',        'icon'=>'TEL', 'color'=>'#dc2626','desc'=>'Téléphone, email, adresse, réseaux sociaux',          'cat'=>'Interactif'],
   'social_links'   => ['label'=>'Réseaux sociaux',         'icon'=>'SOC', 'color'=>'#1d4ed8','desc'=>'Boutons vers les réseaux du club',                    'cat'=>'Interactif'],
   'newsletter_form'=> ['label'=>'Formulaire newsletter',   'icon'=>'NWS', 'color'=>'#22c55e','desc'=>"Inscription à la newsletter du club",                'cat'=>'Interactif'],
-  'weather'        => ['label'=>'Widget météo',            'icon'=>'🌤',  'color'=>'#0369a1','desc'=>'Météo en temps réel pour une ville (wttr.in, RGPD friendly)', 'cat'=>'Widgets'],
+  'weather'        => ['label'=>'Widget météo',            'icon'=>'MTO', 'color'=>'#0369a1','desc'=>'Météo en temps réel pour une ville (wttr.in, RGPD friendly)', 'cat'=>'Widgets'],
   'html'           => ['label'=>'Code HTML libre',         'icon'=>'&lt;/&gt;','color'=>'#1e293b', 'desc'=>'Insérer du HTML personnalisé',                       'cat'=>'Avancé'],
   'embed'          => ['label'=>'Intégration externe',     'icon'=>'EMB', 'color'=>'#475569','desc'=>'Formulaire, widget, ou iframe externe',               'cat'=>'Avancé'],
 ];
@@ -243,7 +243,7 @@ foreach ($blockCatalog as $type => $def) {
 
   <?php if (empty($blocks)): ?>
   <div id="be-empty-<?=$fieldPrefix?>" style="text-align:center;padding:2.5rem;color:#94a3b8;background:#fafafa;border:2px dashed #e2e8f0;border-radius:12px">
-    <div style="font-size:2.5rem;margin-bottom:.75rem">✍️</div>
+    <div style="margin-bottom:.75rem;color:#94a3b8;display:flex;justify-content:center"><?=Theme::icon('plus',40)?></div>
     <div style="font-weight:600;margin-bottom:.25rem">Aucun bloc pour l'instant</div>
     <div style="font-size:.82rem">Cliquez sur le bouton ci-dessous pour ajouter votre premier bloc</div>
   </div>

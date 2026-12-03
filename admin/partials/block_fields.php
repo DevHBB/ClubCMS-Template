@@ -598,13 +598,35 @@ $b = $block; // alias court
       <input type="number" name="<?=$p?>[count]" class="be-input" value="<?=Helpers::e($b['count']??'3')?>" min="1" max="9" style="max-width:80px">
     </div>
   </div>
-  <div class="be-field">
-    <label class="be-label">Disposition</label>
-    <select name="<?=$p?>[layout]" class="be-select" style="max-width:220px">
-      <option value="grid"   <?=($b['layout']??'grid')==='grid'?'selected':''?>>Grille</option>
-      <option value="list"   <?=($b['layout']??'grid')==='list'?'selected':''?>>Liste verticale</option>
-    </select>
+  <div class="be-row">
+    <div class="be-field">
+      <label class="be-label">Disposition</label>
+      <?php $lay = $b['layout'] ?? 'featured'; ?>
+      <select name="<?=$p?>[layout]" class="be-select">
+        <option value="featured" <?=$lay==='featured'?'selected':''?>>À la une (le plus récent en grand)</option>
+        <option value="grid"     <?=$lay==='grid'?'selected':''?>>Grille de cartes</option>
+        <option value="list"     <?=$lay==='list'?'selected':''?>>Liste (image à gauche)</option>
+      </select>
+    </div>
+    <div class="be-field">
+      <label class="be-label">Résumé sous le titre</label>
+      <select name="<?=$p?>[show_excerpt]" class="be-select">
+        <option value="1" <?=($b['show_excerpt']??'1')!=='0'?'selected':''?>>Afficher</option>
+        <option value="0" <?=($b['show_excerpt']??'1')==='0'?'selected':''?>>Masquer</option>
+      </select>
+    </div>
   </div>
+  <div class="be-row">
+    <div class="be-field">
+      <label class="be-label">Bouton « voir tout » — texte</label>
+      <input type="text" name="<?=$p?>[button_label]" class="be-input" value="<?=Helpers::e($b['button_label']??'Toutes les actualités')?>" placeholder="Vide = pas de bouton">
+    </div>
+    <div class="be-field">
+      <label class="be-label">Bouton « voir tout » — lien</label>
+      <input type="text" name="<?=$p?>[button_url]" class="be-input" value="<?=Helpers::e($b['button_url']??'/actualites')?>">
+    </div>
+  </div>
+  <p style="font-size:.78rem;color:#64748b;margin:.25rem 0 0">L'image de chaque carte est l'<strong>image de couverture</strong> de l'article (Articles &gt; modifier). Sans image, une carte aux couleurs du club est créée automatiquement.</p>
 
 <?php elseif ($type === 'contact_info'): ?>
   <div class="be-field">

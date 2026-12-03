@@ -26,8 +26,9 @@ ob_start();?>
   <div class="container">
     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem">
       <div>
-        <h1 style="font-family:var(--font-heading);font-size:clamp(2rem,4vw,3rem);letter-spacing:.08em;margin-bottom:.25rem">📰 Actualités</h1>
-        <p style="opacity:.8;font-size:.95rem">Toutes les nouvelles de <?= Helpers::e(Config::get('club_name')) ?></p>
+        <?php $ph_t = Config::get('ph_articles_title', ''); $ph_s = Config::get('ph_articles_subtitle', ''); ?>
+        <h1 style="font-family:var(--font-heading);font-size:clamp(2rem,4vw,3rem);letter-spacing:.08em;margin-bottom:.25rem"><?= $ph_t ? Helpers::e($ph_t) : 'Actualités' ?></h1>
+        <p style="opacity:.8;font-size:.95rem"><?= $ph_s ? Helpers::e($ph_s) : 'Toutes les nouvelles de ' . Helpers::e(Config::get('club_name')) ?></p>
       </div>
       <?php if ($total > 0): ?>
       <div style="background:rgba(255,255,255,.15);border-radius:8px;padding:.5rem 1rem;font-size:.875rem;font-weight:600">
