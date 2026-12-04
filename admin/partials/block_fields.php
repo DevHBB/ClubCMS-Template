@@ -684,6 +684,43 @@ $b = $block; // alias court
   </div>
   <?php endfor; ?>
 
+<?php elseif ($type === 'tutorial'):
+  $tuItems = array_values(array_filter($b['items'] ?? [], 'is_array'));
+  if (!$tuItems) $tuItems = [['title'=>'','text'=>'','image_src'=>'']];
+  $tuLay = $b['layout'] ?? 'accordion'; ?>
+  <div class="be-row">
+    <div class="be-field"><label class="be-label">Titre du tutoriel</label><input type="text" name="<?=$p?>[title]" class="be-input" value="<?=Helpers::e($b['title']??'')?>" placeholder="Réserver avec RIDERPASS"></div>
+    <div class="be-field"><label class="be-label">Présentation</label>
+      <select name="<?=$p?>[layout]" class="be-select">
+        <option value="accordion" <?=$tuLay==='accordion'?'selected':''?>>Accordéon (une étape ouverte à la fois)</option>
+        <option value="stepper" <?=$tuLay==='stepper'?'selected':''?>>Pas à pas (boutons Précédent / Suivant)</option>
+        <option value="list" <?=$tuLay==='list'?'selected':''?>>Tout afficher (image et texte en alternance)</option>
+      </select></div>
+  </div>
+  <div class="be-field"><label class="be-label">Introduction (facultatif)</label><textarea name="<?=$p?>[intro]" class="be-textarea" style="min-height:60px"><?=Helpers::e($b['intro']??'')?></textarea></div>
+  <div class="tu-ed" id="tu-<?=$bi?>">
+    <?php foreach ($tuItems as $ti => $it): ?>
+    <div class="be-ibox tu-item">
+      <div class="tu-num"><?=$ti+1?></div>
+      <div class="tu-img">
+        <img class="be-up-prev" src="<?=!empty($it['image_src']) ? Helpers::e(asset($it['image_src'])) : ''?>" alt="" <?=empty($it['image_src'])?'hidden':''?>>
+        <label class="tu-pick"><input type="file" accept="image/*" data-be-img data-target="<?=$p?>[items][<?=$ti?>][image_src]"><span><?=empty($it['image_src'])?'Ajouter la capture':'Changer'?></span></label>
+        <input type="hidden" name="<?=$p?>[items][<?=$ti?>][image_src]" value="<?=Helpers::e($it['image_src']??'')?>">
+      </div>
+      <div class="tu-txt">
+        <div class="be-field" style="margin-bottom:.4rem"><label class="be-label">Titre de l'étape</label><input type="text" name="<?=$p?>[items][<?=$ti?>][title]" class="be-input" value="<?=Helpers::e($it['title']??'')?>" placeholder="Ex : Télécharger l'application"></div>
+        <div class="be-field" style="margin-bottom:0"><label class="be-label">Explication</label><textarea name="<?=$p?>[items][<?=$ti?>][text]" class="be-textarea" style="min-height:80px" placeholder="Ce qu'il faut faire à cette étape. **texte** = en gras."><?=Helpers::e($it['text']??'')?></textarea></div>
+      </div>
+      <div class="tu-acts"><button type="button" onclick="beTuMove(this,-1)" aria-label="Monter">&uarr;</button><button type="button" onclick="beTuMove(this,1)" aria-label="Descendre">&darr;</button><button type="button" onclick="beTuDel(this)" aria-label="Supprimer">&times;</button></div>
+    </div>
+    <?php endforeach; ?>
+  </div>
+  <button type="button" onclick="beAddTuto('<?=$bi?>','<?=$p?>')" class="btn-add-child" style="margin-top:.5rem">+ Ajouter une étape</button>
+  <div class="be-row" style="margin-top:.75rem">
+    <div class="be-field"><label class="be-label">Bouton à la fin — texte (facultatif)</label><input type="text" name="<?=$p?>[btn_label]" class="be-input" value="<?=Helpers::e($b['btn_label']??'')?>" placeholder="Télécharger RIDERPASS"></div>
+    <div class="be-field"><label class="be-label">Bouton — lien</label><input type="text" name="<?=$p?>[btn_url]" class="be-input" value="<?=Helpers::e($b['btn_url']??'')?>" placeholder="https://apps.apple.com/…"></div>
+  </div>
+
 <?php elseif ($type === 'accordion'): ?>
   <div class="be-field">
     <label class="be-label">Titre de section (optionnel)</label>

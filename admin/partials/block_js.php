@@ -172,6 +172,61 @@ function beAddAccordion(bi, prefix) {
 }
 
 /* ── Templates de blocs ──────────────────────────────────── */
+// ── Tutoriel en images : étapes (capture + texte) ─────────────
+function beTuItem(p, ti) {
+  var n = p + '[items][' + ti + ']';
+  return '<div class="be-ibox tu-item"><div class="tu-num"></div>'
+    + '<div class="tu-img"><img class="be-up-prev" alt="" hidden><label class="tu-pick"><input type="file" accept="image/*" data-be-img data-target="' + n + '[image_src]"><span>Ajouter la capture</span></label>'
+    + '<input type="hidden" name="' + n + '[image_src]" value=""></div>'
+    + '<div class="tu-txt"><div class="be-field" style="margin-bottom:.4rem"><label class="be-label">Titre de l\'étape</label><input type="text" name="' + n + '[title]" class="be-input" placeholder="Ex : Télécharger l\'application"></div>'
+    + '<div class="be-field" style="margin-bottom:0"><label class="be-label">Explication</label><textarea name="' + n + '[text]" class="be-textarea" style="min-height:80px" placeholder="Ce qu\'il faut faire à cette étape. **texte** = en gras."></textarea></div></div>'
+    + '<div class="tu-acts"><button type="button" onclick="beTuMove(this,-1)" aria-label="Monter">&uarr;</button><button type="button" onclick="beTuMove(this,1)" aria-label="Descendre">&darr;</button><button type="button" onclick="beTuDel(this)" aria-label="Supprimer">&times;</button></div></div>';
+}
+function beTuRenum(box) { box.querySelectorAll('.tu-item').forEach(function (it, k) { var n = it.querySelector('.tu-num'); if (n) n.textContent = k + 1; }); }
+function beAddTuto(bi, p) {
+  var box = document.getElementById('tu-' + bi); if (!box) return;
+  var ti = Date.now() % 1000000; // index unique (l'ordre affiché est celui de la page)
+  box.insertAdjacentHTML('beforeend', beTuItem(p, ti)); beTuRenum(box);
+  var last = box.lastElementChild; if (last) last.scrollIntoView({behavior: 'smooth', block: 'center'});
+}
+function beTuMove(btn, dir) {
+  var it = btn.closest('.tu-item'), box = it.parentNode;
+  if (dir < 0 && it.previousElementSibling) box.insertBefore(it, it.previousElementSibling);
+  if (dir > 0 && it.nextElementSibling) box.insertBefore(it.nextElementSibling, it);
+  beTuRenum(box);
+}
+function beTuDel(btn) {
+  var it = btn.closest('.tu-item'), box = it.parentNode;
+  if (box.querySelectorAll('.tu-item').length <= 1) { it.querySelectorAll('input[type=text],textarea,input[type=hidden]').forEach(function (f) { f.value = ''; }); var im = it.querySelector('.be-up-prev'); if (im) im.hidden = true; return; }
+  if (confirm('Supprimer cette étape ?')) { it.remove(); beTuRenum(box); }
+}
+
+// ── Envoi immédiat des images des blocs (Image, Bannière, Tutoriel…) ──
+// L'image est envoyée dès qu'elle est choisie, son adresse est rangée dans le champ caché du bloc.
+document.addEventListener('change', function (e) {
+  var f = e.target;
+  if (!f.matches || !f.matches('input[type=file][data-be-img], .be-block input[type=file][name$="[image_upload]"]')) return;
+  var file = f.files && f.files[0]; if (!file) return;
+  var target = f.dataset.target || f.getAttribute('name').replace('[image_upload]', '[image_src]');
+  var box = f.closest('.tu-img') || f.closest('.be-field') || f.parentNode;
+  var hid = box.querySelector('input[type=hidden][name="' + target.replace(/"/g, '') + '"]');
+  if (!hid) { hid = document.createElement('input'); hid.type = 'hidden'; hid.name = target; box.appendChild(hid); }
+  var prev = box.querySelector('img');
+  if (!prev) { prev = document.createElement('img'); prev.className = 'be-up-prev'; prev.style.cssText = 'height:60px;margin-top:.4rem;border-radius:6px;object-fit:cover;display:block'; box.appendChild(prev); }
+  var msg = box.querySelector('.be-up-msg');
+  if (!msg) { msg = document.createElement('div'); msg.className = 'be-up-msg'; msg.style.cssText = 'font-size:.75rem;color:#64748b;margin-top:.3rem'; box.appendChild(msg); }
+  msg.textContent = 'Envoi de l\'image…';
+  var fd = new FormData(); fd.append('image', file);
+  var tok = document.querySelector('meta[name="csrf-token"]'); if (tok) fd.append('csrf_token', tok.content);
+  fetch((window.RTE_CFG && RTE_CFG.upload) || '', {method: 'POST', body: fd, credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}})
+    .then(function (r) { return r.json(); })
+    .then(function (j) {
+      if (j.ok) { hid.value = j.path; prev.src = j.url; prev.hidden = false; msg.textContent = 'Image enregistrée'; var sp = box.querySelector('.tu-pick span'); if (sp) sp.textContent = 'Changer'; }
+      else msg.textContent = j.error || 'Envoi impossible';
+      f.value = '';
+    }).catch(function () { msg.textContent = 'Envoi impossible'; f.value = ''; });
+});
+
 var beTemplates = {
 
   paragraph: function(p) {
@@ -406,6 +461,16 @@ var beTemplates = {
       rows += '<div class="be-ibox" style="margin-bottom:.4rem"><div class="be-row"><div class="be-field" style="margin:0"><label class="be-label">Nom reseau ' + sn + '</label><input type="text" name="' + p + '[custom' + sn + '_label]" class="be-input"></div><div class="be-field" style="margin:0"><label class="be-label">URL</label><input type="url" name="' + p + '[custom' + sn + '_url]" class="be-input" placeholder="https://..."></div></div></div>';
     }
     return '<div class="be-field"><label class="be-label">Titre</label><input type="text" name="' + p + '[title]" class="be-input" placeholder="Suivez-nous"></div>' + rows;
+  },
+
+  tutorial: function(p, bi) {
+    return '<div class="be-row"><div class="be-field"><label class="be-label">Titre du tutoriel</label><input type="text" name="' + p + '[title]" class="be-input" placeholder="Réserver avec RIDERPASS"></div>'
+      + '<div class="be-field"><label class="be-label">Présentation</label><select name="' + p + '[layout]" class="be-select"><option value="accordion">Accordéon (une étape ouverte à la fois)</option><option value="stepper">Pas à pas (boutons Précédent / Suivant)</option><option value="list">Tout afficher (image et texte en alternance)</option></select></div></div>'
+      + '<div class="be-field"><label class="be-label">Introduction (facultatif)</label><textarea name="' + p + '[intro]" class="be-textarea" style="min-height:60px"></textarea></div>'
+      + '<div class="tu-ed" id="tu-' + bi + '">' + beTuItem(p, 0) + '</div>'
+      + '<button type="button" onclick="beAddTuto(\'' + bi + '\',\'' + p + '\')" class="btn-add-child" style="margin-top:.5rem">+ Ajouter une étape</button>'
+      + '<div class="be-row" style="margin-top:.75rem"><div class="be-field"><label class="be-label">Bouton à la fin — texte (facultatif)</label><input type="text" name="' + p + '[btn_label]" class="be-input" placeholder="Télécharger RIDERPASS"></div>'
+      + '<div class="be-field"><label class="be-label">Bouton — lien</label><input type="text" name="' + p + '[btn_url]" class="be-input" placeholder="https://apps.apple.com/…"></div></div>';
   },
 
   accordion: function(p, bi) {

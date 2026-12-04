@@ -16,6 +16,6 @@ if (!$info || !in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP
 }
 $up = Helpers::uploadImage($f, CC_ROOT . '/assets/uploads/content', 8);
 echo json_encode($up['success']
-    ? ['ok' => true, 'url' => asset('assets/uploads/content/' . $up['filename'])]
+    ? ['ok' => true, 'url' => asset('assets/uploads/content/' . $up['filename']), 'path' => 'assets/uploads/content/' . $up['filename']]
     : ['ok' => false, 'error' => $up['error'] ?? 'Envoi impossible.']);
 exit;

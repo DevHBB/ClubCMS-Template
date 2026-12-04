@@ -77,6 +77,7 @@ class BlockRenderer {
             'contact_info'   => self::p_contact_info($b, $wrap),
             'social_links'   => self::p_social_links($b, $wrap),
             'accordion'      => self::p_accordion($b, $wrap),
+            'tutorial'       => self::p_tutorial($b, $wrap),
             'banner_image'   => self::p_banner_image($b, $wrap),
             'partners'       => self::p_partners($b, $wrap),
             'weather'        => self::p_weather($b, $wrap),
@@ -738,6 +739,129 @@ class BlockRenderer {
             $out .= '<a href="'.htmlspecialchars($curl).'" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:.5rem;padding:.6rem 1.25rem;background:#64748b;color:#fff;border-radius:8px;text-decoration:none;font-weight:600;font-size:.875rem">🔗 '.htmlspecialchars($clabel ?: 'Lien').'</a>';
         }
         $out .= '</div></div>';
+        return $out;
+    }
+
+    /** Tutoriel en images : étapes avec capture d'écran (accordéon, pas à pas ou liste) */
+    private static int $tuN = 0;
+    private static function p_tutorial(array $b, string $wrap): string {
+        $items = [];
+        foreach ((array)($b['items'] ?? []) as $it) {
+            if (!is_array($it)) continue;
+            $t = trim((string)($it['title'] ?? '')); $x = trim((string)($it['text'] ?? '')); $im = trim((string)($it['image_src'] ?? ''));
+            if ($t === '' && $x === '' && $im === '') continue;
+            $items[] = ['t' => $t, 'x' => $x, 'im' => $im];
+        }
+        if (!$items) return '';
+        $lay = in_array($b['layout'] ?? '', ['accordion', 'stepper', 'list'], true) ? $b['layout'] : 'accordion';
+        $id  = 'tu' . (++self::$tuN);
+        $n   = count($items);
+        $fmt = fn(string $s) => nl2br(preg_replace('/\*\*(.+?)\*\*/s', '<strong>$1</strong>', htmlspecialchars($s)));
+        $img = function (array $it, int $k) {
+            if ($it['im'] === '') return '';
+            $src = preg_match('~^https?://~i', $it['im']) ? $it['im'] : asset($it['im']);
+            return '<button type="button" class="tu-shot" data-zoom="' . htmlspecialchars($src) . '" aria-label="Agrandir la capture"><img src="' . htmlspecialchars($src) . '" alt="' . htmlspecialchars($it['t'] ?: 'Étape ' . ($k + 1)) . '" loading="lazy" decoding="async"><span class="tu-zoom">' . Theme::icon('plus', 16) . '</span></button>';
+        };
+        $out = '';
+        if (self::$tuN === 1) $out .= '<style>
+.tu{--a:var(--accent,var(--color-primary,#e3122d));--k:var(--ink,#0b1520);margin:0 0 2.25rem}
+.tu-h h2{margin:0 0 .4rem;font-family:var(--font-heading);font-size:clamp(1.7rem,3.4vw,2.5rem);line-height:1;text-transform:uppercase}
+.tu-h p{margin:0 0 1.25rem;color:var(--color-muted,#64748b);max-width:680px}
+.tu-shot{position:relative;display:block;padding:0;border:0;background:var(--k);border-radius:26px;overflow:hidden;cursor:zoom-in;box-shadow:0 0 0 6px var(--k),0 18px 40px rgba(10,20,30,.28);max-width:300px;width:100%;margin:6px auto}
+.tu-shot img{display:block;width:100%;height:auto;max-height:560px;object-fit:cover;object-position:top}
+.tu-zoom{position:absolute;right:10px;bottom:10px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.92);color:#0f172a;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.tu-body{display:grid;grid-template-columns:minmax(0,320px) 1fr;gap:2rem;align-items:center}
+.tu-body.noimg{grid-template-columns:1fr}
+.tu-txt{font-size:1.02rem;line-height:1.75}
+.tu-txt h3{margin:0 0 .6rem;font-family:var(--font-heading);font-size:clamp(1.35rem,2.4vw,1.8rem);line-height:1.05;text-transform:uppercase}
+.tu-no{display:inline-grid;place-items:center;flex:none;width:38px;height:38px;border-radius:50%;background:var(--a);color:var(--accent-ink,#fff);font-weight:800;font-size:1rem}
+/* accordéon */
+.tu-acc{display:grid;gap:.7rem}
+.tu-it{border:1.5px solid var(--color-border,#e2e8f0);border-radius:18px;background:var(--color-surface,#fff);overflow:hidden;transition:border-color .2s,box-shadow .2s}
+.tu-it[open]{border-color:var(--a);box-shadow:0 12px 30px rgba(10,20,30,.08)}
+.tu-it summary{list-style:none;display:flex;align-items:center;gap:.9rem;padding:1rem 1.2rem;cursor:pointer;font-weight:700;font-size:1.02rem}
+.tu-it summary::-webkit-details-marker{display:none}
+.tu-it summary .tu-chev{margin-left:auto;transition:transform .25s;opacity:.6;transform:rotate(-90deg)}
+.tu-it[open] summary .tu-chev{transform:none;opacity:1}
+.tu-it .tu-body{padding:.4rem 1.4rem 1.6rem}
+/* pas à pas */
+.tu-st{position:relative}
+.tu-bar{display:flex;align-items:center;gap:1rem;margin-bottom:1.1rem}
+.tu-prog{flex:1;height:6px;border-radius:6px;background:var(--color-border,#e2e8f0);overflow:hidden}
+.tu-prog i{display:block;height:100%;background:var(--a);border-radius:6px;transition:width .35s}
+.tu-cnt{font-weight:800;font-size:.85rem;white-space:nowrap}
+.tu-pane{display:none;animation:tuIn .35s ease}
+.tu-pane.on{display:block}
+@keyframes tuIn{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+.tu-nav{display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin-top:1.4rem}
+.tu-btn{display:inline-flex;align-items:center;gap:.45rem;padding:.75rem 1.3rem;border-radius:999px;border:1.5px solid var(--color-border,#e2e8f0);background:var(--color-surface,#fff);color:inherit;font-weight:700;cursor:pointer;font-family:inherit;font-size:.92rem}
+.tu-btn.pri{background:var(--a);border-color:var(--a);color:var(--accent-ink,#fff)}
+.tu-btn:disabled{opacity:.35;cursor:default}
+.tu-dots{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.tu-dots button{width:9px;height:9px;padding:0;border-radius:50%;border:0;background:var(--color-border,#cbd5e1);cursor:pointer}
+.tu-dots button.on{background:var(--a);width:22px;border-radius:6px}
+/* liste */
+.tu-list{display:grid;gap:2.5rem}
+.tu-list .tu-row:nth-child(even) .tu-body{direction:rtl}.tu-list .tu-row:nth-child(even) .tu-body>*{direction:ltr}
+.tu-cta{margin-top:1.6rem;text-align:center}
+.tu-cta a{display:inline-flex;align-items:center;gap:.5rem;padding:.95rem 1.8rem;border-radius:999px;background:var(--a);color:var(--accent-ink,#fff)!important;text-decoration:none!important;font-weight:800}
+/* zoom */
+.tu-lb{position:fixed;inset:0;z-index:9990;background:rgba(5,10,18,.9);display:none;align-items:center;justify-content:center;padding:16px;cursor:zoom-out}
+.tu-lb.on{display:flex}
+.tu-lb img{max-width:min(520px,100%);max-height:94vh;border-radius:22px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+@media(max-width:760px){.tu-body,.tu-list .tu-row:nth-child(even) .tu-body{grid-template-columns:1fr;gap:1.1rem;direction:ltr}.tu-shot{max-width:250px}.tu-it .tu-body{padding:.2rem 1rem 1.3rem}.tu-btn span{display:none}}
+</style>';
+        $out .= '<div ' . $wrap . '><section class="tu tu-' . $lay . '" id="' . $id . '">';
+        if (!empty($b['title']) || !empty($b['intro'])) {
+            $out .= '<div class="tu-h">' . (!empty($b['title']) ? '<h2>' . htmlspecialchars($b['title']) . '</h2>' : '') . (!empty($b['intro']) ? '<p>' . $fmt((string)$b['intro']) . '</p>' : '') . '</div>';
+        }
+        $body = function (array $it, int $k, bool $withTitle) use ($img, $fmt) {
+            $i = $img($it, $k);
+            return '<div class="tu-body' . ($i ? '' : ' noimg') . '">' . $i . '<div class="tu-txt">'
+                . ($withTitle && $it['t'] !== '' ? '<h3>' . htmlspecialchars($it['t']) . '</h3>' : '')
+                . ($it['x'] !== '' ? '<div>' . $fmt($it['x']) . '</div>' : '') . '</div></div>';
+        };
+        $chev = '<span class="tu-chev">' . Theme::icon('chevron', 18) . '</span>';
+        if ($lay === 'accordion') {
+            $out .= '<div class="tu-acc">';
+            foreach ($items as $k => $it) {
+                $out .= '<details class="tu-it" name="' . $id . '-acc"' . ($k === 0 ? ' open' : '') . '><summary><span class="tu-no">' . ($k + 1) . '</span><span>' . htmlspecialchars($it['t'] ?: 'Étape ' . ($k + 1)) . '</span>' . $chev . '</summary>' . $body($it, $k, false) . '</details>';
+            }
+            $out .= '</div>';
+        } elseif ($lay === 'stepper') {
+            $out .= '<div class="tu-st"><div class="tu-bar"><span class="tu-cnt">Étape <b class="tu-c">1</b> / ' . $n . '</span><div class="tu-prog"><i style="width:' . round(100 / $n, 2) . '%"></i></div></div>';
+            foreach ($items as $k => $it) {
+                $out .= '<div class="tu-pane' . ($k === 0 ? ' on' : '') . '"><div class="tu-txt" style="display:flex;align-items:center;gap:.75rem;margin-bottom:1rem"><span class="tu-no">' . ($k + 1) . '</span><h3 style="margin:0">' . htmlspecialchars($it['t'] ?: 'Étape ' . ($k + 1)) . '</h3></div>' . $body($it, $k, false) . '</div>';
+            }
+            $out .= '<div class="tu-nav"><button type="button" class="tu-btn tu-prev" disabled>' . Theme::icon('left', 16) . '<span>Précédent</span></button><div class="tu-dots">';
+            for ($k = 0; $k < $n; $k++) $out .= '<button type="button" aria-label="Étape ' . ($k + 1) . '"' . ($k === 0 ? ' class="on"' : '') . '></button>';
+            $out .= '</div><button type="button" class="tu-btn pri tu-next"><span>Suivant</span>' . Theme::icon('right', 16) . '</button></div></div>';
+        } else {
+            $out .= '<div class="tu-list">';
+            foreach ($items as $k => $it) {
+                $it2 = $it; $it2['t'] = '';
+                $out .= '<div class="tu-row"><div class="tu-txt" style="display:flex;align-items:center;gap:.75rem;margin-bottom:.9rem"><span class="tu-no">' . ($k + 1) . '</span><h3 style="margin:0">' . htmlspecialchars($it['t'] ?: 'Étape ' . ($k + 1)) . '</h3></div>' . $body($it, $k, false) . '</div>';
+            }
+            $out .= '</div>';
+        }
+        $bl = trim((string)($b['btn_label'] ?? '')); $bu = trim((string)($b['btn_url'] ?? ''));
+        if ($bl !== '' && $bu !== '' && !preg_match('~^\s*javascript:~i', $bu)) {
+            $ext = preg_match('~^https?://~i', $bu);
+            $out .= '<div class="tu-cta"><a href="' . htmlspecialchars($ext ? $bu : u($bu)) . '"' . ($ext ? ' target="_blank" rel="noopener"' : '') . '>' . htmlspecialchars($bl) . Theme::icon('arrow', 18) . '</a></div>';
+        }
+        $out .= '</section></div>';
+        // Zoom + navigation (une seule fois par page)
+        if (self::$tuN === 1) $out .= '<div class="tu-lb" id="tu-lb" aria-hidden="true"><img alt=""></div><script>(function(){
+var lb=document.getElementById("tu-lb");
+document.addEventListener("click",function(e){var s=e.target.closest(".tu-shot");if(s){lb.querySelector("img").src=s.dataset.zoom;lb.classList.add("on");return;}if(e.target.closest("#tu-lb"))lb.classList.remove("on");});
+document.addEventListener("keydown",function(e){if(e.key==="Escape")lb.classList.remove("on");});
+document.addEventListener("toggle",function(e){var d=e.target;if(!d.classList||!d.classList.contains("tu-it")||!d.open)return;d.parentNode.querySelectorAll(".tu-it[open]").forEach(function(o){if(o!==d)o.open=false});var t=d.getBoundingClientRect().top;if(t<90)window.scrollBy({top:t-110,behavior:"smooth"});},true);
+function tuInit(){document.querySelectorAll(".tu-st:not([data-ok])").forEach(function(st){st.dataset.ok=1;var p=st.querySelectorAll(".tu-pane"),d=st.querySelectorAll(".tu-dots button"),pr=st.querySelector(".tu-prev"),nx=st.querySelector(".tu-next"),c=st.querySelector(".tu-c"),bar=st.querySelector(".tu-prog i"),i=0,n=p.length,x0=null;
+function go(k){i=Math.max(0,Math.min(n-1,k));p.forEach(function(e,j){e.classList.toggle("on",j===i)});d.forEach(function(e,j){e.classList.toggle("on",j===i)});c.textContent=i+1;bar.style.width=((i+1)/n*100)+"%";pr.disabled=i===0;nx.disabled=i===n-1;var t=st.getBoundingClientRect().top;if(t<90)window.scrollBy({top:t-110,behavior:"smooth"});}
+pr.onclick=function(){go(i-1)};nx.onclick=function(){go(i+1)};d.forEach(function(e,j){e.onclick=function(){go(j)}});
+st.addEventListener("touchstart",function(e){x0=e.touches[0].clientX},{passive:true});st.addEventListener("touchend",function(e){if(x0===null)return;var dx=e.changedTouches[0].clientX-x0;if(Math.abs(dx)>50)go(i+(dx<0?1:-1));x0=null});});}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",tuInit);else tuInit();
+})();</script>';
         return $out;
     }
 

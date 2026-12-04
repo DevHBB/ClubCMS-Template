@@ -33,6 +33,7 @@ $blockCatalog = [
   'partners'       => ['label'=>'Partenaires / Sponsors',  'icon'=>'PTN', 'color'=>'#64748b','desc'=>'Logos de partenaires en grille',                     'cat'=>'Médias'],
   'map'            => ['label'=>'Carte / Localisation',    'icon'=>'MAP', 'color'=>'#f97316','desc'=>'Google Maps intégré',                                'cat'=>'Interactif'],
   'faq'            => ['label'=>"FAQ — Questions / Réponses",'icon'=>'?', 'color'=>'#06b6d4','desc'=>'Accordéon de questions fréquentes',                  'cat'=>'Interactif'],
+  'tutorial'       => ['label'=>'Tutoriel en images',      'icon'=>'TUTO','color'=>'#ea580c','desc'=>"Étapes avec capture d'écran et explication (accordéon ou pas à pas)", 'cat'=>'Interactif'],
   'accordion'      => ['label'=>'Accordéon',               'icon'=>'ACC', 'color'=>'#d97706','desc'=>'Sections repliables avec titre et contenu',          'cat'=>'Interactif'],
   'schedule'       => ['label'=>"Planning / Créneaux",     'icon'=>'CAL', 'color'=>'#3b82f6','desc'=>'Prochains créneaux du club',                          'cat'=>'Interactif'],
   'team'           => ['label'=>"Équipe",                  'icon'=>'EQP', 'color'=>'#ec4899','desc'=>'Présentation des membres du staff',                  'cat'=>'Interactif'],
@@ -160,6 +161,19 @@ foreach ($blockCatalog as $type => $def) {
 /* Bloc info-box */
 .be-ibox { border: 1px solid #e2e8f0; border-radius: 8px; padding: .875rem; background: #fafafa; }
 .be-ibox + .be-ibox { margin-top: .6rem; }
+.btn-add-child { display:block;width:100%;padding:.55rem 1rem;border:1.5px dashed #cbd5e1;border-radius:10px;background:#f8fafc;color:#475569;font:600 .85rem/1.2 inherit;cursor:pointer }
+.btn-add-child:hover { border-color:#ea580c;color:#ea580c;background:#fff7ed }
+.tu-item { display:grid; grid-template-columns: 28px 120px 1fr 30px; gap:.8rem; align-items:start; }
+.tu-num { width:28px;height:28px;border-radius:50%;background:#ea580c;color:#fff;font-weight:800;font-size:.85rem;display:grid;place-items:center;margin-top:.3rem }
+.tu-img { display:flex;flex-direction:column;gap:.4rem;align-items:stretch }
+.tu-img img { width:120px;height:200px;object-fit:cover;object-position:top;border-radius:12px;border:3px solid #0f172a;background:#0f172a }
+.tu-pick { display:block;text-align:center;padding:.45rem .5rem;border:1.5px dashed #cbd5e1;border-radius:8px;font-size:.75rem;font-weight:600;color:#475569;cursor:pointer;text-transform:none;letter-spacing:0 }
+.tu-pick:hover { border-color:#ea580c;color:#ea580c }
+.tu-pick input { display:none }
+.tu-acts { display:flex;flex-direction:column;gap:.25rem }
+.tu-acts button { width:28px;height:28px;border:1px solid #e2e8f0;border-radius:7px;background:#fff;cursor:pointer;color:#64748b;font-size:.95rem;line-height:1 }
+.tu-acts button:hover { color:#0f172a;border-color:#94a3b8 }
+@media (max-width: 700px) { .tu-item { grid-template-columns: 28px 1fr; } .tu-img, .tu-txt { grid-column: 2; } .tu-acts { grid-column: 2; flex-direction:row } }
 
 /* Ajout de bloc */
 .be-add-bar {
