@@ -716,10 +716,16 @@ $b = $block; // alias court
     <?php endforeach; ?>
   </div>
   <button type="button" onclick="beAddTuto('<?=$bi?>','<?=$p?>')" class="btn-add-child" style="margin-top:.5rem">+ Ajouter une étape</button>
-  <div class="be-row" style="margin-top:.75rem">
-    <div class="be-field"><label class="be-label">Bouton à la fin — texte (facultatif)</label><input type="text" name="<?=$p?>[btn_label]" class="be-input" value="<?=Helpers::e($b['btn_label']??'')?>" placeholder="Télécharger RIDERPASS"></div>
-    <div class="be-field"><label class="be-label">Bouton — lien</label><input type="text" name="<?=$p?>[btn_url]" class="be-input" value="<?=Helpers::e($b['btn_url']??'')?>" placeholder="https://apps.apple.com/…"></div>
+  <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#64748b;margin:1rem 0 .4rem">Boutons à la fin (facultatifs)</div>
+  <div class="be-row">
+    <div class="be-field"><label class="be-label">Bouton 1 — texte</label><input type="text" name="<?=$p?>[btn_label]" class="be-input" value="<?=Helpers::e($b['btn_label']??'')?>" placeholder="Télécharger sur iPhone"></div>
+    <div class="be-field"><label class="be-label">Bouton 1 — lien</label><input type="text" name="<?=$p?>[btn_url]" class="be-input" value="<?=Helpers::e($b['btn_url']??'')?>" placeholder="https://apps.apple.com/…"></div>
   </div>
+  <div class="be-row">
+    <div class="be-field"><label class="be-label">Bouton 2 — texte</label><input type="text" name="<?=$p?>[btn2_label]" class="be-input" value="<?=Helpers::e($b['btn2_label']??'')?>" placeholder="Télécharger sur Android"></div>
+    <div class="be-field"><label class="be-label">Bouton 2 — lien</label><input type="text" name="<?=$p?>[btn2_url]" class="be-input" value="<?=Helpers::e($b['btn2_url']??'')?>" placeholder="https://play.google.com/…"></div>
+  </div>
+  <p style="font-size:.75rem;color:#64748b;margin:.2rem 0 0">Un lien App Store et un lien Google Play ? Le visiteur voit en premier celui qui correspond à son téléphone.</p>
 
 <?php elseif ($type === 'accordion'): ?>
   <div class="be-field">

@@ -803,7 +803,9 @@ class BlockRenderer {
 /* liste */
 .tu-list{display:grid;gap:2.5rem}
 .tu-list .tu-row:nth-child(even) .tu-body{direction:rtl}.tu-list .tu-row:nth-child(even) .tu-body>*{direction:ltr}
-.tu-cta{margin-top:1.6rem;text-align:center}
+.tu-cta{margin-top:1.6rem;display:flex;flex-wrap:wrap;justify-content:center;gap:.75rem}
+.tu-cta a.alt{background:transparent;color:inherit!important;box-shadow:inset 0 0 0 2px var(--a)}
+.tu-cta a.mine{order:-1;background:var(--a);color:var(--accent-ink,#fff)!important;box-shadow:none}
 .tu-cta a{display:inline-flex;align-items:center;gap:.5rem;padding:.95rem 1.8rem;border-radius:999px;background:var(--a);color:var(--accent-ink,#fff)!important;text-decoration:none!important;font-weight:800}
 /* zoom */
 .tu-lb{position:fixed;inset:0;z-index:9990;background:rgba(5,10,18,.9);display:none;align-items:center;justify-content:center;padding:16px;cursor:zoom-out}
@@ -844,23 +846,30 @@ class BlockRenderer {
             }
             $out .= '</div>';
         }
-        $bl = trim((string)($b['btn_label'] ?? '')); $bu = trim((string)($b['btn_url'] ?? ''));
-        if ($bl !== '' && $bu !== '' && !preg_match('~^\s*javascript:~i', $bu)) {
+        $btns = '';
+        foreach ([['btn_label', 'btn_url'], ['btn2_label', 'btn2_url']] as $k => [$lk, $uk]) {
+            $bl = trim((string)($b[$lk] ?? '')); $bu = trim((string)($b[$uk] ?? ''));
+            if ($bl === '' || $bu === '' || preg_match('~^\s*(javascript|data):~i', $bu)) continue;
             $ext = preg_match('~^https?://~i', $bu);
-            $out .= '<div class="tu-cta"><a href="' . htmlspecialchars($ext ? $bu : u($bu)) . '"' . ($ext ? ' target="_blank" rel="noopener"' : '') . '>' . htmlspecialchars($bl) . Theme::icon('arrow', 18) . '</a></div>';
+            $os  = preg_match('~apps\.apple\.com|itunes\.apple~i', $bu) ? 'ios' : (preg_match('~play\.google\.com|android~i', $bu) ? 'android' : '');
+            $btns .= '<a href="' . htmlspecialchars($ext ? $bu : u($bu)) . '"' . ($ext ? ' target="_blank" rel="noopener"' : '') . ($os ? ' data-os="' . $os . '"' : '') . ($k ? ' class="alt"' : '') . '>'
+                   . Theme::icon($os ? 'download' : 'arrow', 18) . htmlspecialchars($bl) . '</a>';
         }
+        if ($btns !== '') $out .= '<div class="tu-cta">' . $btns . '</div>';
         $out .= '</section></div>';
         // Zoom + navigation (une seule fois par page)
         if (self::$tuN === 1) $out .= '<div class="tu-lb" id="tu-lb" aria-hidden="true"><img alt=""></div><script>(function(){
 var lb=document.getElementById("tu-lb");
 document.addEventListener("click",function(e){var s=e.target.closest(".tu-shot");if(s){lb.querySelector("img").src=s.dataset.zoom;lb.classList.add("on");return;}if(e.target.closest("#tu-lb"))lb.classList.remove("on");});
 document.addEventListener("keydown",function(e){if(e.key==="Escape")lb.classList.remove("on");});
+var os=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)?"ios":(/Android/i.test(navigator.userAgent)?"android":"");
+function tuOs(){if(!os)return;document.querySelectorAll(".tu-cta").forEach(function(c){var m=c.querySelector("a[data-os=\""+os+"\"]");if(!m)return;c.querySelectorAll("a").forEach(function(a){a.classList.toggle("alt",a!==m);a.classList.toggle("mine",a===m);});});}
 document.addEventListener("toggle",function(e){var d=e.target;if(!d.classList||!d.classList.contains("tu-it")||!d.open)return;d.parentNode.querySelectorAll(".tu-it[open]").forEach(function(o){if(o!==d)o.open=false});var t=d.getBoundingClientRect().top;if(t<90)window.scrollBy({top:t-110,behavior:"smooth"});},true);
 function tuInit(){document.querySelectorAll(".tu-st:not([data-ok])").forEach(function(st){st.dataset.ok=1;var p=st.querySelectorAll(".tu-pane"),d=st.querySelectorAll(".tu-dots button"),pr=st.querySelector(".tu-prev"),nx=st.querySelector(".tu-next"),c=st.querySelector(".tu-c"),bar=st.querySelector(".tu-prog i"),i=0,n=p.length,x0=null;
 function go(k){i=Math.max(0,Math.min(n-1,k));p.forEach(function(e,j){e.classList.toggle("on",j===i)});d.forEach(function(e,j){e.classList.toggle("on",j===i)});c.textContent=i+1;bar.style.width=((i+1)/n*100)+"%";pr.disabled=i===0;nx.disabled=i===n-1;var t=st.getBoundingClientRect().top;if(t<90)window.scrollBy({top:t-110,behavior:"smooth"});}
 pr.onclick=function(){go(i-1)};nx.onclick=function(){go(i+1)};d.forEach(function(e,j){e.onclick=function(){go(j)}});
 st.addEventListener("touchstart",function(e){x0=e.touches[0].clientX},{passive:true});st.addEventListener("touchend",function(e){if(x0===null)return;var dx=e.changedTouches[0].clientX-x0;if(Math.abs(dx)>50)go(i+(dx<0?1:-1));x0=null});});}
-if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",tuInit);else tuInit();
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){tuInit();tuOs()});else{tuInit();tuOs();}
 })();</script>';
         return $out;
     }
