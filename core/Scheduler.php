@@ -22,8 +22,7 @@ class Scheduler
             }
         } catch (Throwable $e) { return; }
         register_shutdown_function(function () {
-            if (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
-            @ignore_user_abort(true);
+            Helpers::afterResponse();
             @set_time_limit(120);
             Scheduler::run();
         });
@@ -55,6 +54,8 @@ class Scheduler
         $log = [];
         try { $log[] = 'Rappels : ' . self::reminders() . ' email(s)'; } catch (Throwable $e) { error_log('Rappels auto : ' . $e->getMessage()); }
         try { $b = self::autoBackup(); if ($b) $log[] = 'Sauvegarde : ' . $b; } catch (Throwable $e) { error_log('Sauvegarde auto : ' . $e->getMessage()); }
+        // News de l'accueil : publications faites directement sur Facebook / Instagram
+        try { if (class_exists('News') && News::importOn()) { $n = News::sync(); if ($n) $log[] = 'News importées : ' . $n; } } catch (Throwable $e) { error_log('News auto : ' . $e->getMessage()); }
         try { Config::set('sched_last_run', date('Y-m-d H:i:s'), 'system'); } catch (Throwable $e) {}
         return $log;
     }

@@ -258,6 +258,18 @@ class Helpers {
         if (class_exists('Security')) @file_put_contents($ht, Security::UPLOAD_HTACCESS);
     }
 
+    /**
+     * Fin de page : envoie la page au visiteur tout de suite et libère sa session,
+     * pour que les tâches lancées ensuite (synchronisations…) ne le fassent pas attendre.
+     */
+    public static function afterResponse(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) @session_write_close();
+        @ignore_user_abort(true);
+        if (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
+        elseif (function_exists('litespeed_finish_request')) @litespeed_finish_request();
+    }
+
     /** Adresse de retour sûre (même site uniquement) — évite les redirections vers un site externe */
     /** Inscriptions ouvertes ? (Admin > Paramètres) */
     public static function registerOpen(): bool {

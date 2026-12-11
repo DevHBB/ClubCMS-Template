@@ -39,7 +39,8 @@ class News
         if ((int)Config::get('news_last_sync', 0) > time() - 600) return;
         Config::set('news_last_sync', (string)time(), 'social');
         register_shutdown_function(function () {
-            if (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
+            Helpers::afterResponse();
+            @set_time_limit(60);
             try { News::sync(); } catch (Throwable $e) { error_log('News : ' . $e->getMessage()); }
         });
     }

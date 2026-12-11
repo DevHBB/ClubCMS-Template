@@ -95,6 +95,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['publish'])) {
 }
 
 // ── Commentaires / messages (appels AJAX) ──────────────────────
+// Appels en arrière-plan : on libère la session tout de suite, pour ne pas bloquer les autres pages pendant qu'on attend Facebook
+if (array_intersect(['comments', 'pics', 'thread', 'reach', 'unread'], array_keys($_GET)) && $_SERVER['REQUEST_METHOD'] === 'GET') @session_write_close();
+if (isset($_GET['unread'])) {
+    if (Meta::connected()) Config::set('meta_unread_cache', json_encode(['n' => Meta::unread(), 't' => time()]), 'social'); // une seule actualisation à la fois
+    Helpers::json(['ok' => true, 'n' => Meta::connected() ? Meta::refreshUnread() : 0]);
+}
 if (isset($_GET['comments']) && Meta::connected()) {
     [$net, $pid] = array_pad(explode(':', (string)$_GET['comments'], 2), 2, '');
     try { Helpers::json(['ok' => true, 'items' => Meta::comments($net === 'ig' ? 'ig' : 'fb', $pid)]); } catch (Throwable $e) { Helpers::json(['ok' => false, 'error' => Meta::human($e->getMessage())]); }

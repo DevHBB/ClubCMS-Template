@@ -147,28 +147,91 @@ class Meta
      * $targets : fb, ig ; $kind : post | story | reel ; $images : URLs publiques (JPEG) ; $video : URL publique (MP4)
      * Renvoie [cible => ['ok'=>bool,'msg'=>string,'url'=>?string]]
      */
+    /**
+     * Fichier du site correspondant à une adresse (photos / vidéos préparées dans assets/uploads/social).
+     * Les fichiers sont envoyés directement à Facebook : il n'a pas besoin de venir les chercher sur le site
+     * (certains hébergeurs bloquent les robots de Facebook / Instagram).
+     */
+    private static function localFile(string $url): ?string
+    {
+        if (!preg_match('~/assets/uploads/social/([A-Za-z0-9_.\-]+)$~', parse_url($url, PHP_URL_PATH) ?? '', $m)) return null;
+        $f = CC_ROOT . '/assets/uploads/social/' . $m[1];
+        return is_file($f) ? $f : null;
+    }
+
+    /** Photo vers Facebook : envoi direct du fichier si possible, sinon par adresse */
+    private static function fbPhoto(string $img, array $params): array
+    {
+        $pid = self::pageId();
+        $f = self::localFile($img);
+        if ($f) return self::postFile("/$pid/photos", $params, 'source', $f, 'image/jpeg');
+        return self::post("/$pid/photos", $params + ['url' => $img]);
+    }
+
+    /**
+     * Adresse d'une photo qu'Instagram pourra toujours récupérer : la photo est d'abord déposée (non publiée)
+     * sur la page Facebook, puis Instagram la prend sur les serveurs de Facebook.
+     */
+    private static function igImage(string $img): string
+    {
+        if (!self::localFile($img)) return $img;
+        try {
+            $ph = self::fbPhoto($img, ['published' => 'false']);
+            $r = self::get('/' . ($ph['id'] ?? ''), ['fields' => 'images']);
+            $best = '';
+            $w = 0;
+            foreach ($r['images'] ?? [] as $i) if ((int)($i['width'] ?? 0) > $w && !empty($i['source'])) { $w = (int)$i['width']; $best = (string)$i['source']; }
+            if ($best !== '') return $best;
+        } catch (Throwable $e) { error_log('Meta igImage : ' . $e->getMessage()); }
+        return $img;
+    }
+
+    /** Vidéo Facebook en 3 temps (reel ou story vidéo) : réservation, envoi du fichier, publication */
+    private static function fbVideoFlow(string $edge, string $video, array $finish): array
+    {
+        $pid = self::pageId();
+        $f = self::localFile($video);
+        $st = self::post("/$pid/$edge", ['upload_phase' => 'start']);
+        $vid = (string)($st['video_id'] ?? '');
+        if ($vid === '') throw new RuntimeException('Facebook n\'a pas accepté la vidéo.');
+        $up = (string)($st['upload_url'] ?? ('https://rupload.facebook.com/video-upload/' . substr(self::GRAPH, strrpos(self::GRAPH, '/') + 1) . '/' . $vid));
+        if ($f) self::rupload($up, $f);
+        else self::rupload($up, null, ['file_url: ' . $video]);
+        return self::post("/$pid/$edge", ['upload_phase' => 'finish', 'video_id' => $vid] + $finish) + ['video_id' => $vid];
+    }
+
     public static function publish(array $targets, string $kind, string $text, array $images = [], string $video = '', string $link = ''): array
     {
+        @set_time_limit(300);
         $res = [];
         $pid = self::pageId(); $ig = self::igId();
         if (in_array('fb', $targets, true)) {
             try {
                 if ($kind === 'story') {
-                    if (!$images) throw new RuntimeException('Une story Facebook a besoin d\'une photo.');
-                    $ph = self::post("/$pid/photos", ['url' => $images[0], 'published' => 'false']);
-                    self::post("/$pid/photo_stories", ['photo_id' => $ph['id'] ?? '']);
+                    if ($video !== '') {
+                        self::fbVideoFlow('video_stories', $video, []);
+                    } else {
+                        if (!$images) throw new RuntimeException('Une story a besoin d\'une photo ou d\'une vidéo.');
+                        $ph = self::fbPhoto($images[0], ['published' => 'false']);
+                        self::post("/$pid/photo_stories", ['photo_id' => $ph['id'] ?? '']);
+                    }
                     $res['fb'] = ['ok' => true, 'msg' => 'Story publiée sur Facebook'];
-                } elseif ($kind === 'reel' || $video !== '') {
-                    if ($video === '') throw new RuntimeException('Ajoutez une vidéo.');
-                    $r = self::post("/$pid/videos", ['file_url' => $video, 'description' => $text]);
-                    $res['fb'] = ['ok' => true, 'msg' => 'Vidéo envoyée sur Facebook (mise en ligne dans quelques minutes)', 'id' => $r['id'] ?? ''];
+                } elseif ($kind === 'reel') {
+                    if ($video === '') throw new RuntimeException('Un reel a besoin d\'une vidéo.');
+                    $r = self::fbVideoFlow('video_reels', $video, ['video_state' => 'PUBLISHED', 'description' => $text]);
+                    $res['fb'] = ['ok' => true, 'msg' => 'Reel envoyé sur Facebook (visible dans quelques minutes)', 'id' => $r['post_id'] ?? $r['video_id'] ?? ''];
+                } elseif ($video !== '') {
+                    $f = self::localFile($video);
+                    $r = $f ? self::postFile("/$pid/videos", ['description' => $text], 'source', $f, 'video/mp4')
+                            : self::post("/$pid/videos", ['file_url' => $video, 'description' => $text]);
+                    $res['fb'] = ['ok' => true, 'msg' => 'Vidéo envoyée sur Facebook (visible dans quelques minutes)', 'id' => $r['id'] ?? ''];
                 } elseif (count($images) > 1) {
                     $ids = [];
-                    foreach (array_slice($images, 0, 10) as $u) { $ph = self::post("/$pid/photos", ['url' => $u, 'published' => 'false']); $ids[] = ['media_fbid' => $ph['id'] ?? '']; }
+                    foreach (array_slice($images, 0, 10) as $u) { $ph = self::fbPhoto($u, ['published' => 'false']); $ids[] = ['media_fbid' => $ph['id'] ?? '']; }
                     $r = self::post("/$pid/feed", ['message' => $text, 'attached_media' => json_encode($ids)] + ($link ? ['link' => $link] : []));
                     $res['fb'] = ['ok' => true, 'msg' => 'Publié sur Facebook', 'id' => $r['id'] ?? ''];
                 } elseif ($images) {
-                    $r = self::post("/$pid/photos", ['url' => $images[0], 'caption' => trim($text . ($link ? "\n\n" . $link : ''))]);
+                    $r = self::fbPhoto($images[0], ['caption' => trim($text . ($link ? "\n\n" . $link : ''))]);
                     $res['fb'] = ['ok' => true, 'msg' => 'Publié sur Facebook', 'id' => $r['post_id'] ?? $r['id'] ?? ''];
                 } else {
                     $r = self::post("/$pid/feed", ['message' => $text] + ($link ? ['link' => $link] : []));
@@ -180,27 +243,39 @@ class Meta
             try {
                 if ($ig === '') throw new RuntimeException('Aucun compte Instagram professionnel n\'est relié à la page Facebook.');
                 $caption = trim($text . ($link ? "\n\n" . $link : ''));
+                $vf = $video !== '' ? self::localFile($video) : null;
+                // Vidéo : envoi direct du fichier à Instagram (envoi « en plusieurs morceaux » prévu par Meta)
+                $igVideo = function (array $p) use ($ig, $video, $vf): array {
+                    if ($vf) {
+                        $c = self::post("/$ig/media", $p + ['upload_type' => 'resumable']);
+                        if (empty($c['uri'])) throw new RuntimeException('Instagram n\'a pas accepté la vidéo.');
+                        self::rupload((string)$c['uri'], $vf);
+                        return $c;
+                    }
+                    return self::post("/$ig/media", $p + ['video_url' => $video]);
+                };
                 if ($kind === 'story') {
                     if (!$images && $video === '') throw new RuntimeException('Une story a besoin d\'une photo ou d\'une vidéo.');
-                    $c = self::post("/$ig/media", $video !== '' ? ['media_type' => 'STORIES', 'video_url' => $video] : ['media_type' => 'STORIES', 'image_url' => $images[0]]);
+                    $c = $video !== '' ? $igVideo(['media_type' => 'STORIES']) : self::post("/$ig/media", ['media_type' => 'STORIES', 'image_url' => self::igImage($images[0])]);
                 } elseif ($kind === 'reel' || $video !== '') {
                     if ($video === '') throw new RuntimeException('Un reel a besoin d\'une vidéo.');
-                    $c = self::post("/$ig/media", ['media_type' => 'REELS', 'video_url' => $video, 'caption' => $caption]);
+                    $c = $igVideo(['media_type' => 'REELS', 'caption' => $caption]);
                 } elseif (count($images) > 1) {
                     $kids = [];
-                    foreach (array_slice($images, 0, 10) as $u) { $k = self::post("/$ig/media", ['image_url' => $u, 'is_carousel_item' => 'true']); $kids[] = $k['id'] ?? ''; }
+                    foreach (array_slice($images, 0, 10) as $u) { $k = self::post("/$ig/media", ['image_url' => self::igImage($u), 'is_carousel_item' => 'true']); $kids[] = $k['id'] ?? ''; }
                     $c = self::post("/$ig/media", ['media_type' => 'CAROUSEL', 'children' => implode(',', $kids), 'caption' => $caption]);
                 } elseif ($images) {
-                    $c = self::post("/$ig/media", ['image_url' => $images[0], 'caption' => $caption]);
+                    $c = self::post("/$ig/media", ['image_url' => self::igImage($images[0]), 'caption' => $caption]);
                 } else {
-                    throw new RuntimeException('Instagram n\'accepte pas les publications sans photo ni vidéo.');
+                    throw new RuntimeException('Sur Instagram, une publication a toujours une photo ou une vidéo : ajoutez-en une (le texte devient la légende).');
                 }
                 $cid = (string)($c['id'] ?? '');
-                // Les vidéos doivent être traitées par Instagram avant publication
-                for ($i = 0; $i < 20; $i++) {
-                    $s = self::get("/$cid", ['fields' => 'status_code']);
-                    if (($s['status_code'] ?? 'FINISHED') === 'FINISHED') break;
-                    if (($s['status_code'] ?? '') === 'ERROR') throw new RuntimeException('Instagram n\'a pas pu traiter le fichier.');
+                // Les vidéos doivent être traitées par Instagram avant publication (jusqu'à 2 min)
+                for ($i = 0; $i < 40; $i++) {
+                    $s = self::get("/$cid", ['fields' => 'status_code,status']);
+                    $sc = $s['status_code'] ?? 'FINISHED';
+                    if ($sc === 'FINISHED') break;
+                    if ($sc === 'ERROR' || $sc === 'EXPIRED') throw new RuntimeException('Instagram n\'a pas pu traiter le fichier' . (!empty($s['status']) ? ' (' . $s['status'] . ')' : '') . '. Vérifiez le format : MP4 (H.264), vertical 9:16, 3 à 90 s.');
                     sleep(3);
                 }
                 $r = self::post("/$ig/media_publish", ['creation_id' => $cid]);
@@ -374,20 +449,20 @@ class Meta
         return $out;
     }
 
-    /** Nombre de conversations non lues (Messenger + Instagram) : valeur en cache, mise à jour après l'affichage, au plus toutes les 5 min */
+    /** Nombre de conversations non lues (Messenger + Instagram), en cache (le navigateur le fait actualiser en arrière-plan) */
     public static function unread(): int
     {
         if (!self::connected()) return 0;
         $c = json_decode((string)Config::get('meta_unread_cache', ''), true);
-        $val = (int)($c['n'] ?? 0);
-        if (($c['t'] ?? 0) < time() - 300) {
-            Config::set('meta_unread_cache', json_encode(['n' => $val, 't' => time()]), 'social');
-            register_shutdown_function(function () {
-                if (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
-                Meta::refreshUnread();
-            });
-        }
-        return $val;
+        return (int)($c['n'] ?? 0);
+    }
+
+    /** Le compteur a plus de 5 minutes : la page demande au navigateur de l'actualiser (sans faire attendre l'affichage) */
+    public static function unreadStale(): bool
+    {
+        if (!self::connected()) return false;
+        $c = json_decode((string)Config::get('meta_unread_cache', ''), true);
+        return (int)($c['t'] ?? 0) < time() - 300;
     }
 
     public static function refreshUnread(): int
@@ -484,10 +559,51 @@ class Meta
         return self::http('POST', self::GRAPH . $path, http_build_query($data));
     }
 
-    private static function http(string $method, string $url, ?string $body): array
+    /** Envoi d'un fichier (formulaire multipart) */
+    private static function postFile(string $path, array $data, string $field, string $file, string $mime): array
+    {
+        $tok = self::pageToken();
+        if ($tok === '') throw new RuntimeException('Page Facebook non connectée');
+        $data['access_token'] = $tok;
+        $data['appsecret_proof'] = hash_hmac('sha256', $tok, self::appSecret());
+        $data[$field] = new CURLFile($file, $mime, basename($file));
+        return self::http('POST', self::GRAPH . $path, $data, 300);
+    }
+
+    /** Envoi brut d'un fichier vers les serveurs d'upload de Meta (vidéos) */
+    private static function rupload(string $url, ?string $file, array $headers = []): array
+    {
+        if (!preg_match('~^https://rupload\.facebook\.com/~', $url)) throw new RuntimeException('Adresse d\'envoi inattendue');
+        $tok = self::pageToken();
+        $h = array_merge(['Authorization: OAuth ' . $tok, 'offset: 0'], $headers);
+        $ch = curl_init($url);
+        $opts = [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 600, CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_SSL_VERIFYPEER => true, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS];
+        if ($file !== null) {
+            $size = filesize($file);
+            $fh = fopen($file, 'rb');
+            $h[] = 'file_size: ' . $size; $h[] = 'Content-Type: application/octet-stream'; $h[] = 'Content-Length: ' . $size;
+            $opts[CURLOPT_UPLOAD] = true; $opts[CURLOPT_CUSTOMREQUEST] = 'POST'; $opts[CURLOPT_INFILE] = $fh; $opts[CURLOPT_INFILESIZE] = $size;
+        } else {
+            $opts[CURLOPT_POSTFIELDS] = '';
+        }
+        $opts[CURLOPT_HTTPHEADER] = $h;
+        curl_setopt_array($ch, $opts);
+        $out = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
+        if (isset($fh) && is_resource($fh)) fclose($fh);
+        if ($out === false) throw new RuntimeException('Réseau : ' . $err);
+        $j = json_decode((string)$out, true);
+        if ($code >= 400 || isset($j['error']) || (isset($j['success']) && !$j['success'])) {
+            $m = $j['error']['message'] ?? $j['debug_info']['message'] ?? ('HTTP ' . $code);
+            throw new RuntimeException('Envoi du fichier refusé : ' . $m);
+        }
+        return is_array($j) ? $j : [];
+    }
+
+    private static function http(string $method, string $url, $body, int $timeout = 60): array
     {
         $ch = curl_init($url);
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_TIMEOUT => 60, CURLOPT_CONNECTTIMEOUT => 8,
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 8,
             CURLOPT_SSL_VERIFYPEER => true, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_HTTPHEADER => ['Accept: application/json']]);
         if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
         $out = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);

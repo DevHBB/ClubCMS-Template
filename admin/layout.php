@@ -406,6 +406,16 @@ window.addEventListener('resize',function(){
   .at-wrap:has(.at-cards){overflow:visible;background:none;border:0;box-shadow:none}
 }
 </style>
+<?php if (class_exists('Meta') && Auth::isAdmin() && Meta::unreadStale()): ?>
+<script>/* Compteur de messages non lus : actualisé en arrière-plan, sans ralentir la page */
+fetch(<?=json_encode(u('/admin/social?unread=1'))?>,{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){
+  if(!j||typeof j.n!=='number')return;
+  var l=[].filter.call(document.querySelectorAll('a.admin-nav-item'),function(x){return /admin\/social$/.test(x.getAttribute('href'))})[0];
+  if(!l)return; var b=l.querySelector('.adm-nb');
+  if(j.n>0){if(!b){b=document.createElement('i');b.className='adm-nb';l.appendChild(b)}b.textContent=j.n>99?'99+':j.n}else if(b)b.remove();
+}).catch(function(){});
+</script>
+<?php endif; ?>
 <script>
 /* Libellés des colonnes recopiés sur chaque case (affichage en fiches sur téléphone) */
 (function(){
