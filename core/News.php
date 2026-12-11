@@ -14,7 +14,7 @@ class News
         $fb = $ids['fb'] ?? null; $ig = $ids['ig'] ?? null;
         return (int)Database::insert("INSERT INTO cc_news (text, image, video, link, fb_id, ig_id, fb_url, ig_url, published_at, created_at) VALUES (?,?,?,?,?,?,?,?,NOW(),NOW())", [
             mb_substr(trim($text), 0, 5000), $image, $video, $link, $fb ?: null, $ig ?: null,
-            $fb ? 'https://www.facebook.com/' . rawurlencode((string)$fb) : null, $ids['ig_url'] ?? null,
+            $fb ? 'https://www.facebook.com/' . rawurlencode((string)$fb) : null, self::cleanUrl((string)($ids['ig_url'] ?? '')),
         ]);
     }
 

@@ -389,4 +389,36 @@ window.addEventListener('resize',function(){
   nav.querySelectorAll('a').forEach(function(a){a.addEventListener('click',save);});
 })();
 </script>
+<style>
+/* Téléphone : chaque ligne de tableau devient une fiche lisible (plus besoin de défiler sur le côté) */
+@media (max-width:640px){
+  .at.at-cards{min-width:0;width:100%}
+  .at.at-cards thead{display:none}
+  .at.at-cards,.at.at-cards tbody,.at.at-cards tr,.at.at-cards td{display:block;width:100%}
+  .at.at-cards tr{background:#fff;border:1px solid #e5e9f0;border-radius:14px;padding:.55rem .8rem;margin:0 0 .6rem}
+  .at.at-cards tr:hover td{background:none}
+  .at.at-cards td{display:flex;align-items:center;justify-content:space-between;gap:.8rem;border:0;padding:.32rem 0;font-size:.85rem;white-space:normal;text-align:right;min-height:0}
+  .at.at-cards td[data-l]::before{content:attr(data-l);font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#94a3b8;text-align:left;flex:none;max-width:45%}
+  .at.at-cards td:not([data-l]),.at.at-cards td[colspan]{justify-content:flex-start;text-align:left}
+  .at.at-cards td:empty{display:none}
+  .at.at-cards td>*{max-width:100%}
+  .at-wrap:has(.at-cards){overflow:visible;background:none;border:0;box-shadow:none}
+}
+</style>
+<script>
+/* Libellés des colonnes recopiés sur chaque case (affichage en fiches sur téléphone) */
+(function(){
+  document.querySelectorAll('table.at').forEach(function(t){
+    var hs=[].map.call(t.querySelectorAll('thead th'),function(h){return h.textContent.trim()});
+    if(!hs.length) return;
+    t.classList.add('at-cards');
+    t.querySelectorAll('tbody tr').forEach(function(tr){
+      var i=0;[].forEach.call(tr.children,function(td){
+        if(td.hasAttribute('colspan')&&+td.getAttribute('colspan')>1){i+=+td.getAttribute('colspan');return}
+        var l=hs[i++]; if(l&&!td.hasAttribute('data-l')) td.setAttribute('data-l',l);
+      });
+    });
+  });
+})();
+</script>
 </body></html>

@@ -5,14 +5,14 @@
 Auth::require('admin');
 
 // ── Marquer message comme lu ──────────────────────────────────
-if (isset($_GET['read']) && (int)$_GET['read']) {
-    try { Database::run("UPDATE cc_contact_messages SET read_at=NOW() WHERE id=?", [(int)$_GET['read']]); } catch(Exception $e) {}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (int)($_POST['read_msg'] ?? 0)) {
+    try { Database::run("UPDATE cc_contact_messages SET read_at=NOW() WHERE id=?", [(int)$_POST['read_msg']]); } catch(Exception $e) {}
     Helpers::redirect(u('/admin/contact?tab=messages'));
 }
 
 // ── Supprimer message ─────────────────────────────────────────
-if (isset($_GET['delete_msg']) && (int)$_GET['delete_msg']) {
-    try { Database::run("DELETE FROM cc_contact_messages WHERE id=?", [(int)$_GET['delete_msg']]); } catch(Exception $e) {}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (int)($_POST['delete_msg'] ?? 0)) {
+    try { Database::run("DELETE FROM cc_contact_messages WHERE id=?", [(int)$_POST['delete_msg']]); } catch(Exception $e) {}
     Helpers::redirect(u('/admin/contact?tab=messages'));
 }
 
@@ -180,11 +180,10 @@ catch(Exception $e) { $msgs = []; }
     <div style="display:flex;gap:.5rem;margin-top:.75rem;flex-wrap:wrap">
       <a href="mailto:<?=Helpers::e($msg['email'])?>" class="btn btn-primary btn-sm">↩️ Répondre par email</a>
       <?php if(!$msg['read_at']): ?>
-      <a href="<?=u('/admin/contact?tab=messages&read='.$msg['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('check',16)?> Marquer comme lu</a>
+      <form method="post" style="display:inline"><?=Auth::csrfField()?><button type="submit" name="read_msg" value="<?=(int)$msg['id']?>" class="btn btn-ghost btn-sm"><?=Theme::icon('check',16)?> Marquer comme lu</button></form>
       <?php endif; ?>
-      <a href="<?=u('/admin/contact?tab=messages&delete_msg='.$msg['id'])?>"
-        class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca"
-        onclick="return confirm('Supprimer ce message ?')"><?=Theme::icon('trash',16)?> Supprimer</a>
+      <form method="post" style="display:inline" onsubmit="return confirm('Supprimer ce message ?')"><?=Auth::csrfField()?><button type="submit" name="delete_msg" value="<?=(int)$msg['id']?>"
+        class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca"><?=Theme::icon('trash',16)?> Supprimer</button></form>
     </div>
   </div>
   <?php endforeach; ?>

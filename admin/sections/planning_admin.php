@@ -977,7 +977,7 @@ function removeOptRow(btn) {
 
 function addCritOpt() {
   var c = document.getElementById('crit-options');
-  if (!c) { alert('Erreur: conteneur options introuvable'); return; }
+  if (!c) return;
   var row = document.createElement('div');
   row.style.cssText = 'display:flex;gap:.4rem;align-items:center;margin-bottom:.4rem';
   var colorIn = document.createElement('input');

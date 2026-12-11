@@ -408,7 +408,7 @@ function angleForName(winnerName) {
 
 function startDraw() {
   if (spinning) return;
-  if (!NAMES.length) { alert('❌ Aucun participant.'); return; }
+  if (!NAMES.length) { Toast.show('Aucun participant.', 'error'); return; }
   spinning = true;
   var btn = document.getElementById('draw-btn');
   if (btn) btn.disabled = true;
@@ -429,7 +429,7 @@ function startDraw() {
     })
     .then(function(d) {
       if (d.error) {
-        alert('❌ ' + d.error);
+        Toast.show(d.error, 'error');
         spinning = false;
         if (btn) btn.disabled = false;
         return;
@@ -467,7 +467,7 @@ function startDraw() {
       requestAnimationFrame(anim);
     })
     .catch(function(e) {
-      alert('Erreur : ' + e.message);
+      Toast.show('Erreur : ' + e.message, 'error');
       spinning = false;
       if (btn) btn.disabled = false;
     });

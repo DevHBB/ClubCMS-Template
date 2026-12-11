@@ -177,8 +177,15 @@ ob_start(); ?>
 
 <div class="so-accounts">
   <div class="so-acc"><span class="so-lg" style="background:#1877f2"><?=OAuth::logo('facebook', 26)?></span><div><b>Page Facebook</b><span><?=Meta::connected() ? Helpers::e(Meta::pageName()) : 'Non connectée'?></span></div><em class="<?=Meta::connected() ? 'ok' : ''?>"><?=Meta::connected() ? 'Connectée' : 'À connecter'?></em></div>
-  <div class="so-acc"><span class="so-lg so-ig"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="#fff" stroke="none"/></svg></span><div><b>Instagram</b><span><?=Meta::igName() ? '@' . Helpers::e(Meta::igName()) : (Meta::connected() ? 'Aucun compte pro relié à la page' : 'Non connecté')?></span></div><em class="<?=Meta::igId() ? 'ok' : ''?>"><?=Meta::igId() ? 'Connecté' : 'À connecter'?></em></div>
+  <div class="so-acc"><span class="so-lg so-ig"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="#fff" stroke="none"/></svg></span><div><b>Instagram</b><?php $igOk = Meta::connected() && Meta::igId(); ?><span><?=$igOk && Meta::igName() ? '@' . Helpers::e(Meta::igName()) : (Meta::connected() ? 'Aucun compte pro relié à la page' : 'Non connecté')?></span></div><em class="<?=$igOk ? 'ok' : ''?>"><?=$igOk ? 'Connecté' : 'À connecter'?></em></div>
 </div>
+
+<?php if (!Meta::connected() && $tab !== 'reglages'): ?>
+<div class="so-link">
+  <div><b>Facebook et Instagram ne sont pas encore reliés au site</b><span>À faire une seule fois (environ 10 minutes). En attendant, vous pouvez déjà publier des news sur le site.</span></div>
+  <a href="<?=u('/admin/social?tab=reglages')?>" class="btn btn-primary"><?=Theme::icon('share', 17)?> Relier Facebook et Instagram</a>
+</div>
+<?php endif; ?>
 
 <div class="so-tabs">
   <?php foreach (['publier' => 'Publier', 'news' => 'News du site', 'publications' => 'Publications et commentaires', 'messages' => 'Messages', 'auto' => 'Réponses automatiques', 'reglages' => 'Connexion'] as $tk => $tl): ?>
@@ -365,6 +372,8 @@ ob_start(); ?>
 <style>
 .so-card{background:#fff;border:1px solid #e5e9f0;border-radius:20px;padding:1.3rem 1.4rem;margin-bottom:1.1rem}
 .so-card h2{font-size:1.15rem;margin:0 0 .8rem}
+.so-link{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;background:#eff6ff;border:1px solid #bfdbfe;border-radius:18px;padding:1rem 1.2rem;margin:0 0 1rem}
+.so-link b{display:block;color:#1e3a8a}.so-link span{color:#475569;font-size:.88rem}
 .so-accounts{display:grid;grid-template-columns:1fr 1fr;gap:.9rem;margin:0 0 1rem}
 .so-acc{display:flex;align-items:center;gap:.8rem;background:#fff;border:1px solid #e5e9f0;border-radius:18px;padding:.9rem 1rem}
 .so-acc b{display:block}.so-acc span{color:#64748b;font-size:.88rem}
@@ -444,6 +453,14 @@ ob_start(); ?>
 .ess-sw{appearance:none;-webkit-appearance:none;width:58px;height:32px;border-radius:999px;background:#cbd5e1;position:relative;flex:none;cursor:pointer;transition:background .2s;margin:0}
 .ess-sw:after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .2s}
 .ess-sw:checked{background:#16a34a}.ess-sw:checked:after{left:30px}
+@media (max-width:640px){
+  .so-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -.5rem 1rem;padding:0 .5rem .2rem;scroll-snap-type:x proximity}
+  .so-tabs::-webkit-scrollbar{display:none}.so-tabs a{flex:none;white-space:nowrap;font-size:.85rem;padding:.5rem .85rem;scroll-snap-align:start}
+  .so-accounts{grid-template-columns:1fr 1fr!important;gap:.5rem}.so-acc{padding:.6rem;gap:.5rem;flex-wrap:wrap}.so-acc .so-lg{width:34px;height:34px}.so-acc span{font-size:.78rem}.so-acc em{margin-left:0}
+  .so-kinds{grid-template-columns:repeat(3,1fr)!important;gap:.4rem}.so-kind span{display:none}
+  .so-where{flex-direction:column}.so-chk{width:100%}
+  .so-link .btn,.so-go{width:100%;justify-content:center}
+}
 @media (max-width:900px){.so-accounts,.so-grid,.so-kinds,.so-inbox,.ess-oform,.so-rule{grid-template-columns:1fr}.so-list{border-right:0;border-bottom:1px solid #e5e9f0;max-height:260px}}
 </style>
 <script>

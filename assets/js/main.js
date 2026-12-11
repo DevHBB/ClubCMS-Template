@@ -57,23 +57,71 @@ async function apiRequest(url, method = 'GET', data = null) {
   return res.json();
 }
 
-// ── Confirmation ──────────────────────────────────────────────
+// ── Confirmation (fenêtre du site, à la place de la boîte grise du navigateur) ──
 function confirm_action(message, callback) {
+  const danger = /supprim|effac|retir|annul|bann|refus|vider|d[ée]connect|d[ée]tach|rembours/i.test(message);
   const modal = document.createElement('div');
-  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9998;display:flex;align-items:center;justify-content:center;padding:1rem';
-  modal.innerHTML = `
-    <div style="background:#fff;border-radius:12px;padding:2rem;max-width:400px;width:100%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3)">
-      <p style="font-size:1rem;margin-bottom:1.5rem;color:#1e293b">${ccEsc(message)}</p>
-      <div style="display:flex;gap:1rem;justify-content:center">
-        <button id="modal-cancel" style="padding:.6rem 1.5rem;border:1.5px solid #e2e8f0;border-radius:6px;background:#fff;cursor:pointer;font-size:.9rem">Annuler</button>
-        <button id="modal-confirm" style="padding:.6rem 1.5rem;border:none;border-radius:6px;background:#dc2626;color:#fff;cursor:pointer;font-size:.9rem;font-weight:600">Confirmer</button>
-      </div>
-    </div>`;
+  modal.className = 'cc-confirm';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:10050;display:flex;align-items:center;justify-content:center;padding:1rem;animation:ccFade .15s ease';
+  const box = document.createElement('div');
+  box.style.cssText = 'background:#fff;border-radius:18px;padding:1.6rem 1.5rem 1.3rem;max-width:420px;width:100%;box-shadow:0 24px 60px rgba(0,0,0,.3);font-family:inherit;animation:ccPop .18s ease';
+  const p = document.createElement('p');
+  p.style.cssText = 'font-size:1.02rem;line-height:1.5;margin:0 0 1.3rem;color:#0f172a;white-space:pre-line';
+  p.textContent = message;
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:.6rem;justify-content:flex-end;flex-wrap:wrap';
+  const no = document.createElement('button');
+  no.type = 'button'; no.textContent = 'Annuler';
+  no.style.cssText = 'padding:.7rem 1.3rem;border:1.5px solid #e2e8f0;border-radius:10px;background:#fff;color:#334155;cursor:pointer;font:inherit;font-weight:600;flex:1 1 auto';
+  const yes = document.createElement('button');
+  yes.type = 'button'; yes.textContent = danger ? 'Oui, confirmer' : 'Confirmer';
+  yes.style.cssText = 'padding:.7rem 1.3rem;border:0;border-radius:10px;background:' + (danger ? '#dc2626' : 'var(--accent,var(--color-primary,#1d4ed8))') + ';color:#fff;cursor:pointer;font:inherit;font-weight:700;flex:1 1 auto';
+  row.append(no, yes); box.append(p, row); modal.append(box);
   document.body.appendChild(modal);
-  document.getElementById('modal-cancel').onclick  = () => modal.remove();
-  document.getElementById('modal-confirm').onclick = () => { modal.remove(); callback(); };
-  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  const prev = document.activeElement;
+  const close = (ok) => { document.removeEventListener('keydown', key, true); modal.remove(); if (prev && prev.focus) try { prev.focus(); } catch (e) {} if (ok) callback(); };
+  const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(false); } else if (e.key === 'Enter') { e.preventDefault(); close(true); } };
+  document.addEventListener('keydown', key, true);
+  no.onclick = () => close(false);
+  yes.onclick = () => close(true);
+  modal.onclick = (e) => { if (e.target === modal) close(false); };
+  yes.focus();
 }
+
+// Les anciens « return confirm('…') » des boutons et formulaires passent par la fenêtre du site
+(function () {
+  const RX = /^\s*return\s+confirm\(\s*(['"])((?:\\.|(?!\1)[^\\])*)\1\s*\)\s*;?\s*$/;
+  const msgOf = (code) => { const m = RX.exec(code || ''); return m ? m[2].replace(/\\(.)/g, '$1') : null; };
+  document.addEventListener('submit', (e) => {
+    const f = e.target;
+    if (!(f instanceof HTMLFormElement)) return;
+    const msg = msgOf(f.getAttribute('onsubmit'));
+    if (msg === null) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const sub = e.submitter || null;
+    confirm_action(msg, () => {
+      const code = f.getAttribute('onsubmit');
+      f.removeAttribute('onsubmit');
+      if (f.requestSubmit) f.requestSubmit(sub && sub.form === f ? sub : undefined); else f.submit();
+      f.setAttribute('onsubmit', code);
+    });
+  }, true);
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest && e.target.closest('[onclick]');
+    if (!el) return;
+    const msg = msgOf(el.getAttribute('onclick'));
+    if (msg === null) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    confirm_action(msg, () => {
+      const code = el.getAttribute('onclick');
+      el.removeAttribute('onclick');
+      el.click();
+      el.setAttribute('onclick', code);
+    });
+  }, true);
+})();
 
 // ── Galerie lightbox ──────────────────────────────────────────
 function initLightbox() {
@@ -156,6 +204,8 @@ const style = document.createElement('style');
 style.textContent = `
   @keyframes slideIn { from { transform:translateX(100%);opacity:0; } to { transform:none;opacity:1; } }
   @keyframes slideOut { to { transform:translateX(110%);opacity:0; } }
+  @keyframes ccFade { from { opacity:0; } }
+  @keyframes ccPop { from { transform:scale(.96);opacity:0; } }
   .reveal { opacity:0; transform:translateY(24px); transition:opacity .5s ease, transform .5s ease; }
   .reveal.revealed { opacity:1; transform:none; }
 `;

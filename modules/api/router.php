@@ -63,7 +63,7 @@ match(true) {
         Helpers::json(['success' => true]);
     })(),
 
-    $resource === 'forum' && $segments[2] === 'topic' && $action === 'lock' => (function() use ($id) {
+    $resource === 'forum' && $segments[2] === 'topic' && $action === 'lock' && $method === 'POST' => (function() use ($id) {
         Auth::require('admin');
         $topic = Database::one("SELECT locked FROM cc_forum_topics WHERE id = ?", [$id]);
         if (!$topic) Helpers::json(['error' => 'Introuvable'], 404);
@@ -71,7 +71,7 @@ match(true) {
         Helpers::json(['success' => true]);
     })(),
 
-    $resource === 'forum' && $segments[2] === 'topic' && $action === 'pin' => (function() use ($id) {
+    $resource === 'forum' && $segments[2] === 'topic' && $action === 'pin' && $method === 'POST' => (function() use ($id) {
         Auth::require('admin');
         $topic = Database::one("SELECT pinned FROM cc_forum_topics WHERE id = ?", [$id]);
         if (!$topic) Helpers::json(['error' => 'Introuvable'], 404);

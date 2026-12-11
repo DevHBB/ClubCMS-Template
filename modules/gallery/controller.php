@@ -170,7 +170,7 @@ $myProps = Database::all("SELECT s.*, f.name AS fname, (SELECT COUNT(*) FROM cc_
     var mode=form.querySelector('input[name=gp_mode]:checked').value;
     if(mode==='new'){form.querySelector('#gp-album').value='0';if(!form.querySelector('#gp-name').value.trim()){e.preventDefault();form.querySelector('#gp-name').focus();return}}
     else if(form.querySelector('#gp-album').value==='0'){e.preventDefault();form.querySelector('#gp-album').focus();return}
-    if(inp.files.length>30){e.preventDefault();alert('30 photos maximum par envoi.');return}
+    if(inp.files.length>30){e.preventDefault();(window.Toast?Toast.show('30 photos maximum par envoi.','error'):0);return}
     var b=document.getElementById('gp-send');b.disabled=true;b.lastChild.textContent=' Envoi en cours...';
   });
 })();

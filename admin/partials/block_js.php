@@ -6,8 +6,8 @@ function beToggle(head) {
   head.closest('.be-block').classList.toggle('be-collapsed');
 }
 function beDelete(btn) {
-  if (!confirm('Supprimer ce bloc ?')) return;
-  btn.closest('.be-block').remove();
+  var go = function () { btn.closest('.be-block').remove(); };
+  if (window.confirm_action) confirm_action('Supprimer ce bloc ?', go); else if (confirm('Supprimer ce bloc ?')) go();
 }
 function beMove(btn, dir) {
   var block = btn.closest('.be-block');
@@ -198,7 +198,8 @@ function beTuMove(btn, dir) {
 function beTuDel(btn) {
   var it = btn.closest('.tu-item'), box = it.parentNode;
   if (box.querySelectorAll('.tu-item').length <= 1) { it.querySelectorAll('input[type=text],textarea,input[type=hidden]').forEach(function (f) { f.value = ''; }); var im = it.querySelector('.be-up-prev'); if (im) im.hidden = true; return; }
-  if (confirm('Supprimer cette étape ?')) { it.remove(); beTuRenum(box); }
+  var go = function () { it.remove(); beTuRenum(box); };
+  if (window.confirm_action) confirm_action('Supprimer cette étape ?', go); else if (confirm('Supprimer cette étape ?')) go();
 }
 
 // ── Envoi immédiat des images des blocs (Image, Bannière, Tutoriel…) ──

@@ -525,7 +525,7 @@ $editCat   = $editCatId ? Database::one("SELECT * FROM cc_shop_categories WHERE 
       <td><?=$c['order']??0?></td>
       <td style="display:flex;gap:.4rem;align-items:center">
         <a href="<?=u('/admin/shop?tab=categories&edit_cat='.$c['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?> Modifier</a>
-        <form method="post" onsubmit="return confirm('Supprimer cette catégorie ? Les produits seront déplacés dans "Sans catégorie".')">
+        <form method="post" onsubmit="return confirm('Supprimer cette catégorie ? Les produits seront déplacés dans « Sans catégorie ».')">
           <?=Auth::csrfField()?>
           <input type="hidden" name="cat_id" value="<?=$c['id']?>">
           <button type="submit" name="delete_category" class="btn btn-danger btn-sm"><?=Theme::icon('trash',16)?></button>
