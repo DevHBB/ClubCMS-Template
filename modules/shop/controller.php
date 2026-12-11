@@ -65,11 +65,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
     $cart   = $_SESSION['cart'];
     $total  = array_sum(array_map(fn($i) => $i['price'] * $i['qty'], $cart));
     // Moyens de paiement réellement proposés (un autre choix envoyé à la main est ignoré)
-    $allowedMethods = ['offline'];
-    if (Config::get('stripe_public')) $allowedMethods[] = 'stripe';
-    if (Config::get('paypal_client')) $allowedMethods[] = 'paypal';
-    if (Config::get('sumup_api_key')) $allowedMethods[] = 'sumup';
-    $method = in_array($_POST['payment_method'] ?? '', $allowedMethods, true) ? $_POST['payment_method'] : 'offline';
+    $allowedMethods = array_keys(Payments::methods());
+    $method = in_array($_POST['payment_method'] ?? '', $allowedMethods, true) ? $_POST['payment_method'] : $allowedMethods[0];
+    if ($total <= 0) $method = 'offline';
     $user   = Auth::user();
 
     $address = [
@@ -81,14 +79,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
         'country'   => Helpers::sanitize($_POST['country'] ?? 'France'),
         'email'     => Helpers::sanitize($_POST['email'] ?? $user['email']),
     ];
-
-    // Stripe
-    if ($method === 'stripe' && Config::get('stripe_secret')) {
-        // L'intégration Stripe se fait via l'API JavaScript côté client
-        // Le serveur vérifie le payment_intent_id
-        $paymentId = Helpers::sanitize($_POST['stripe_payment_id'] ?? '');
-        if (!$paymentId) { $formError = 'Paiement Stripe incomplet.'; goto render_checkout; }
-    }
 
     $items = array_values($cart);
     $orderId = Database::insert(
@@ -129,8 +119,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
     try {
         $club  = Config::get('club_name', 'Mon Club');
         $invoiceNote = $method === 'offline'
-            ? "<p style='background:#fff7ed;border-left:4px solid #f97316;padding:.875rem;border-radius:6px;color:#9a3412;margin:1rem 0'><strong>💳 Paiement par virement/remise :</strong> votre commande sera traitée dès réception du règlement.</p>"
-            : "<p style='background:#eff6ff;border-left:4px solid #3b82f6;padding:.875rem;border-radius:6px;color:#1e3a8a;margin:1rem 0'>Votre paiement est en cours de vérification : vous recevrez une confirmation dès sa validation par le club.</p>";
+            ? "<p style='background:#fff7ed;border-left:4px solid #f97316;padding:.875rem;border-radius:6px;color:#9a3412;margin:1rem 0'><strong>Paiement par virement / sur place :</strong> votre commande sera traitée dès réception du règlement.</p>"
+            : "<p style='background:#eff6ff;border-left:4px solid #3b82f6;padding:.875rem;border-radius:6px;color:#1e3a8a;margin:1rem 0'>Paiement en ligne : vous recevrez un second email dès que le paiement sera confirmé. S'il n'a pas abouti, vous pouvez le relancer depuis « Mes commandes ».</p>";
         $invoiceRef = $invNumber ? "<p style='color:#374151'>🧾 <strong>Facture :</strong> " . htmlspecialchars($invNumber) . "</p>" : '';
         
         $itemsHtml = '';
@@ -201,7 +191,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
     // Vide le panier
     $_SESSION['cart'] = [];
 
+    // Paiement en ligne : direction la page sécurisée du prestataire (montant fixé par le serveur)
+    if (Payments::isOnline($method)) {
+        $payUrl = Payments::start($orderId);
+        if ($payUrl) { header('Location: ' . $payUrl, true, 303); exit; }
+        Helpers::redirect(u('/boutique/paiement?order=' . $orderId . '&r=error'));
+    }
+
     Helpers::redirect(u('/boutique/confirmation?order=' . $orderId));
+}
+
+// Relancer le paiement d'une commande en attente (propriétaire uniquement)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'payer') {
+    Auth::require('member');
+    $oid = (int)($_POST['order'] ?? 0);
+    $o = $oid ? Database::one("SELECT * FROM cc_shop_orders WHERE id=? AND user_id=?", [$oid, Auth::id()]) : null;
+    if (!$o || $o['status'] !== 'pending') Helpers::redirect(u('/membre/commandes'));
+    $want = $_POST['payment_method'] ?? $o['payment_method'];
+    if (Payments::isOnline($want) && isset(Payments::methods()[$want]) && $want !== $o['payment_method']) {
+        Database::run("UPDATE cc_shop_orders SET payment_method=?, payment_id=NULL WHERE id=? AND status='pending'", [$want, $oid]);
+    }
+    if (Security::tooManyAttempts('pay_start', 'u' . Auth::id(), 15, 10)) Helpers::redirect(u('/boutique/paiement?order=' . $oid . '&r=error'));
+    Security::recordAttempt('pay_start', 'u' . Auth::id());
+    $payUrl = Payments::start($oid);
+    if ($payUrl) { header('Location: ' . $payUrl, true, 303); exit; }
+    Helpers::redirect(u('/boutique/paiement?order=' . $oid . '&r=error'));
+}
+
+// Retour du prestataire de paiement : le serveur vérifie lui-même auprès de HelloAsso / Stripe / PayPal
+$payOrder = null;
+if ($action === 'paiement') {
+    Auth::require('member');
+    $oid = (int)($_GET['order'] ?? 0);
+    $payOrder = $oid ? Database::one("SELECT * FROM cc_shop_orders WHERE id=? AND user_id=?", [$oid, Auth::id()]) : null;
+    if (!$payOrder) Helpers::redirect(u('/membre/commandes'));
+    if ($payOrder['status'] === 'pending' && Payments::isOnline((string)$payOrder['payment_method']) && $payOrder['payment_id']) {
+        if (Payments::verify($oid)) $payOrder['status'] = 'paid';
+    }
 }
 
 render_checkout:
@@ -510,72 +536,43 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
           </div>
         </div>
 
+        <?php $payMethods = Payments::methods(); $pmFirst = array_key_first($payMethods); ?>
         <div class="card" style="padding:1.5rem;margin-bottom:1.5rem">
-          <h3 style="margin-bottom:1rem;font-size:1rem;font-weight:700">💳 Mode de paiement</h3>
-          <div class="payment-methods">
-            <?php if (Config::get('stripe_public')): ?>
-            <label class="payment-method">
-              <input type="radio" name="payment_method" value="stripe" checked>
-              <span class="pm-label">💳 Carte bancaire (Stripe)</span>
+          <h3 style="margin-bottom:1rem;font-size:1rem;font-weight:700;display:flex;align-items:center;gap:.5rem"><?= Theme::icon('pay', 18) ?> Mode de paiement</h3>
+          <div class="cc-pay">
+            <?php foreach ($payMethods as $pmKey => $pmLabel): ?>
+            <label class="cc-pay-opt">
+              <input type="radio" name="payment_method" value="<?= Helpers::e($pmKey) ?>" <?= $pmKey === $pmFirst ? 'checked' : '' ?>>
+              <span class="cc-pay-ico"><?= Theme::icon($pmKey === 'offline' ? 'receipt' : 'pay', 20) ?></span>
+              <span class="cc-pay-txt"><strong><?= Helpers::e($pmLabel) ?></strong>
+                <small><?= $pmKey === 'helloasso' ? 'Plateforme des associations françaises, paiement sécurisé 3-D Secure'
+                         : ($pmKey === 'stripe' ? 'Visa, Mastercard, Apple Pay, Google Pay - paiement sécurisé 3-D Secure'
+                         : ($pmKey === 'paypal' ? 'Avec votre compte PayPal ou une carte bancaire'
+                         : 'Règlement à remettre au club (espèces, chèque ou virement)')) ?></small></span>
             </label>
-            <div id="stripe-element" style="display:none;margin-top:1rem"></div>
-            <?php endif; ?>
-            <?php if (Config::get('stripe_public') && Config::get('shop_wallet_pay')): ?>
-      <!-- Apple Pay / Google Pay via Stripe Payment Request -->
-      <div id="payment-request-btn" style="margin-bottom:.75rem;display:none">
-        <div id="payment-request-element" style="height:44px"></div>
-        <div style="text-align:center;color:#94a3b8;font-size:.78rem;margin:.5rem 0">ou payer avec</div>
-      </div>
-      <script>
-      document.addEventListener('DOMContentLoaded', function(){
-        if(typeof Stripe === 'undefined') return;
-        var stripe = Stripe('<?=Config::get('stripe_public')?>');
-        var pr = stripe.paymentRequest({
-          country: 'FR', currency: 'eur',
-          total: { label: '<?=Helpers::e(Config::get('club_name',''))?>', amount: <?=round($cartTotal*100)?> },
-          requestPayerName: true, requestPayerEmail: true,
-        });
-        var prb = stripe.elements().create('paymentRequestButton', {paymentRequest: pr, style:{paymentRequestButton:{height:'44px'}}});
-        pr.canMakePayment().then(function(result){
-          if(result){
-            document.getElementById('payment-request-btn').style.display='block';
-            prb.mount('#payment-request-element');
-            pr.on('paymentmethod', function(ev){
-              document.querySelector('input[name="payment_method"][value="stripe"]').checked=true;
-              ev.complete('success');
-            });
-          }
-        });
-      });
-      </script>
-      <?php endif; ?>
-<?php if (Config::get('paypal_client')): ?>
-            <label class="payment-method">
-              <input type="radio" name="payment_method" value="paypal">
-              <span class="pm-label">🅿️ PayPal</span>
-            </label>
-            <?php endif; ?>
-            <label class="payment-method">
-              <?php if(Config::get('sumup_api_key')): ?>
-              </label>
-              <label class="pay-method <?= $selectedMethod==='sumup'?'active':'' ?>">
-                <input type="radio" name="payment_method" value="sumup">
-                <span class="pay-logo">💳</span>
-                <span class="pay-label">SumUp — Carte bancaire</span>
-              </label>
-              <label class="pay-method">
-              <?php endif; ?>
-              <input type="radio" name="payment_method" value="offline" <?= (!Config::get('stripe_public') && !Config::get('paypal_client') && !Config::get('sumup_api_key')) ? 'checked' : '' ?>>
-              <span class="pm-label">🏦 Paiement à la remise / virement</span>
-            </label>
+            <?php endforeach; ?>
           </div>
+          <?php if (count(array_filter(array_keys($payMethods), [Payments::class, 'isOnline']))): ?>
+          <p class="cc-pay-note"><?= Theme::icon('shield', 15) ?> Vos coordonnées bancaires sont saisies uniquement sur la page sécurisée du prestataire : le site ne les voit jamais.</p>
+          <?php endif; ?>
         </div>
 
         <div style="display:flex;justify-content:flex-end">
-          <button type="submit" class="btn btn-primary" style="font-size:1rem;padding:.9rem 2.5rem">
-            ✅ Confirmer la commande
+          <button type="submit" class="btn btn-primary" style="font-size:1rem;padding:.9rem 2.5rem;display:inline-flex;align-items:center;gap:.5rem">
+            <?= Theme::icon('check', 18) ?> Confirmer la commande
           </button>
         </div>
+        <style>
+          .cc-pay{display:grid;gap:.6rem}
+          .cc-pay-opt{display:flex;align-items:center;gap:.85rem;padding:.9rem 1rem;text-transform:none;letter-spacing:normal;font-size:.95rem;font-weight:400;margin:0;border:2px solid var(--color-border,#e2e8f0);border-radius:14px;cursor:pointer;transition:border-color .15s,background .15s}
+          .cc-pay-opt:hover{border-color:var(--color-primary,#e3122d)}
+          .cc-pay-opt:has(input:checked){border-color:var(--color-primary,#e3122d);background:color-mix(in srgb,var(--color-primary,#e3122d) 7%,transparent)}
+          .cc-pay-opt input{accent-color:var(--color-primary,#e3122d);width:18px;height:18px;flex:none}
+          .cc-pay-ico{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:color-mix(in srgb,var(--color-primary,#e3122d) 12%,transparent);color:var(--color-primary,#e3122d);flex:none}
+          .cc-pay-txt{display:flex;flex-direction:column;line-height:1.35}
+          .cc-pay-txt strong{font-weight:700}.cc-pay-txt small{color:var(--color-muted,#64748b);font-size:.8rem;text-transform:none;letter-spacing:normal}
+          .cc-pay-note{display:flex;gap:.45rem;align-items:center;margin:.9rem 0 0;font-size:.8rem;color:var(--color-muted,#64748b)}
+        </style>
       </form>
     </div>
 
@@ -592,6 +589,38 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
         <span>Total</span><span><?= Helpers::price($total) ?></span>
       </div>
     </div>
+  </div>
+</div>
+
+<?php elseif ($action === 'paiement' && $payOrder): ?>
+<!-- ═══════════════════════════════════════ RETOUR DE PAIEMENT -->
+<?php $pst = $payOrder['status']; $pr = $_GET['r'] ?? ''; $pm = Payments::methods(); ?>
+<div class="container" style="padding:4rem 1.5rem;max-width:620px;text-align:center">
+  <?php if (in_array($pst, ['paid', 'shipped'], true)): ?>
+    <div style="display:inline-grid;place-items:center;width:84px;height:84px;border-radius:50%;background:color-mix(in srgb,var(--color-success,#16a34a) 15%,transparent);color:var(--color-success,#16a34a);margin-bottom:1.25rem"><?= Theme::icon('check', 42) ?></div>
+    <h1 style="font-family:var(--font-heading);font-size:2.2rem;letter-spacing:.06em;color:var(--color-success);margin-bottom:.5rem">Paiement confirmé</h1>
+    <p style="color:var(--color-muted);margin-bottom:2rem">Merci ! Le paiement de la commande #<?= (int)$payOrder['id'] ?> (<?= Helpers::price((float)$payOrder['total']) ?>) a bien été reçu. Un email de confirmation vous a été envoyé.</p>
+  <?php elseif ($pst === 'pending'): ?>
+    <div style="display:inline-grid;place-items:center;width:84px;height:84px;border-radius:50%;background:color-mix(in srgb,#f59e0b 15%,transparent);color:#d97706;margin-bottom:1.25rem"><?= Theme::icon($pr === 'ok' ? 'clock' : 'alert', 42) ?></div>
+    <h1 style="font-family:var(--font-heading);font-size:2rem;letter-spacing:.06em;margin-bottom:.5rem"><?= $pr === 'ok' ? 'Paiement en cours de confirmation' : ($pr === 'cancel' ? 'Paiement annulé' : 'Paiement non abouti') ?></h1>
+    <p style="color:var(--color-muted);margin-bottom:1.5rem"><?= $pr === 'ok'
+        ? 'Le prestataire n\'a pas encore confirmé le paiement. Rechargez cette page dans quelques instants : la commande passera automatiquement en « payée ».'
+        : 'Votre commande #' . (int)$payOrder['id'] . ' (' . Helpers::price((float)$payOrder['total']) . ') est enregistrée mais n\'est pas encore réglée. Vous pouvez relancer le paiement.' ?></p>
+    <?php $onl = array_values(array_filter(array_keys($pm), [Payments::class, 'isOnline'])); if ($onl): ?>
+    <form method="post" action="<?= u('/boutique/payer') ?>" style="display:flex;gap:.6rem;justify-content:center;flex-wrap:wrap;margin-bottom:1rem">
+      <?= Auth::csrfField() ?><input type="hidden" name="order" value="<?= (int)$payOrder['id'] ?>">
+      <?php foreach ($onl as $k): ?>
+        <button type="submit" name="payment_method" value="<?= Helpers::e($k) ?>" class="btn <?= $k === $payOrder['payment_method'] ? 'btn-primary' : 'btn-ghost' ?>" style="display:inline-flex;gap:.45rem;align-items:center"><?= Theme::icon('pay', 16) ?> Payer avec <?= Helpers::e($k === 'helloasso' ? 'HelloAsso' : ($k === 'stripe' ? 'Stripe' : 'PayPal')) ?></button>
+      <?php endforeach; ?>
+    </form>
+    <?php endif; ?>
+  <?php else: ?>
+    <h1 style="font-family:var(--font-heading);font-size:2rem;margin-bottom:.5rem">Commande #<?= (int)$payOrder['id'] ?></h1>
+    <p style="color:var(--color-muted);margin-bottom:2rem">Cette commande est <?= $pst === 'refunded' ? 'remboursée' : 'annulée' ?>.</p>
+  <?php endif; ?>
+  <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap">
+    <a href="<?=u('/membre/commandes')?>" class="btn btn-ghost">Voir mes commandes</a>
+    <a href="<?=u('/boutique')?>" class="btn btn-ghost">Retour à la boutique</a>
   </div>
 </div>
 

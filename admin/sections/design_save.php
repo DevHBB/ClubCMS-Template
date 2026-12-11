@@ -74,6 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf() && isset($_POST[
             $ext  = image_type_to_extension($info[2], false);
             $name = $k . '_' . time() . '.' . ($ext === 'jpeg' ? 'jpg' : $ext);
             if (!move_uploaded_file($f['tmp_name'], $dir . '/' . $name)) { $err[] = 'Envoi impossible (droits du dossier assets/uploads).'; continue; }
+            if ($ext !== 'gif') Helpers::optimizeImage($dir . '/' . $name, $ext === 'jpeg' ? 'jpg' : $ext, $k === 'hero_bg' ? 2400 : 1600);
         }
         Config::set('th_'.$k, 'assets/uploads/design/' . $name, 'design');
         if ($k === 'hero_bg') Config::set('hero_image', 'assets/uploads/design/' . $name, 'general');

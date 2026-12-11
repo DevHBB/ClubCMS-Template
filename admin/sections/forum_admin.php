@@ -40,7 +40,7 @@ $editCat = isset($_GET['edit']) ? Database::one("SELECT * FROM cc_forum_categori
 $pageTitle = 'Forum — Administration';
 ob_start();
 ?>
-<div class="page-head"><h1>💬 Forum</h1></div>
+<div class="page-head"><h1><?=Theme::icon('chat',16)?> Forum</h1></div>
 <div style="display:grid;grid-template-columns:1fr 360px;gap:1.5rem;align-items:start">
   <!-- Liste catégories -->
   <div class="ac">
@@ -55,11 +55,11 @@ ob_start();
           <td><?=$c['nb_topics']?></td>
           <td><?=$c['order']?></td>
           <td style="display:flex;gap:.35rem">
-            <a href="<?=u('/admin/forum?edit='.$c['id'])?>" class="btn btn-ghost btn-sm">✏️</a>
+            <a href="<?=u('/admin/forum?edit='.$c['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
             <form method="post" style="display:inline" onsubmit="return confirm('Supprimer cette catégorie et tous ses topics ?')">
               <?=Auth::csrfField()?>
               <input type="hidden" name="cat_id" value="<?=$c['id']?>">
-              <button type="submit" name="delete_cat" class="btn btn-danger btn-sm">🗑️</button>
+              <button type="submit" name="delete_cat" class="btn btn-danger btn-sm"><?=Theme::icon('trash',16)?></button>
             </form>
           </td>
         </tr>
@@ -87,7 +87,7 @@ ob_start();
           </label>
         </div>
         <div style="display:flex;gap:.5rem">
-          <button type="submit" name="save_cat" class="btn btn-primary">💾 Sauvegarder</button>
+          <button type="submit" name="save_cat" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
           <?php if($editCat): ?><a href="<?=u('/admin/forum')?>" class="btn btn-ghost">Annuler</a><?php endif; ?>
         </div>
       </form>
@@ -107,12 +107,12 @@ ob_start();
         <td><?=Helpers::e($t['cat_name'])?></td>
         <td><?=Helpers::e($t['firstname'].' '.$t['lastname'])?></td>
         <td><?=$t['replies']?></td>
-        <td><?=$t['pinned']?'📌':'—'?></td>
-        <td><?=$t['locked']?'🔒':'—'?></td>
+        <td><?=$t['pinned']?Theme::icon('pin',16):'—'?></td>
+        <td><?=$t['locked']?Theme::icon('lock',16):'—'?></td>
         <td>
-          <button class="btn btn-ghost btn-sm" onclick="toggleTopic(<?=$t['id']?>,'pin')"><?=$t['pinned']?'Désépingler':'📌 Épingler'?></button>
-          <button class="btn btn-ghost btn-sm" onclick="toggleTopic(<?=$t['id']?>,'lock')"><?=$t['locked']?'🔓':'🔒'?></button>
-          <button class="btn btn-danger btn-sm" onclick="deleteTopic(<?=$t['id']?>)">🗑️</button>
+          <button class="btn btn-ghost btn-sm" onclick="toggleTopic(<?=$t['id']?>,'pin')"><?=$t['pinned']?'Désépingler':'Épingler'?></button>
+          <button class="btn btn-ghost btn-sm" onclick="toggleTopic(<?=$t['id']?>,'lock')"><?=$t['locked']?Theme::icon('unlock',16):Theme::icon('lock',16)?></button>
+          <button class="btn btn-danger btn-sm" onclick="deleteTopic(<?=$t['id']?>)"><?=Theme::icon('trash',16)?></button>
         </td>
       </tr>
       <?php endforeach; ?>

@@ -180,6 +180,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reserver') {
 // Migration : colonne waitlist
 try { Database::run("ALTER TABLE cc_planning_bookings ADD COLUMN is_waitlist TINYINT(1) NOT NULL DEFAULT 0 AFTER status"); } catch(Exception $e) {}
 
+// Un créneau dans son agenda (.ics)
+if ($action === 'ics' && ctype_digit((string)$param)) Ical::single((int)$param);
+
 if ($action === 'export') {
     $fmt      = $param; // 'pdf' ou 'ical'
     $access   = Config::get('planning_export_access', 'members');
@@ -443,8 +446,8 @@ if ($view === 'week') { $prev->modify('-7 days'); $next->modify('+7 days'); }
 else { $prev->modify('-1 month'); $next->modify('+1 month'); }
 
 $periodLabel = $view === 'week'
-    ? $start->format('d') . '–' . $end->format('d M Y')
-    : ucfirst($baseDate->format('F Y'));
+    ? $start->format('d') . '–' . str_replace(['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], ['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'], $end->format('d M Y'))
+    : frDate($baseDate, 'F Y');
 
 ob_start();?>
 
@@ -479,17 +482,48 @@ ob_start();?>
                ($exportAccess === 'members' && Auth::check()) ||
                ($exportAccess === 'admin'   && Auth::isAdmin());
   ?>
-  <?php if ($canExport): ?>
+  <?php if ($canExport): $feedUrl = Ical::feedUrl(); $webcal = preg_replace('~^https?://~', 'webcal://', $feedUrl); ?>
   <div class="plan-export-btns">
-    <a href="<?=u('/planning/export/pdf?view='.$view.'&date='.$baseDate->format('Y-m-d'))?>"
-       class="plan-export-btn" title="Télécharger cette période en PDF">
-      📄 PDF <?=($view==='month'?'du mois':($view==='week'?'de la semaine':'— liste'))?>
+    <a href="<?=u('/planning/export/pdf?view='.$view.'&date='.$baseDate->format('Y-m-d'))?>" class="plan-export-btn">
+      <?= Theme::icon('file', 15) ?> PDF <?=($view==='month'?'du mois':($view==='week'?'de la semaine':'- liste'))?>
     </a>
-    <a href="<?=u('/planning/export/ical?view='.$view.'&date='.$baseDate->format('Y-m-d'))?>"
-       class="plan-export-btn" title="Exporter vers Google Calendar, Apple Calendar, Outlook…">
-      📅 Exporter iCal
+    <a href="<?=u('/planning/export/ical?view='.$view.'&date='.$baseDate->format('Y-m-d'))?>" class="plan-export-btn">
+      <?= Theme::icon('download', 15) ?> Fichier agenda (.ics)
     </a>
+    <button type="button" class="plan-export-btn plan-sub-btn" onclick="document.getElementById('plan-sub').classList.add('open')">
+      <?= Theme::icon('calendar', 15) ?> Planning dans mon téléphone
+    </button>
   </div>
+  <div class="plan-sub-ov" id="plan-sub" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="plan-sub-box" role="dialog" aria-modal="true" aria-labelledby="plan-sub-t">
+      <button type="button" class="plan-sub-x" onclick="document.getElementById('plan-sub').classList.remove('open')" aria-label="Fermer"><?= Theme::icon('close', 18) ?></button>
+      <h3 id="plan-sub-t">Le planning dans votre agenda</h3>
+      <p>Abonnez-vous une fois : les nouveaux créneaux et les changements apparaissent tout seuls dans l'agenda de votre téléphone.<?= Auth::check() ? ' Vos inscriptions y sont marquées « Inscrit », avec un rappel 2 h avant.' : '' ?></p>
+      <a class="plan-sub-opt" href="https://calendar.google.com/calendar/render?cid=<?= rawurlencode($webcal) ?>" target="_blank" rel="noopener"><?= Theme::icon('globe', 18) ?><span><b>Google Agenda</b><small>Android, ordinateur</small></span></a>
+      <a class="plan-sub-opt" href="<?= Helpers::e($webcal) ?>"><?= Theme::icon('phone', 18) ?><span><b>iPhone, iPad, Mac</b><small>Ouvre l'app Calendrier</small></span></a>
+      <a class="plan-sub-opt" href="https://outlook.live.com/calendar/0/addfromweb?url=<?= rawurlencode($feedUrl) ?>&name=<?= rawurlencode('Planning ' . Config::get('club_name', '')) ?>" target="_blank" rel="noopener"><?= Theme::icon('mail', 18) ?><span><b>Outlook</b><small>Hotmail, Office 365</small></span></a>
+      <div class="plan-sub-copy"><input type="text" readonly value="<?= Helpers::e($feedUrl) ?>" onclick="this.select()" aria-label="Adresse de l'agenda"><button type="button" onclick="var i=this.previousElementSibling;i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(()=>{this.textContent='Copié'}).catch(()=>{document.execCommand('copy');this.textContent='Copié'})">Copier</button></div>
+      <?php if (Auth::check()): ?><small class="plan-sub-note">Ce lien est personnel : ne le partagez pas.</small><?php endif; ?>
+    </div>
+  </div>
+  <style>
+    .plan-sub-btn{cursor:pointer;font:inherit}
+    .plan-export-btn{display:inline-flex;align-items:center;gap:.4rem}
+    .plan-sub-ov{position:fixed;inset:0;z-index:9000;background:rgba(5,12,20,.6);display:none;place-items:center;padding:16px}
+    .plan-sub-ov.open{display:grid}
+    .plan-sub-box{position:relative;width:100%;max-width:420px;background:#fff;color:#0f172a;border-radius:20px;padding:22px 20px 18px;box-shadow:0 30px 80px rgba(0,0,0,.35)}
+    .plan-sub-box h3{margin:0 0 .4rem;font-size:1.15rem}
+    .plan-sub-box p{margin:0 0 1rem;font-size:.88rem;color:#475569;line-height:1.5}
+    .plan-sub-x{position:absolute;top:12px;right:12px;border:0;background:#f1f5f9;border-radius:50%;width:34px;height:34px;display:grid;place-items:center;cursor:pointer;color:#334155}
+    .plan-sub-opt{display:flex;align-items:center;gap:.8rem;padding:.75rem .9rem;border:1.5px solid #e2e8f0;border-radius:14px;margin-bottom:.55rem;text-decoration:none;color:inherit;transition:border-color .15s}
+    .plan-sub-opt:hover{border-color:var(--color-primary,#e3122d)}
+    .plan-sub-opt>svg{color:var(--color-primary,#e3122d)}
+    .plan-sub-opt span{display:flex;flex-direction:column;line-height:1.3}.plan-sub-opt small{color:#64748b;font-size:.78rem}
+    .plan-sub-copy{display:flex;gap:.4rem;margin-top:.8rem}
+    .plan-sub-copy input{flex:1;min-width:0;font-size:.75rem;padding:.5rem .6rem;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;color:#334155}
+    .plan-sub-copy button{border:0;border-radius:10px;background:#0f172a;color:#fff;font-weight:600;padding:.5rem .8rem;cursor:pointer}
+    .plan-sub-note{display:block;margin-top:.5rem;color:#94a3b8;font-size:.75rem}
+  </style>
   <?php endif; ?>
 
   <!-- Légende compacte dynamique -->
@@ -692,6 +726,14 @@ $customFields = json_decode($slot['custom_form_fields'] ?? '[]', true) ?? [];
       <?php if ($slot['cn']): ?><span>👤 <?= Helpers::e($slot['cn'].' '.$slot['cl']) ?></span><?php endif; ?>
       <?php if ($slot['max_participants']): ?><span>🎯 <?= $taken ?>/<?= $slot['max_participants'] ?> inscrits</span><?php endif; ?>
     </div>
+    <?php if (strtotime($slot['date_end']) > time()): ?>
+    <div class="plan-cal-add">
+      <span><?= Theme::icon('calendar', 15) ?> Ajouter à mon agenda :</span>
+      <a href="<?= Helpers::e(Ical::googleLink($slot)) ?>" target="_blank" rel="noopener">Google Agenda</a>
+      <a href="<?= u('/planning/ics/' . (int)$slot['id']) ?>">iPhone / Outlook (.ics)</a>
+    </div>
+    <style>.plan-cal-add{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .9rem;font-size:.82rem;color:#64748b;margin:.2rem 0 1rem}.plan-cal-add span{display:inline-flex;align-items:center;gap:.35rem}.plan-cal-add a{font-weight:600;color:var(--color-primary,#e3122d);text-decoration:none;border-bottom:1px dashed currentColor}</style>
+    <?php endif; ?>
 
     <?php if (!$slot['require_booking']): ?>
       <!-- Créneau sans inscription : affichage info seulement -->

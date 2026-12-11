@@ -433,7 +433,7 @@ ob_start();
   display: flex; align-items: center; gap: .4rem;
 }
 .add-modal-custom-title::before {
-  content: '✏️';
+  content: '';
   font-size: .85rem;
 }
 .add-modal-custom-row {
@@ -472,7 +472,7 @@ ob_start();
 </style>
 
 <div class="page-head">
-  <h1>🔗 Menu de navigation</h1>
+  <h1><?=Theme::icon('link',16)?> Menu de navigation</h1>
 </div>
 
 <form method="post" id="mform">
@@ -521,9 +521,9 @@ ob_start();
             </div>
             <div class="toggle-row" style="margin-top:.35rem">
               <select name="items[<?=$mi?>][access_mode]" class="menu-access-select">
-                <option value="public"  <?=($item['access_mode']??'public')==='public'?'selected':''?>>🌍 Tout le monde</option>
-                <option value="teaser"  <?=($item['access_mode']??'public')==='teaser'?'selected':''?>>👁 Visible, accès membres</option>
-                <option value="members" <?=($item['access_mode']??'public')==='members'?'selected':''?>>🔒 Membres seulement</option>
+                <option value="public"  <?=($item['access_mode']??'public')==='public'?'selected':''?>>Tout le monde</option>
+                <option value="teaser"  <?=($item['access_mode']??'public')==='teaser'?'selected':''?>>Visible, accès membres</option>
+                <option value="members" <?=($item['access_mode']??'public')==='members'?'selected':''?>>Membres seulement</option>
               </select>
             </div>
           </div>
@@ -576,7 +576,7 @@ ob_start();
         + Ajouter un lien
       </button>
       <button type="submit" class="btn btn-primary" style="padding:.65rem 2rem">
-        💾 Sauvegarder
+        <?=Theme::icon('save',16)?> Sauvegarder
       </button>
     </div>
   </div>
@@ -609,7 +609,7 @@ ob_start();
       <div class="add-modal-section">Pages &amp; Articles créés</div>
       <?php foreach ($pages as $p): ?>
       <div class="add-modal-item" onclick="addFromModal('<?=addslashes(htmlspecialchars($p['title'],ENT_QUOTES))?>','/<?=addslashes($p['slug'])?>')">
-        <span class="add-modal-item-icon"><?=$p['type']==='article'?'📰':'📄'?></span>
+        <span class="add-modal-item-icon"><?=$p['type']==='article'?Theme::icon('news',16):Theme::icon('file',16)?></span>
         <span class="add-modal-item-label"><?=Helpers::e($p['title'])?></span>
         <span class="add-modal-item-url">/<?=Helpers::e($p['slug'])?></span>
         <span style="font-size:.65rem;background:<?=$p['type']==='article'?'#eff6ff':'#f0fdf4'?>;color:<?=$p['type']==='article'?'#3b82f6':'#16a34a'?>;padding:.15rem .4rem;border-radius:5px;font-weight:700;margin-left:auto"><?=$p['type']==='article'?'Article':'Page'?></span>
@@ -719,9 +719,9 @@ function addRow(label, url) {
         </div>
         <div class="toggle-row" style="margin-top:.35rem">
           <select name="items[${mi}][access_mode]" class="menu-access-select">
-            <option value="public" selected>🌍 Tout le monde</option>
-            <option value="teaser">👁 Visible, accès membres</option>
-            <option value="members">🔒 Membres seulement</option>
+            <option value="public" selected>Tout le monde</option>
+            <option value="teaser">Visible, accès membres</option>
+            <option value="members">Membres seulement</option>
           </select>
         </div>
       </div>

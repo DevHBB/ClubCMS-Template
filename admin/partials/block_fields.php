@@ -55,11 +55,11 @@ $b = $block; // alias court
       <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('justifyFull')"    title="Justifier">☰</button>
       <span style="width:1px;background:#e2e8f0;align-self:stretch;margin:0 .1rem"></span>
       <!-- Liens & listes -->
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();beWysiwygLink('<?=$eid?>')" title="Insérer un lien">🔗</button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();beWysiwygLink('<?=$eid?>')" title="Insérer un lien"><?=Theme::icon('link',16)?></button>
       <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('insertUnorderedList')" title="Liste à puces">• Liste</button>
       <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('insertOrderedList')"   title="Liste numérotée">1. Liste</button>
       <!-- Image -->
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();beWysiwygImage('<?=$eid?>')" title="Insérer une image">🖼</button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();beWysiwygImage('<?=$eid?>')" title="Insérer une image"><?=Theme::icon('image',16)?></button>
       <!-- Effacer formatage -->
       <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('removeFormat')" title="Effacer le formatage" style="color:#94a3b8">✕fmt</button>
     </div>
@@ -139,7 +139,7 @@ $b = $block; // alias court
     <div class="be-row three">
       <div class="be-field" style="margin:0">
         <label class="be-label">Emoji / Icône</label>
-        <input type="text" name="<?=$p?>[box<?=$c?>_icon]" class="be-input" value="<?=Helpers::e($b['box'.$c.'_icon']??'')?>" placeholder="🏆" style="font-size:1.3rem;text-align:center">
+        <input type="text" name="<?=$p?>[box<?=$c?>_icon]" class="be-input" value="<?=Helpers::e($b['box'.$c.'_icon']??'')?>" placeholder="Icône" style="font-size:1.3rem;text-align:center">
       </div>
       <div class="be-field" style="margin:0;grid-column:span 2">
         <label class="be-label">Titre</label>
@@ -215,10 +215,10 @@ $b = $block; // alias court
     <div class="be-field">
       <label class="be-label">Type d'alerte</label>
       <select name="<?=$p?>[alert_type]" class="be-select">
-        <option value="info"    <?=($b['alert_type']??'info')==='info'?'selected':''?>>ℹ️ Information</option>
-        <option value="success" <?=($b['alert_type']??'info')==='success'?'selected':''?>>✅ Succès</option>
-        <option value="warning" <?=($b['alert_type']??'info')==='warning'?'selected':''?>>⚠️ Avertissement</option>
-        <option value="error"   <?=($b['alert_type']??'info')==='error'?'selected':''?>>❌ Erreur / Urgent</option>
+        <option value="info"    <?=($b['alert_type']??'info')==='info'?'selected':''?>>Information</option>
+        <option value="success" <?=($b['alert_type']??'info')==='success'?'selected':''?>>Succès</option>
+        <option value="warning" <?=($b['alert_type']??'info')==='warning'?'selected':''?>>Avertissement</option>
+        <option value="error"   <?=($b['alert_type']??'info')==='error'?'selected':''?>>Erreur / Urgent</option>
       </select>
     </div>
     <div class="be-field">
@@ -420,7 +420,7 @@ $b = $block; // alias court
   <div class="be-field">
     <label class="be-label">Code HTML</label>
     <textarea name="<?=$p?>[html]" class="be-textarea code" placeholder="<!-- Votre code HTML ici -->"><?=Helpers::e($b['html']??'')?></textarea>
-    <div style="font-size:.75rem;color:#f59e0b;margin-top:.3rem">⚠️ Le code HTML est affiché tel quel — utilisez avec précaution.</div>
+    <div style="font-size:.75rem;color:#f59e0b;margin-top:.3rem"><?=Theme::icon('alert',16)?> Le code HTML est affiché tel quel — utilisez avec précaution.</div>
   </div>
 
 <?php elseif ($type === 'icon_list'): ?>
@@ -430,7 +430,7 @@ $b = $block; // alias court
   </div>
   <div class="be-field">
     <label class="be-label">Éléments (un par ligne — commencer par un emoji)</label>
-    <textarea name="<?=$p?>[items]" class="be-textarea" style="min-height:130px" placeholder="✅ Premier avantage&#10;🏆 Deuxième avantage&#10;🚀 Troisième avantage"><?=Helpers::e($b['items']??'')?></textarea>
+    <textarea name="<?=$p?>[items]" class="be-textarea" style="min-height:130px" placeholder="Premier avantage&#10;Deuxième avantage&#10;Troisième avantage"><?=Helpers::e($b['items']??'')?></textarea>
     <div style="font-size:.72rem;color:#94a3b8;margin-top:.3rem">Chaque ligne = un élément. Commencez par un emoji pour l'icône.</div>
   </div>
   <div class="be-row">
@@ -466,7 +466,7 @@ $b = $block; // alias court
   <div class="be-row">
     <div class="be-field">
       <label class="be-label">Emoji / Icône</label>
-      <input type="text" name="<?=$p?>[icon]" class="be-input" value="<?=Helpers::e($b['icon']??'⭐')?>" placeholder="⭐" style="font-size:1.4rem;text-align:center;max-width:80px">
+      <input type="text" name="<?=$p?>[icon]" class="be-input" value="<?=Helpers::e($b['icon']??'⭐')?>" placeholder="Icône" style="font-size:1.4rem;text-align:center;max-width:80px">
     </div>
     <div class="be-field">
       <label class="be-label">Titre</label>
@@ -822,7 +822,7 @@ $b = $block; // alias court
   </div>
 <?php elseif($type==='weather'): ?>
   <div class="be-field">
-    <label class="be-label">🌤 Ville</label>
+    <label class="be-label"><?=Theme::icon('sun',16)?> Ville</label>
     <input type="text" name="<?=$p?>[city]" class="be-input" value="<?=Helpers::e($b['city']??'')?>" placeholder="Ex: Paris, Lyon, Marseille…">
     <small style="color:#64748b;font-size:.75rem">La météo est récupérée via wttr.in (gratuit, RGPD friendly, pas de clé API)</small>
   </div>

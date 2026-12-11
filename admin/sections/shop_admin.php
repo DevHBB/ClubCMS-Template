@@ -128,6 +128,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_order_status']
     Helpers::redirect(u('/admin/shop?tab=orders'));
 }
 
+// Vérifier un paiement en ligne auprès du prestataire
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['verify_payment'])) {
+    $oid = (int)($_POST['order_id'] ?? 0);
+    $ok = $oid && Payments::verify($oid);
+    adminFlash($ok ? 'success' : 'warning', $ok ? "Paiement confirmé : commande #$oid passée en « payée »." : "Le prestataire n'a pas (encore) confirmé le paiement de la commande #$oid.");
+    Helpers::redirect(u('/admin/shop?tab=orders'));
+}
+
 // ── Annuler et rembourser ─────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Auth::verifyCsrf()) {
     $oid   = (int)($_POST['order_id'] ?? 0);
@@ -212,6 +220,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
         } else {
             $refundResult = ['status'=>'paypal_no_creds','message'=>"Clés API PayPal non configurées — remboursez manuellement via le tableau de bord PayPal."];
         }
+    } elseif ($method === 'stripe' && $paymentId && in_array($order['status'], ['paid','shipped'], true)) {
+        $sr = Payments::refundStripe($oid);
+        $refundResult = ['status' => $sr['ok'] ? 'paypal_ok' : 'stripe_fail', 'message' => $sr['message'], 'provider' => 'Stripe'];
+    } elseif ($method === 'helloasso' && in_array($order['status'], ['paid','shipped'], true)) {
+        $refundResult = ['status'=>'manual','message'=>"Paiement HelloAsso : remboursez depuis votre espace HelloAsso (Paiements > Rembourser)."];
+    } elseif ($order['status'] === 'pending' && in_array($method, ['stripe','paypal','helloasso'], true)) {
+        $refundResult = ['status'=>'manual','message'=>"Commande non payée : rien à rembourser."];
     } elseif ($method === 'virement' || $method === 'offline') {
         $refundResult = ['status'=>'virement','message'=>"Paiement par virement — procédez au remboursement manuel."];
     }
@@ -220,7 +235,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
     foreach ($items as $it) {
         if (!empty($it['product_id'])) {
             try {
-                Database::run("UPDATE cc_shop_products SET stock = stock + ? WHERE id=?", [(int)$it['qty'], (int)$it['product_id']]);
+                Database::run("UPDATE cc_shop_products SET stock = stock + ? WHERE id=? AND stock <> -1", [(int)$it['qty'], (int)$it['product_id']]);
             } catch(Exception $e) {}
         }
     }
@@ -239,9 +254,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
         }
         $refundNote = '';
         if ($refundResult['status'] === 'paypal_ok') {
-            $refundNote = '<p style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:.875rem;color:#166534">✅ <strong>Remboursement PayPal effectué automatiquement.</strong> Le montant de <strong>' . $total . ' €</strong> sera crédité sur votre compte PayPal dans 3 à 5 jours ouvrés.</p>';
+            $refundNote = '<p style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:.875rem;color:#166534"><strong>Remboursement ' . ($refundResult['provider'] ?? 'PayPal') . ' effectué automatiquement.</strong> Le montant de <strong>' . $total . ' €</strong> sera recrédité sur votre moyen de paiement sous 3 à 10 jours ouvrés.</p>';
         } else {
-            $refundNote = '<p style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:.875rem;color:#9a3412">⚠️ <strong>Remboursement à traiter manuellement.</strong> Vous recevrez <strong>' . $total . ' €</strong> par ' . ($method === 'paypal' ? 'PayPal' : 'virement bancaire') . ' dans les prochains jours.</p>';
+            $refundNote = '<p style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:.875rem;color:#9a3412"><strong>Remboursement à traiter manuellement.</strong> Vous recevrez <strong>' . $total . ' €</strong> par ' . ($method === 'paypal' ? 'PayPal' : ($method === 'stripe' || $method === 'helloasso' ? 'remboursement sur votre carte' : 'virement bancaire')) . ' dans les prochains jours.</p>';
         }
         $emailBody = '
 <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden">
@@ -268,7 +283,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
     // Stocker le résultat pour affichage
     $_SESSION['refund_result_'.$oid] = $refundResult;
     adminFlash($refundResult['status'] === 'paypal_ok' ? 'success' : 'warning',
-        '✅ Commande annulée. ' . ($refundResult['message'] ?? ''));
+        'Commande annulée. ' . ($refundResult['message'] ?? ''));
     Helpers::redirect(u('/admin/shop?tab=orders'));
 }
 
@@ -287,12 +302,12 @@ $pageTitle = 'Boutique — Administration';
 ob_start();
 ?>
 <div class="page-head">
-  <h1>🛒 Boutique</h1>
+  <h1><?=Theme::icon('cart',16)?> Boutique</h1>
   <div style="display:flex;gap:.5rem">
-    <a href="<?=u('/admin/shop?tab=products')?>"   class="btn <?=$tab==='products'  ?'btn-primary':'btn-ghost'?>">🏷️ Produits</a>
-    <a href="<?=u('/admin/shop?tab=categories')?>" class="btn <?=$tab==='categories'?'btn-primary':'btn-ghost'?>">📂 Catégories</a>
-    <a href="<?=u('/admin/shop?tab=orders')?>"     class="btn <?=$tab==='orders'    ?'btn-primary':'btn-ghost'?>">📦 Commandes</a>
-    <a href="<?=u('/admin/shop?tab=delivery')?>"   class="btn <?=$tab==='delivery'  ?'btn-primary':'btn-ghost'?>">🚚 Livraison</a>
+    <a href="<?=u('/admin/shop?tab=products')?>"   class="btn <?=$tab==='products'  ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('tag',16)?> Produits</a>
+    <a href="<?=u('/admin/shop?tab=categories')?>" class="btn <?=$tab==='categories'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('folder',16)?> Catégories</a>
+    <a href="<?=u('/admin/shop?tab=orders')?>"     class="btn <?=$tab==='orders'    ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('box',16)?> Commandes</a>
+    <a href="<?=u('/admin/shop?tab=delivery')?>"   class="btn <?=$tab==='delivery'  ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('dot',16)?> Livraison</a>
   </div>
 </div>
 
@@ -319,13 +334,13 @@ ob_start();
           <td><?=Helpers::price($p['price'])?></td>
           <td><?=$p['stock']===-1?'∞':$p['stock']?></td>
           <td><span class="badge badge-muted"><?=$p['delivery_mode']??'both'?></span></td>
-          <td><?=$p['published']?'✅':'⭕'?></td>
+          <td><?=$p['published']?Theme::icon('check',16):Theme::icon('dot',16)?></td>
           <td style="display:flex;gap:.35rem;align-items:center">
-            <a href="<?=u('/admin/shop?tab=products&edit='.$p['id'])?>" class="btn btn-ghost btn-sm">✏️</a>
+            <a href="<?=u('/admin/shop?tab=products&edit='.$p['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
             <form method="post" style="display:inline" onsubmit="return confirm('Supprimer cet article définitivement ?')">
               <?=Auth::csrfField()?>
               <input type="hidden" name="product_id" value="<?=$p['id']?>">
-              <button type="submit" name="delete_product" class="btn btn-danger btn-sm">🗑️</button>
+              <button type="submit" name="delete_product" class="btn btn-danger btn-sm"><?=Theme::icon('trash',16)?></button>
             </form>
           </td>
         </tr>
@@ -411,9 +426,9 @@ ob_start();
             <button type="button" data-vtype="multi"    class="btn btn-ghost btn-sm vr-add">+ Choix multiple</button>
             <button type="button" data-vtype="text"     class="btn btn-ghost btn-sm vr-add">+ Texte libre</button>
             <span style="border-left:1px solid #e2e8f0;margin:0 .25rem"></span>
-            <button type="button" data-vtype="select" data-vlabel="Taille"   data-vopts="XS, S, M, L, XL, XXL"              class="btn btn-ghost btn-sm vr-add" style="font-size:.72rem">📏 Tailles</button>
-            <button type="button" data-vtype="select" data-vlabel="Couleur"  data-vopts="Noir, Blanc, Rouge, Bleu, Vert"     class="btn btn-ghost btn-sm vr-add" style="font-size:.72rem">🎨 Couleurs</button>
-            <button type="button" data-vtype="select" data-vlabel="Pointure" data-vopts="38, 39, 40, 41, 42, 43, 44, 45"    class="btn btn-ghost btn-sm vr-add" style="font-size:.72rem">👟 Pointures</button>
+            <button type="button" data-vtype="select" data-vlabel="Taille"   data-vopts="XS, S, M, L, XL, XXL"              class="btn btn-ghost btn-sm vr-add" style="font-size:.72rem"><?=Theme::icon('dot',16)?> Tailles</button>
+            <button type="button" data-vtype="select" data-vlabel="Couleur"  data-vopts="Noir, Blanc, Rouge, Bleu, Vert"     class="btn btn-ghost btn-sm vr-add" style="font-size:.72rem"><?=Theme::icon('palette',16)?> Couleurs</button>
+            <button type="button" data-vtype="select" data-vlabel="Pointure" data-vopts="38, 39, 40, 41, 42, 43, 44, 45"    class="btn btn-ghost btn-sm vr-add" style="font-size:.72rem"><?=Theme::icon('dot',16)?> Pointures</button>
           </div>
 
 
@@ -426,7 +441,7 @@ ob_start();
         <?php endif; ?>
 
         <div class="fg"><label style="display:flex;align-items:center;gap:.5rem;text-transform:none;font-size:.875rem"><input type="checkbox" name="published" value="1" <?=($editProd['published']??1)?'checked':''?>> Publié</label></div>
-        <button type="submit" name="save_product" class="btn btn-primary" style="width:100%">💾 Sauvegarder</button>
+        <button type="submit" name="save_product" class="btn btn-primary" style="width:100%"><?=Theme::icon('save',16)?> Sauvegarder</button>
       </form>
     </div>
   </div>
@@ -441,7 +456,7 @@ $editCat   = $editCatId ? Database::one("SELECT * FROM cc_shop_categories WHERE 
 <!-- Formulaire ajout/édition catégorie -->
 <div class="ac" style="margin-bottom:1.5rem">
   <div class="ac-header">
-    <h2><?=$editCat ? '✏️ Modifier la catégorie' : '➕ Nouvelle catégorie'?></h2>
+    <h2><?=$editCat ? 'Modifier la catégorie' : 'Nouvelle catégorie'?></h2>
     <?php if($editCat): ?>
     <a href="<?=u('/admin/shop?tab=categories')?>" class="btn btn-ghost btn-sm">← Annuler</a>
     <?php endif; ?>
@@ -467,14 +482,14 @@ $editCat   = $editCatId ? Database::one("SELECT * FROM cc_shop_categories WHERE 
         </div>
         <div class="fg">
           <label>Emoji / Icône</label>
-          <input type="text" name="cat_icon" value="<?=Helpers::e($editCat['icon']??'')?>" placeholder="🏷️" style="font-size:1.3rem">
+          <input type="text" name="cat_icon" value="<?=Helpers::e($editCat['icon']??'')?>" placeholder="" style="font-size:1.3rem">
         </div>
         <div class="fg">
           <label>Ordre</label>
           <input type="number" name="cat_order" value="<?=$editCat['order']??0?>" min="0">
         </div>
       </div>
-      <button type="submit" name="save_category" class="btn btn-primary"><?=$editCat?'💾 Modifier':'➕ Créer la catégorie'?></button>
+      <button type="submit" name="save_category" class="btn btn-primary"><?=$editCat?'Modifier':'Créer la catégorie'?></button>
     </form>
   </div>
 </div>
@@ -509,11 +524,11 @@ $editCat   = $editCatId ? Database::one("SELECT * FROM cc_shop_categories WHERE 
       </td>
       <td><?=$c['order']??0?></td>
       <td style="display:flex;gap:.4rem;align-items:center">
-        <a href="<?=u('/admin/shop?tab=categories&edit_cat='.$c['id'])?>" class="btn btn-ghost btn-sm">✏️ Modifier</a>
+        <a href="<?=u('/admin/shop?tab=categories&edit_cat='.$c['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?> Modifier</a>
         <form method="post" onsubmit="return confirm('Supprimer cette catégorie ? Les produits seront déplacés dans "Sans catégorie".')">
           <?=Auth::csrfField()?>
           <input type="hidden" name="cat_id" value="<?=$c['id']?>">
-          <button type="submit" name="delete_category" class="btn btn-danger btn-sm">🗑️</button>
+          <button type="submit" name="delete_category" class="btn btn-danger btn-sm"><?=Theme::icon('trash',16)?></button>
         </form>
       </td>
     </tr>
@@ -536,7 +551,10 @@ $editCat   = $editCatId ? Database::one("SELECT * FROM cc_shop_categories WHERE 
         <td>#<?=$o['id']?></td>
         <td><?=Helpers::e(($o['firstname']??$addr['firstname']??'').' '.($o['lastname']??$addr['lastname']??''))?><br><small style="color:#64748b"><?=Helpers::e($addr['email']??'')?></small></td>
         <td><?=Helpers::price($o['total'])?></td>
-        <td><span class="badge badge-muted"><?=$o['payment_method']?></span></td>
+        <td><span class="badge badge-muted"><?=Helpers::e(['helloasso'=>'HelloAsso','stripe'=>'Stripe','paypal'=>'PayPal','offline'=>'Sur place'][$o['payment_method']] ?? $o['payment_method'])?></span>
+          <?php if ($o['status']==='pending' && Payments::isOnline((string)$o['payment_method']) && $o['payment_id']): ?>
+          <form method="post" style="display:inline"><?=Auth::csrfField()?><input type="hidden" name="order_id" value="<?=(int)$o['id']?>"><button type="submit" name="verify_payment" class="btn btn-ghost btn-sm" style="font-size:.72rem;padding:.15rem .45rem;margin-top:.25rem">Vérifier le paiement</button></form>
+          <?php endif; ?></td>
         <td>
           <form method="post" style="display:inline-flex;gap:.35rem;align-items:center">
             <?=Auth::csrfField()?>
@@ -563,13 +581,13 @@ Cette action est irréversible.')">
             <input type="hidden" name="order_id" value="<?=$o['id']?>">
             <button type="submit" name="refund_order" class="btn btn-sm"
               style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca;display:flex;align-items:center;gap:.3rem;white-space:nowrap">
-              🔄 Annuler &amp; rembourser
+              <?=Theme::icon('refresh',16)?> Annuler &amp; rembourser
             </button>
           </form>
           <?php elseif($o['status']==='refunded'): ?>
-          <span style="font-size:.72rem;color:#16a34a;font-weight:600">✅ Remboursé</span>
+          <span style="font-size:.72rem;color:#16a34a;font-weight:600"><?=Theme::icon('check',16)?> Remboursé</span>
           <?php elseif($o['status']==='cancelled'): ?>
-          <span style="font-size:.72rem;color:#64748b">❌ Annulée</span>
+          <span style="font-size:.72rem;color:#64748b"><?=Theme::icon('close',16)?> Annulée</span>
           <?php endif; ?>
         </td>
       </tr>
@@ -580,7 +598,7 @@ Cette action est irréversible.')">
 
 <?php elseif($tab === 'delivery'): ?>
 <div class="ac">
-  <div class="ac-header"><h2>⚙️ Paramètres de livraison globaux</h2></div>
+  <div class="ac-header"><h2><?=Theme::icon('settings',16)?> Paramètres de livraison globaux</h2></div>
   <div class="ac-body">
     <form method="post">
       <?=Auth::csrfField()?>
@@ -597,7 +615,7 @@ Cette action est irréversible.')">
         <div class="fg span2"><label>Adresse de retrait</label><input type="text" name="pickup_address" value="<?=Helpers::e(Config::get('delivery_pickup_address',''))?>" placeholder="Ex: Gymnase municipal, 12 rue des Sports, 69000 Lyon"></div>
         <div class="fg"><label>Livraison gratuite à partir de (€, 0 = désactivé)</label><input type="number" step="0.01" name="free_above" value="<?=Helpers::e(Config::get('delivery_free_above','0'))?>"></div>
       </div>
-      <button type="submit" name="save_delivery_settings" class="btn btn-primary">💾 Sauvegarder</button>
+      <button type="submit" name="save_delivery_settings" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
     </form>
   </div>
 </div>

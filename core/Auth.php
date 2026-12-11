@@ -181,8 +181,22 @@ class Auth {
             return ['success' => false, 'error' => 'Votre compte a été suspendu. Contactez l\'administration.'];
         }
 
+        // Double authentification (facultative, activée par l'utilisateur) : code envoyé par email
+        if (!empty($user['twofa_enabled']) && !self::isTrustedDevice((int)$user['id'])) {
+            if (!self::sendTwoFaCode($user, true)) {
+                return ['success' => false, 'error' => "Impossible d'envoyer le code de connexion. Réessayez dans un instant."];
+            }
+            return ['success' => false, 'twofa' => true];
+        }
+
+        self::completeLogin($user);
+        return ['success' => true, 'user' => $user];
+    }
+
+    private static function completeLogin(array $user): void {
         // Régénère l'ID de session pour éviter la fixation de session
         session_regenerate_id(true);
+        unset($_SESSION['twofa']);
 
         $_SESSION['user_id']   = $user['id'];
         $_SESSION['user_role'] = $user['role'];
@@ -193,8 +207,85 @@ class Auth {
             "UPDATE cc_users SET last_login = NOW() WHERE id = ?",
             [$user['id']]
         );
+    }
 
+    // ── Double authentification par email ────────────────────────
+    private const TD_COOKIE = 'cc_td';
+
+    /** Envoie un code à 6 chiffres (valable 10 minutes) et mémorise l'étape en session */
+    public static function sendTwoFaCode(array $user, bool $fresh = false): bool {
+        $st = $_SESSION['twofa'] ?? null;
+        if (!$fresh && (!$st || (int)$st['uid'] !== (int)$user['id'])) return false;
+        if (!$fresh && time() - (int)($st['sent'] ?? 0) < 30) return true; // anti-spam : un envoi toutes les 30 s
+        if (class_exists('Security') && Security::tooManyAttempts('2fa_send', (string)$user['id'], 6, 15)) return false;
+        if (class_exists('Security')) Security::recordAttempt('2fa_send', (string)$user['id']);
+        $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $salt = bin2hex(random_bytes(16));
+        $_SESSION['twofa'] = [
+            'uid'   => (int)$user['id'],
+            'salt'  => $salt,
+            'hash'  => hash('sha256', $salt . $code),
+            'exp'   => time() + 600,
+            'tries' => 0,
+            'sent'  => time(),
+        ];
+        $club = (string)Config::get('club_name', 'ClubCMS');
+        $body = '<p>Bonjour ' . htmlspecialchars((string)$user['firstname']) . ',</p>'
+              . '<p>Voici votre code de connexion :</p>'
+              . '<p style="font-size:2rem;font-weight:800;letter-spacing:.35em;margin:.5rem 0 1rem">' . $code . '</p>'
+              . '<p style="color:#64748b">Il est valable 10 minutes. Si vous n\'êtes pas à l\'origine de cette connexion, changez votre mot de passe : quelqu\'un le connaît.</p>';
+        try {
+            Mailer::send((string)$user['email'], (string)$user['firstname'], 'Code de connexion : ' . $code . ' - ' . $club, Mailer::template('Code de connexion', $body));
+        } catch (Throwable $e) {}
+        return true;
+    }
+
+    public static function twoFaPending(): ?array {
+        $st = $_SESSION['twofa'] ?? null;
+        if (!$st || time() > (int)$st['exp']) return null;
+        return $st;
+    }
+
+    /** Vérifie le code ; connecte l'utilisateur si bon */
+    public static function verifyTwoFa(string $code, bool $trust = false): array {
+        $st = $_SESSION['twofa'] ?? null;
+        if (!$st) return ['success' => false, 'error' => 'Session expirée : reconnectez-vous.', 'restart' => true];
+        if (time() > (int)$st['exp']) { unset($_SESSION['twofa']); return ['success' => false, 'error' => 'Code expiré : reconnectez-vous pour en recevoir un nouveau.', 'restart' => true]; }
+        $code = preg_replace('/\D/', '', $code);
+        $_SESSION['twofa']['tries'] = (int)$st['tries'] + 1;
+        if (strlen($code) !== 6 || !hash_equals((string)$st['hash'], hash('sha256', $st['salt'] . $code))) {
+            if (class_exists('Security')) Security::recordAttempt('2fa', (string)$st['uid']);
+            if ($_SESSION['twofa']['tries'] >= 5) { unset($_SESSION['twofa']); return ['success' => false, 'error' => 'Trop d\'essais : reconnectez-vous.', 'restart' => true]; }
+            return ['success' => false, 'error' => 'Code incorrect.'];
+        }
+        $user = Database::one("SELECT * FROM cc_users WHERE id=?", [(int)$st['uid']]);
+        if (!$user || $user['status'] !== 'active') { unset($_SESSION['twofa']); return ['success' => false, 'error' => 'Compte indisponible.', 'restart' => true]; }
+        self::completeLogin($user);
+        if ($trust) self::trustDevice((int)$user['id']);
         return ['success' => true, 'user' => $user];
+    }
+
+    private static function trustDevice(int $uid): void {
+        $sel = bin2hex(random_bytes(12));
+        $val = bin2hex(random_bytes(32));
+        $ua  = mb_substr(preg_replace('/[^\w .;:\/()\-,]/u', '', (string)($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 120);
+        Database::run("INSERT INTO cc_trusted_devices (user_id, selector, token_hash, label, expires_at, created_at) VALUES (?,?,?,?, NOW() + INTERVAL 30 DAY, NOW())",
+            [$uid, $sel, hash('sha256', $val), $ua]);
+        $https = class_exists('Security') && Security::isHttps();
+        setcookie(self::TD_COOKIE, $sel . ':' . $val, ['expires' => time() + 30 * 86400, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
+        if (random_int(1, 10) === 1) Database::run("DELETE FROM cc_trusted_devices WHERE expires_at < NOW()");
+    }
+
+    private static function isTrustedDevice(int $uid): bool {
+        $c = (string)($_COOKIE[self::TD_COOKIE] ?? '');
+        if (!preg_match('/^([a-f0-9]{24}):([a-f0-9]{64})$/', $c, $m)) return false;
+        $row = Database::one("SELECT user_id, token_hash FROM cc_trusted_devices WHERE selector=? AND expires_at > NOW()", [$m[1]]);
+        return $row && (int)$row['user_id'] === $uid && hash_equals((string)$row['token_hash'], hash('sha256', $m[2]));
+    }
+
+    /** Oublie tous les appareils de confiance d'un utilisateur (désactivation, mot de passe changé...) */
+    public static function forgetDevices(int $uid): void {
+        try { Database::run("DELETE FROM cc_trusted_devices WHERE user_id=?", [$uid]); } catch (Throwable $e) {}
     }
 
     // ── Déconnexion ──────────────────────────────────────────────
@@ -324,6 +415,7 @@ class Auth {
             "UPDATE cc_users SET password = ?, reset_token = NULL, reset_expires = NULL WHERE id = ?",
             [$hash, $user['id']]
         );
+        self::forgetDevices((int)$user['id']); // nouveau mot de passe : les appareils de confiance redemandent le code
 
         return ['success' => true];
     }

@@ -20,7 +20,7 @@ if ($section === 'modules') {
     $pageTitle = 'Modules';
     ob_start();
     ?>
-    <div class="page-head"><h1>🔌 Modules</h1></div>
+    <div class="page-head"><h1><?=Theme::icon('settings',16)?> Modules</h1></div>
     <div class="ac">
       <div class="ac-body">
         <p style="color:#64748b;font-size:.875rem;margin-bottom:1.25rem">Activez ou désactivez les modules et définissez si une connexion est requise pour y accéder.</p>
@@ -89,7 +89,7 @@ if ($section === 'config') {
         // Checkboxes qui doivent pouvoir être décochées (valeur '0' si absentes du POST)
         $checkboxes = ['maintenance_mode','translation_enabled','cookie_banner_enabled',
             'notif_new_member','notif_new_order','notif_new_topic','notif_new_booking',
-            'shop_invoice_auto','shop_wallet_pay'];
+            'shop_invoice_auto','shop_wallet_pay','pwa_enabled'];
         foreach(['shop_tva_rate','shop_price_mode','shop_siret','shop_invoice_prefix','sumup_api_key','sumup_merchant'] as $sf){
             if(isset($_POST[$sf])) Config::set($sf, Helpers::sanitize($_POST[$sf]??''), 'shop');
         }
@@ -108,8 +108,31 @@ if ($section === 'config') {
         foreach(['social_facebook','social_instagram','social_twitter','social_youtube','weather_city'] as $sk) {
             if(array_key_exists($sk, $_POST)) Config::set($sk, Helpers::sanitize($_POST[$sk] ?? ''), $group);
         }
+        // Clés secrètes : un champ laissé vide garde la valeur enregistrée (avant : il l'effaçait)
+        $secretKeys = ['stripe_secret','paypal_secret','helloasso_client_secret','mail_pass'];
+        // Paiements : cases à cocher + clés publiques nettoyées
+        if (isset($_POST['_auto_form'])) {
+            foreach (['rem_licence_on','rem_slot_on'] as $cb) Config::set($cb, isset($_POST[$cb]) ? '1' : '0', 'automation');
+            Config::set('rem_licence_days', (string)max(1, min(90, (int)($_POST['rem_licence_days'] ?? 30))), 'automation');
+            Config::set('backup_freq', in_array($_POST['backup_freq'] ?? '', ['off','daily','weekly'], true) ? $_POST['backup_freq'] : 'off', 'automation');
+            Config::set('backup_keep', (string)max(2, min(60, (int)($_POST['backup_keep'] ?? 10))), 'automation');
+            if (!empty($_POST['cron_regen'])) Config::set('cron_key', '', 'system');
+            adminFlash('success', 'Réglages enregistrés.');
+            Helpers::redirect(u('/admin/config?tab=automation'));
+        }
+        if (isset($_POST['_pay_form'])) {
+            foreach (['pay_helloasso_on','pay_stripe_on','pay_paypal_on','helloasso_sandbox','shop_offline_pay'] as $cb) Config::set($cb, isset($_POST[$cb]) ? '1' : '0', 'api');
+            unset($_POST['pay_helloasso_on'],$_POST['pay_stripe_on'],$_POST['pay_paypal_on'],$_POST['helloasso_sandbox'],$_POST['shop_offline_pay']);
+            foreach (['helloasso_client_id','helloasso_client_secret','helloasso_org_slug','stripe_public','stripe_secret','paypal_client','paypal_secret'] as $pk) {
+                if (isset($_POST[$pk])) $_POST[$pk] = preg_replace('/[^A-Za-z0-9_\-.]/', '', trim((string)$_POST[$pk]));
+            }
+            if (isset($_POST['helloasso_org_slug'])) $_POST['helloasso_org_slug'] = strtolower($_POST['helloasso_org_slug']);
+            Config::set('helloasso_token_cache', '', 'system');
+            if (isset($_POST['paypal_mode']) && !in_array($_POST['paypal_mode'], ['sandbox','live'], true)) $_POST['paypal_mode'] = 'sandbox';
+        }
         foreach($_POST as $k => $v) {
             if (in_array($k,$skip) || str_starts_with($k,'_')) continue;
+            if (in_array($k, $secretKeys, true) && trim((string)$v) === '') continue;
             Config::set(Helpers::sanitize($k), $v, $group);
         }
         foreach(['logo','hero_image'] as $img) {
@@ -141,9 +164,9 @@ if ($section === 'config') {
     $pageTitle = 'Paramètres';
     ob_start();
     ?>
-    <div class="page-head"><h1>⚙️ Paramètres</h1></div>
+    <div class="page-head"><h1><?=Theme::icon('settings',16)?> Paramètres</h1></div>
     <div style="display:flex;gap:.35rem;margin-bottom:1.25rem;flex-wrap:wrap">
-      <?php foreach(['general'=>'Général','design'=>'🎨 Design du site','email'=>'Emails','payments'=>'Paiements','registration'=>'📋 Inscription','membercard'=>'🪪 Carte membre'] as $k=>$l): ?>
+      <?php foreach(['general'=>'Général','design'=>'Design du site','email'=>'Emails','payments'=>'Paiements','automation'=>'Rappels & sauvegardes','registration'=>'Inscription','membercard'=>'Carte membre'] as $k=>$l): ?>
         <a href="<?=u('/admin/config?tab='.$k)?>" class="btn <?=$tab===$k?'btn-primary':'btn-ghost'?>"><?=$l?></a>
       <?php endforeach; ?>
     </div>
@@ -160,12 +183,12 @@ if ($section === 'config') {
       </div>
       <div class="fg"><label style="display:flex;align-items:center;gap:.5rem;text-transform:none"><input type="checkbox" name="maintenance_mode" value="1" <?=Config::get('maintenance_mode')?'checked':''?>> Mode maintenance (seuls les super admins accèdent au site)</label></div>
       <div class="fg">
-        <label>🌤 Ville pour le widget météo (accueil)</label>
+        <label><?=Theme::icon('sun',16)?> Ville pour le widget météo (accueil)</label>
         <input type="text" name="weather_city" class="input-std" value="<?=Helpers::e(Config::get('weather_city',''))?>" placeholder="Ex: Paris, Lyon, Marseille…">
         <small style="color:#64748b;font-size:.78rem">Laissez vide pour ne pas afficher. Utilise wttr.in (gratuit, sans clé API, RGPD friendly).</small>
       </div>
       <div style="border-top:1px solid #f1f5f9;margin:.75rem 0;padding-top:.75rem">
-        <div style="font-weight:600;font-size:.82rem;color:#475569;margin-bottom:.625rem">📱 Réseaux sociaux (footer)</div>
+        <div style="font-weight:600;font-size:.82rem;color:#475569;margin-bottom:.625rem"><?=Theme::icon('phone',16)?> Réseaux sociaux (footer)</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem">
           <div class="fg"><label>Facebook</label><input type="url" name="social_facebook" class="input-std" value="<?=Helpers::e(Config::get('social_facebook',''))?>" placeholder="https://facebook.com/..."></div>
           <div class="fg"><label>Instagram</label><input type="url" name="social_instagram" class="input-std" value="<?=Helpers::e(Config::get('social_instagram',''))?>" placeholder="https://instagram.com/..."></div>
@@ -179,9 +202,11 @@ if ($section === 'config') {
         <small style="color:#64748b;font-size:.78rem">Laissez vide pour le texte automatique. Exemples : "© 2025 MonClub — Site propulsé par Valentin" ou "Tous droits réservés — MonClub"</small>
       </div>
       <div class="fg"><label style="display:flex;align-items:center;gap:.5rem;text-transform:none"><input type="checkbox" name="translation_enabled" value="1" <?=Config::get('translation_enabled')?'checked':''?>> Activer le bouton de traduction sur le site (Google Translate, gratuit)</label></div>
+      <div class="fg"><label style="display:flex;align-items:center;gap:.5rem;text-transform:none"><input type="checkbox" name="pwa_enabled" value="1" <?=Config::get('pwa_enabled','1')==='1'?'checked':''?>> Application installable : les visiteurs peuvent ajouter le site sur l'écran d'accueil de leur téléphone, comme une appli</label></div>
+      <div class="fg"><label>Nom court de l'application (sous l'icône, 12 caractères conseillés)</label><input type="text" name="pwa_short_name" maxlength="20" value="<?=Helpers::e(Config::get('pwa_short_name',''))?>" placeholder="<?=Helpers::e(mb_substr((string)Config::get('club_name',''),0,14))?>"></div>
       <!-- Notifications admin -->
       <div style="border-top:1px solid #f1f5f9;margin:.75rem 0;padding-top:.75rem">
-        <div style="font-weight:600;font-size:.82rem;color:#475569;margin-bottom:.625rem">🔔 Notifications email admin</div>
+        <div style="font-weight:600;font-size:.82rem;color:#475569;margin-bottom:.625rem"><?=Theme::icon('bell',16)?> Notifications email admin</div>
         <div style="display:flex;flex-direction:column;gap:.4rem">
           <label style="display:flex;align-items:center;gap:.5rem;font-size:.85rem;cursor:pointer"><input type="checkbox" name="notif_new_member" value="1" <?=Config::get('notif_new_member')?'checked':''?>> Nouvelle inscription membre</label>
           <label style="display:flex;align-items:center;gap:.5rem;font-size:.85rem;cursor:pointer"><input type="checkbox" name="notif_new_order" value="1" <?=Config::get('notif_new_order')?'checked':''?>> Nouvelle commande boutique</label>
@@ -191,7 +216,7 @@ if ($section === 'config') {
       </div>
       <!-- Cookies -->
       <div style="border-top:1px solid #f1f5f9;margin:.75rem 0;padding-top:.75rem">
-        <div style="font-weight:600;font-size:.82rem;color:#475569;margin-bottom:.625rem">🍪 Bandeau cookies</div>
+        <div style="font-weight:600;font-size:.82rem;color:#475569;margin-bottom:.625rem"><?=Theme::icon('dot',16)?> Bandeau cookies</div>
         <div class="fg" style="margin-bottom:.5rem">
           <label style="display:flex;align-items:center;gap:.5rem;text-transform:none">
             <input type="checkbox" name="cookie_banner_enabled" value="1" <?=Config::get('cookie_banner_enabled','1')?'checked':''?>> Afficher le bandeau de consentement aux cookies
@@ -212,7 +237,7 @@ if ($section === 'config') {
           </div>
         </div>
       </div>
-      <div style="display:flex;justify-content:flex-end"><button type="submit" name="save_config" class="btn btn-primary">💾 Sauvegarder</button></div>
+      <div style="display:flex;justify-content:flex-end"><button type="submit" name="save_config" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button></div>
     </div></form>
 
     <?php elseif($tab==='design'): ?>
@@ -237,7 +262,7 @@ if ($section === 'config') {
         <div class="fg"><label>Image Hero</label><input type="file" name="hero_image" accept="image/*"></div>
         <div class="fg span2"><label>CSS personnalisé</label><textarea name="custom_css" rows="6" style="font-family:monospace;font-size:.82rem"><?=Helpers::e(Config::get('custom_css',''))?></textarea></div>
       </div>
-      <div style="display:flex;justify-content:flex-end"><button type="submit" name="save_config" class="btn btn-primary">💾 Sauvegarder</button></div>
+      <div style="display:flex;justify-content:flex-end"><button type="submit" name="save_config" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button></div>
     </div></form>
 
     <?php elseif($tab==='email'): ?>
@@ -251,34 +276,111 @@ if ($section === 'config') {
         <div class="fg"><label>Nom expéditeur</label><input type="text" name="mail_from_name" value="<?=Helpers::e(Config::get('mail_from_name'))?>"></div>
         <!-- Guide SMTP -->
         <div style="background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:10px;padding:1rem;margin-bottom:1.25rem">
-          <div style="font-weight:700;font-size:.9rem;color:#0369a1;margin-bottom:.5rem">📧 Comment configurer l'envoi d'emails ?</div>
+          <div style="font-weight:700;font-size:.9rem;color:#0369a1;margin-bottom:.5rem"><?=Theme::icon('mail',16)?> Comment configurer l'envoi d'emails ?</div>
           <ul style="font-size:.82rem;color:#0c4a6e;line-height:1.8;margin:0;padding-left:1.25rem">
             <li><strong>Gmail :</strong> hôte <code>smtp.gmail.com</code>, port <code>587</code>, activez "Mots de passe d'application" dans votre compte Google</li>
             <li><strong>OVH :</strong> hôte <code>ssl0.ovh.net</code>, port <code>465</code> (SSL) ou <code>587</code> (TLS)</li>
             <li><strong>o2switch :</strong> hôte <code>mail.votredomaine.fr</code>, port <code>587</code></li>
             <li><strong>Infomaniak :</strong> hôte <code>mail.infomaniak.com</code>, port <code>587</code></li>
           </ul>
-          <div style="margin-top:.625rem;font-size:.78rem;color:#0369a1">💡 Si les emails n'arrivent pas, vérifiez les spams et que votre hébergeur autorise les connexions SMTP sortantes.</div>
+          <div style="margin-top:.625rem;font-size:.78rem;color:#0369a1"><?=Theme::icon('bulb',16)?> Si les emails n'arrivent pas, vérifiez les spams et que votre hébergeur autorise les connexions SMTP sortantes.</div>
         </div>
 
       </div>
-      <div style="display:flex;justify-content:flex-end"><button type="submit" name="save_config" class="btn btn-primary">💾 Sauvegarder</button></div>
+      <div style="display:flex;justify-content:flex-end"><button type="submit" name="save_config" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button></div>
     </div></form>
 
     <?php elseif($tab==='payments'): ?>
-    <form method="post" class="ac"><div class="ac-body"><?=Auth::csrfField()?><input type="hidden" name="group" value="api">
-      <h3 style="margin-bottom:.75rem;font-size:.95rem;font-weight:700">Stripe</h3>
-      <div class="form-row">
-        <div class="fg"><label>Clé publique</label><input type="text" name="stripe_public" value="<?=Helpers::e(Config::get('stripe_public'))?>" placeholder="pk_live_..."></div>
-        <div class="fg"><label>Clé secrète</label><input type="password" name="stripe_secret" placeholder="(inchangé si vide)"></div>
+    <?php
+      $webhookUrl = (Security::isHttps() ? 'https' : 'http') . '://' . preg_replace('/[^a-z0-9.\-:]/i', '', $_SERVER['HTTP_HOST'] ?? '') . u('/paiement-notification');
+      $paySet = fn($k) => (string)Config::get($k, '') !== '';
+      $payCard = function(string $key, string $title, bool $ready, string $help) { ?>
+        <div class="pay-head">
+          <label class="pay-switch"><input type="checkbox" name="pay_<?=$key?>_on" value="1" <?=Config::get('pay_'.$key.'_on','1')==='1'?'checked':''?>><span></span></label>
+          <div><h3><?=$title?></h3><p><?=$help?></p></div>
+          <span class="pay-state <?=$ready?'ok':''?>"><?=$ready?'Configuré':'Non configuré'?></span>
+        </div>
+      <?php };
+    ?>
+    <style>
+      .pay-box{border:1px solid var(--ab,#e2e8f0);border-radius:14px;padding:1rem 1.1rem;margin-bottom:1rem}
+      .pay-head{display:flex;gap:.9rem;align-items:flex-start;margin-bottom:.75rem}
+      .pay-head h3{margin:0;font-size:.98rem;font-weight:700}.pay-head p{margin:.15rem 0 0;font-size:.8rem;color:#64748b}
+      .pay-head>div{flex:1}
+      .pay-state{font-size:.72rem;font-weight:700;padding:.25rem .6rem;border-radius:999px;background:#fee2e2;color:#991b1b;white-space:nowrap}
+      .pay-state.ok{background:#dcfce7;color:#166534}
+      .pay-switch{position:relative;width:42px;height:24px;flex:none;margin-top:2px}.pay-switch input{opacity:0;width:0;height:0}
+      .pay-switch span{position:absolute;inset:0;border-radius:999px;background:#cbd5e1;cursor:pointer;transition:.2s}
+      .pay-switch span:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;border-radius:50%;background:#fff;transition:.2s}
+      .pay-switch input:checked+span{background:#16a34a}.pay-switch input:checked+span:before{transform:translateX(18px)}
+      .pay-hint{font-size:.78rem;color:#64748b;margin:.4rem 0 0;line-height:1.5}
+      .pay-hint code{background:#f1f5f9;padding:.1rem .35rem;border-radius:6px;word-break:break-all}
+    </style>
+    <form method="post" class="ac" autocomplete="off"><div class="ac-body"><?=Auth::csrfField()?><input type="hidden" name="group" value="api"><input type="hidden" name="_pay_form" value="1">
+      <p style="font-size:.85rem;color:#475569;margin:0 0 1rem">Activez les moyens de paiement que vous voulez proposer dans la boutique (les tickets de tombola payants passent aussi par là). Le client paie sur la page sécurisée du prestataire ; la commande passe toute seule en « payée » une fois le paiement vérifié par le serveur.</p>
+
+      <div class="pay-box">
+        <?php $payCard('helloasso', 'HelloAsso', Payments::helloassoReady(), 'Gratuit pour les associations (contribution volontaire du payeur).'); ?>
+        <div class="form-row">
+          <div class="fg"><label>Client ID</label><input type="text" name="helloasso_client_id" value="<?=Helpers::e(Config::get('helloasso_client_id'))?>"></div>
+          <div class="fg"><label>Client secret</label><input type="password" name="helloasso_client_secret" placeholder="<?=$paySet('helloasso_client_secret')?'•••••••• (inchangé si vide)':''?>" autocomplete="new-password"></div>
+          <div class="fg"><label>Nom de l'association dans l'adresse HelloAsso</label><input type="text" name="helloasso_org_slug" value="<?=Helpers::e(Config::get('helloasso_org_slug'))?>" placeholder="motoclub-cabannais"></div>
+        </div>
+        <label style="display:flex;gap:.5rem;align-items:center;font-size:.85rem;margin-top:.4rem"><input type="checkbox" name="helloasso_sandbox" value="1" <?=Config::get('helloasso_sandbox','0')==='1'?'checked':''?>> Mode test (sandbox, aucun vrai paiement)</label>
+        <p class="pay-hint">Clés : HelloAsso &gt; Mon compte &gt; Intégrations et API. Le nom de l'association est la partie après <code>helloasso.com/associations/</code>.<br>Notification de paiement (facultatif, conseillé) : collez <code><?=Helpers::e($webhookUrl)?></code> dans « URL de callback ».</p>
       </div>
-      <h3 style="margin:.875rem 0 .75rem;font-size:.95rem;font-weight:700">PayPal</h3>
-      <div class="form-row">
-        <div class="fg"><label>Client ID</label><input type="text" name="paypal_client" value="<?=Helpers::e(Config::get('paypal_client'))?>"></div>
-        <div class="fg"><label>Secret</label><input type="password" name="paypal_secret" placeholder="(inchangé si vide)"></div>
-        <div class="fg"><label>Mode</label><select name="paypal_mode"><option value="sandbox" <?=Config::get('paypal_mode')==='sandbox'?'selected':''?>>Sandbox</option><option value="live" <?=Config::get('paypal_mode')==='live'?'selected':''?>>Live</option></select></div>
+
+      <div class="pay-box">
+        <?php $payCard('stripe', 'Stripe', Payments::stripeReady(), 'Carte bancaire, Apple Pay, Google Pay.'); ?>
+        <div class="form-row">
+          <div class="fg"><label>Clé publique</label><input type="text" name="stripe_public" value="<?=Helpers::e(Config::get('stripe_public'))?>" placeholder="pk_live_..."></div>
+          <div class="fg"><label>Clé secrète</label><input type="password" name="stripe_secret" placeholder="<?=$paySet('stripe_secret')?'•••••••• (inchangé si vide)':'sk_live_...'?>" autocomplete="new-password"></div>
+        </div>
+        <p class="pay-hint">Clés : Stripe &gt; Développeurs &gt; Clés API (<code>sk_test_</code> pour tester). Notification (facultatif) : Développeurs &gt; Webhooks, adresse <code><?=Helpers::e($webhookUrl)?></code>, événement <code>checkout.session.completed</code>.</p>
       </div>
-      <div style="display:flex;justify-content:flex-end"><button type="submit" name="save_config" class="btn btn-primary">💾 Sauvegarder</button></div>
+
+      <div class="pay-box">
+        <?php $payCard('paypal', 'PayPal', Payments::paypalReady(), 'Compte PayPal ou carte bancaire.'); ?>
+        <div class="form-row">
+          <div class="fg"><label>Client ID</label><input type="text" name="paypal_client" value="<?=Helpers::e(Config::get('paypal_client'))?>"></div>
+          <div class="fg"><label>Secret</label><input type="password" name="paypal_secret" placeholder="<?=$paySet('paypal_secret')?'•••••••• (inchangé si vide)':''?>" autocomplete="new-password"></div>
+          <div class="fg"><label>Mode</label><select name="paypal_mode"><option value="sandbox" <?=Config::get('paypal_mode','sandbox')==='sandbox'?'selected':''?>>Test (sandbox)</option><option value="live" <?=Config::get('paypal_mode')==='live'?'selected':''?>>Réel (live)</option></select></div>
+        </div>
+        <p class="pay-hint">Clés : developer.paypal.com &gt; Apps &amp; Credentials. Notification (facultatif) : webhook <code><?=Helpers::e($webhookUrl)?></code>, événements <code>CHECKOUT.ORDER.APPROVED</code> et <code>PAYMENT.CAPTURE.COMPLETED</code>.</p>
+      </div>
+
+      <div class="pay-box">
+        <div class="pay-head">
+          <label class="pay-switch"><input type="checkbox" name="shop_offline_pay" value="1" <?=Config::get('shop_offline_pay','1')==='1'?'checked':''?>><span></span></label>
+          <div><h3>Paiement sur place / virement</h3><p>La commande reste « en attente » jusqu'à ce que vous la passiez en « payée » dans Boutique &gt; Commandes. Toujours proposé si aucun paiement en ligne n'est actif.</p></div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end"><button type="submit" name="save_config" class="btn btn-primary">Sauvegarder</button></div>
+    </div></form>
+    <?php elseif($tab==='automation'): ?>
+    <?php $cronUrl = Seo::baseUrl() . u('/taches-auto?cle=' . Scheduler::cronKey()); $lastRun = Config::get('sched_last_run'); ?>
+    <form method="post" class="ac"><div class="ac-body"><?=Auth::csrfField()?><input type="hidden" name="_auto_form" value="1"><input type="hidden" name="save_config" value="1">
+      <h3 style="margin:0 0 .35rem;font-size:.98rem;font-weight:700">Rappels par email</h3>
+      <p style="font-size:.82rem;color:#64748b;margin:0 0 .9rem">Envoyés automatiquement, une seule fois par personne et par rappel.</p>
+      <label style="display:flex;gap:.6rem;align-items:flex-start;margin-bottom:.7rem"><input type="checkbox" name="rem_licence_on" value="1" <?=Config::get('rem_licence_on','1')==='1'?'checked':''?> style="margin-top:.2rem">
+        <span><strong>Licence qui expire</strong><br><small style="color:#64748b">Un email <input type="number" name="rem_licence_days" min="1" max="90" value="<?=(int)Config::get('rem_licence_days',30)?>" style="width:60px;padding:.1rem .3rem"> jours avant, un autre 7 jours avant, puis un rappel de renouvellement le lendemain de l'expiration (la licence passe alors en « expirée »).</small></span></label>
+      <label style="display:flex;gap:.6rem;align-items:flex-start;margin-bottom:1.2rem"><input type="checkbox" name="rem_slot_on" value="1" <?=Config::get('rem_slot_on','1')==='1'?'checked':''?> style="margin-top:.2rem">
+        <span><strong>Roulage réservé demain</strong><br><small style="color:#64748b">La veille de chaque créneau, les inscrits (hors liste d'attente) reçoivent un rappel.</small></span></label>
+
+      <h3 style="margin:0 0 .35rem;font-size:.98rem;font-weight:700">Sauvegarde automatique de la base</h3>
+      <div class="form-row">
+        <div class="fg"><label>Fréquence</label><select name="backup_freq">
+          <?php foreach(['off'=>'Désactivée','daily'=>'Tous les jours','weekly'=>'Chaque semaine'] as $k=>$l): ?><option value="<?=$k?>" <?=Config::get('backup_freq','off')===$k?'selected':''?>><?=$l?></option><?php endforeach; ?>
+        </select></div>
+        <div class="fg"><label>Nombre de sauvegardes automatiques gardées</label><input type="number" name="backup_keep" min="2" max="60" value="<?=(int)Config::get('backup_keep',10)?>"></div>
+      </div>
+      <p style="font-size:.8rem;color:#64748b;margin:.2rem 0 1.2rem">Les plus anciennes sont supprimées automatiquement. Fichiers protégés (accès direct interdit), téléchargeables dans <a href="<?=u('/admin/logs?tab=backups')?>">Logs &amp; Sauvegardes</a>. Pensez à en télécharger une de temps en temps sur votre ordinateur.</p>
+
+      <h3 style="margin:0 0 .35rem;font-size:.98rem;font-weight:700">Déclenchement</h3>
+      <p style="font-size:.82rem;color:#475569;margin:0 0 .5rem">Rien à faire : ces tâches se lancent toutes seules (au plus une fois par heure) quand quelqu'un visite le site. Pour une exécution à heure fixe, même sans visite, vous pouvez ajouter cette adresse dans les « tâches cron » de votre hébergeur (facultatif) :</p>
+      <code style="display:block;background:#f1f5f9;padding:.55rem .7rem;border-radius:8px;font-size:.76rem;word-break:break-all"><?=Helpers::e($cronUrl)?></code>
+      <p style="font-size:.78rem;color:#64748b;margin:.4rem 0 0">Dernier passage : <?=$lastRun ? Helpers::e(date('d/m/Y H:i', strtotime($lastRun))) : 'jamais'?>. <label style="display:inline-flex;gap:.3rem;align-items:center;margin-left:.5rem"><input type="checkbox" name="cron_regen" value="1"> Générer une nouvelle adresse secrète</label></p>
+      <div style="display:flex;justify-content:flex-end;margin-top:1rem"><button type="submit" class="btn btn-primary">Sauvegarder</button></div>
     </div></form>
     <?php elseif($tab==='registration'): ?>
     <?php
@@ -318,7 +420,7 @@ if ($section === 'config') {
 
     <!-- reCAPTCHA -->
     <form method="post" class="ac" style="max-width:720px;margin-bottom:1.25rem">
-      <div class="ac-header"><h2>🤖 Protection anti-robots (reCAPTCHA v3)</h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('dot',16)?> Protection anti-robots (reCAPTCHA v3)</h2></div>
       <div class="ac-body">
         <?=Auth::csrfField()?><input type="hidden" name="group" value="auth">
         <div style="background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:10px;padding:1rem;margin-bottom:1.25rem">
@@ -330,7 +432,7 @@ if ($section === 'config') {
             <li>Acceptez les CGU et cliquez <strong>Enregistrer</strong></li>
             <li>Copiez la <strong>Clé du site</strong> (publique) et la <strong>Clé secrète</strong> ci-dessous</li>
           </ol>
-          <div style="margin-top:.625rem;font-size:.78rem;color:#0369a1">💡 reCAPTCHA v3 est invisible — aucun clic ni image à sélectionner pour l'utilisateur. Il analyse le comportement en arrière-plan et attribue un score de 0 à 1 (0 = robot, 1 = humain). Les soumissions avec score &lt; 0.5 sont bloquées.</div>
+          <div style="margin-top:.625rem;font-size:.78rem;color:#0369a1"><?=Theme::icon('bulb',16)?> reCAPTCHA v3 est invisible — aucun clic ni image à sélectionner pour l'utilisateur. Il analyse le comportement en arrière-plan et attribue un score de 0 à 1 (0 = robot, 1 = humain). Les soumissions avec score &lt; 0.5 sont bloquées.</div>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-bottom:.75rem">
           <div>
@@ -344,14 +446,14 @@ if ($section === 'config') {
         </div>
         <?php if(Config::get('recaptcha_site') && Config::get('recaptcha_secret')): ?>
         <div style="background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:8px;padding:.625rem .875rem;font-size:.82rem;color:#15803d;margin-bottom:.75rem">
-          ✅ reCAPTCHA v3 activé — les inscriptions sont protégées.
+          <?=Theme::icon('check',16)?> reCAPTCHA v3 activé — les inscriptions sont protégées.
         </div>
         <?php else: ?>
         <div style="background:#fef3c7;border:1.5px solid #fde68a;border-radius:8px;padding:.625rem .875rem;font-size:.82rem;color:#92400e;margin-bottom:.75rem">
-          ⚠️ Non configuré — laisser vide pour désactiver le captcha.
+          <?=Theme::icon('alert',16)?> Non configuré — laisser vide pour désactiver le captcha.
         </div>
         <?php endif; ?>
-        <button type="submit" name="save_config" class="btn btn-primary">💾 Sauvegarder</button>
+        <button type="submit" name="save_config" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
       </div>
     </form>
 
@@ -360,7 +462,7 @@ if ($section === 'config') {
     $allowLogin    = Config::get('allow_login',    '1');
     ?>
     <div class="ac" style="max-width:720px;margin-bottom:1.25rem">
-      <div class="ac-header"><h2>🔐 Accès au site</h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('lock',16)?> Accès au site</h2></div>
       <div class="ac-body">
         <style>
         .acc-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:.875rem;background:#f8fafc;border-radius:10px;border:1.5px solid #e2e8f0;margin-bottom:.75rem}
@@ -396,14 +498,14 @@ if ($section === 'config') {
               <span class="thumb"></span>
             </label>
           </div>
-          <button type="submit" name="save_access_settings" class="btn btn-primary">💾 Sauvegarder</button>
+          <button type="submit" name="save_access_settings" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
         </form>
       </div>
     </div>
 
     <div class="ac" style="max-width:720px">
       <div class="ac-header">
-        <h2>📋 Critères demandés à l'inscription</h2>
+        <h2><?=Theme::icon('list',16)?> Critères demandés à l'inscription</h2>
         <a href="<?=u('/admin/planning?tab=criteria')?>" class="btn btn-ghost btn-sm">+ Créer un critère</a>
       </div>
       <div class="ac-body">
@@ -413,10 +515,10 @@ if ($section === 'config') {
 
         <?php if(empty($allRegCriteria)): ?>
         <div style="text-align:center;padding:2.5rem;color:#94a3b8;border:2px dashed #e2e8f0;border-radius:12px">
-          <div style="font-size:2.5rem;margin-bottom:.75rem">🏷</div>
+          <div style="font-size:2.5rem;margin-bottom:.75rem"><?=Theme::icon('tag',16)?></div>
           <div style="font-weight:600;margin-bottom:.4rem">Aucun critère créé</div>
           <div style="font-size:.875rem;margin-bottom:1rem">Créez des critères dans Planning pour les afficher ici.</div>
-          <a href="<?=u('/admin/planning?tab=criteria')?>" class="btn btn-primary btn-sm">✏️ Créer un critère →</a>
+          <a href="<?=u('/admin/planning?tab=criteria')?>" class="btn btn-primary btn-sm"><?=Theme::icon('edit',16)?> Créer un critère →</a>
         </div>
         <?php else: ?>
         <form method="post">
@@ -471,7 +573,7 @@ if ($section === 'config') {
           <?php endforeach;?>
           </div>
           <div style="margin-top:1.25rem;display:flex;align-items:center;gap:.75rem">
-            <button type="submit" name="save_registration_criteria" class="btn btn-primary">💾 Sauvegarder</button>
+            <button type="submit" name="save_registration_criteria" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
             <a href="<?=u('/admin/planning?tab=criteria')?>" class="btn btn-ghost btn-sm">+ Ajouter un critère</a>
           </div>
         </form>
@@ -505,7 +607,7 @@ if ($section === 'config') {
 
     <?php elseif($tab==='membercard'): ?>
     <form method="post" enctype="multipart/form-data" class="ac" style="max-width:720px">
-      <div class="ac-header"><h2>🪪 Personnalisation de la carte membre</h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('card',16)?> Personnalisation de la carte membre</h2></div>
       <div class="ac-body">
         <?=Auth::csrfField()?>
         <input type="hidden" name="group" value="membercard">
@@ -575,7 +677,7 @@ if ($section === 'config') {
         </div>
 
         <!-- Couleurs -->
-        <h3 style="font-size:.9rem;font-weight:700;margin-bottom:.75rem;padding-bottom:.4rem;border-bottom:1px solid #f1f5f9">🎨 Couleurs</h3>
+        <h3 style="font-size:.9rem;font-weight:700;margin-bottom:.75rem;padding-bottom:.4rem;border-bottom:1px solid #f1f5f9"><?=Theme::icon('palette',16)?> Couleurs</h3>
         <div class="form-row" style="grid-template-columns:1fr 1fr 1fr">
           <div class="fg">
             <label>Couleur principale</label>
@@ -595,7 +697,7 @@ if ($section === 'config') {
         </div>
 
         <!-- Image de fond -->
-        <h3 style="font-size:.9rem;font-weight:700;margin:1.25rem 0 .75rem;padding-bottom:.4rem;border-bottom:1px solid #f1f5f9">🖼️ Image de fond</h3>
+        <h3 style="font-size:.9rem;font-weight:700;margin:1.25rem 0 .75rem;padding-bottom:.4rem;border-bottom:1px solid #f1f5f9"><?=Theme::icon('image',16)?> Image de fond</h3>
         <div class="form-row" style="grid-template-columns:1fr 1fr">
           <div class="fg">
             <label>Image de fond (optionnelle)</label>
@@ -620,7 +722,7 @@ if ($section === 'config') {
         </div>
 
         <!-- Options d'affichage -->
-        <h3 style="font-size:.9rem;font-weight:700;margin:1.25rem 0 .75rem;padding-bottom:.4rem;border-bottom:1px solid #f1f5f9">⚙️ Éléments affichés</h3>
+        <h3 style="font-size:.9rem;font-weight:700;margin:1.25rem 0 .75rem;padding-bottom:.4rem;border-bottom:1px solid #f1f5f9"><?=Theme::icon('settings',16)?> Éléments affichés</h3>
         <div class="form-row" style="grid-template-columns:1fr 1fr 1fr">
           <label style="display:flex;align-items:center;gap:.5rem;font-size:.875rem;cursor:pointer;padding:.6rem;background:#f8fafc;border-radius:8px;border:1.5px solid #e2e8f0">
             <input type="checkbox" name="card_show_sport" value="1" <?=Config::get('card_show_sport','1')?'checked':''?>>
@@ -636,7 +738,7 @@ if ($section === 'config') {
           </label>
         </div>
 
-        <button type="submit" name="save_config" class="btn btn-primary" style="margin-top:1.25rem">💾 Sauvegarder</button>
+        <button type="submit" name="save_config" class="btn btn-primary" style="margin-top:1.25rem"><?=Theme::icon('save',16)?> Sauvegarder</button>
       </div>
     </form>
 

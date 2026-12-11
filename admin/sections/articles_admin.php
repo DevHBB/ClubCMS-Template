@@ -67,7 +67,7 @@ ob_start();
 ?>
 
 <div class="page-head">
-  <h1>📰 Articles & Actualités</h1>
+  <h1><?=Theme::icon('news',16)?> Articles & Actualités</h1>
   <?php if(!isset($_GET['edit'])): ?>
   <a href="<?=u('/admin/articles?edit=0')?>" class="btn btn-primary">+ Nouvel article</a>
   <?php else: ?>
@@ -79,7 +79,7 @@ ob_start();
 <!-- ════ ÉDITEUR ════ -->
 <div class="ac">
   <div class="ac-header">
-    <h2><?=$editArt ? '✏️ '.Helpers::e($editArt['title']) : '+ Nouvel article'?></h2>
+    <h2><?=$editArt ? Theme::icon('edit',16).Helpers::e($editArt['title']) : '+ Nouvel article'?></h2>
   </div>
   <div class="ac-body">
     <form method="post" enctype="multipart/form-data">
@@ -102,7 +102,7 @@ ob_start();
             <code style="background:#f1f5f9;border:1.5px solid #e2e8f0;border-radius:7px;padding:.5rem .875rem;flex:1;font-size:.875rem;color:#64748b">
               index.php?route=<?=Helpers::e($editArt['slug']??'')?>
             </code>
-            <a href="<?=u('/'.($editArt['slug']??''))?>" target="_blank" class="btn btn-ghost btn-sm">👁 Voir</a>
+            <a href="<?=u('/'.($editArt['slug']??''))?>" target="_blank" class="btn btn-ghost btn-sm"><?=Theme::icon('eye',16)?> Voir</a>
           </div>
         </div>
         <?php endif; ?>
@@ -152,7 +152,7 @@ ob_start();
 
       <div style="display:flex;justify-content:flex-end;gap:.75rem;margin-top:1.25rem">
         <a href="<?=u('/admin/articles')?>" class="btn btn-ghost">Annuler</a>
-        <button type="submit" name="save_article" class="btn btn-primary" style="font-size:1rem;padding:.75rem 2rem">💾 Sauvegarder</button>
+        <button type="submit" name="save_article" class="btn btn-primary" style="font-size:1rem;padding:.75rem 2rem"><?=Theme::icon('save',16)?> Sauvegarder</button>
       </div>
     </form>
   </div>
@@ -162,7 +162,7 @@ ob_start();
 <!-- ════ LISTE ════ -->
 <?php if(empty($articles)): ?>
 <div style="text-align:center;padding:4rem;background:#fff;border:1px solid #e2e8f0;border-radius:12px">
-  <div style="font-size:3rem;margin-bottom:1rem">📰</div>
+  <div style="font-size:3rem;margin-bottom:1rem"><?=Theme::icon('news',16)?></div>
   <h2 style="font-family:var(--font-heading);font-size:1.5rem;margin-bottom:.5rem">Aucun article</h2>
   <p style="color:#64748b;margin-bottom:1.5rem">Commencez par créer votre premier article.</p>
   <a href="<?=u('/admin/articles?edit=0')?>" class="btn btn-primary">+ Créer le premier article</a>
@@ -185,20 +185,20 @@ ob_start();
         </td>
         <td>
           <?php if($a['published']): ?>
-            <span class="badge badge-success">✅ Publié</span>
+            <span class="badge badge-success"><?=Theme::icon('check',16)?> Publié</span>
           <?php else: ?>
-            <span class="badge badge-error">⭕ Non publié</span>
+            <span class="badge badge-error"><?=Theme::icon('dot',16)?> Non publié</span>
           <?php endif; ?>
         </td>
         <td style="font-size:.82rem"><?=Helpers::e($a['firstname'].' '.$a['lastname'])?></td>
         <td style="font-size:.78rem"><?=Helpers::dateFormat($a['created_at'])?></td>
         <td style="display:flex;gap:.35rem">
-          <a href="<?=u('/admin/articles?edit='.$a['id'])?>" class="btn btn-ghost btn-sm">✏️ Modifier</a>
-          <a href="<?=u('/'.$a['slug'])?>" target="_blank" class="btn btn-ghost btn-sm">👁</a>
+          <a href="<?=u('/admin/articles?edit='.$a['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?> Modifier</a>
+          <a href="<?=u('/'.$a['slug'])?>" target="_blank" class="btn btn-ghost btn-sm"><?=Theme::icon('eye',16)?></a>
           <form method="post" onsubmit="return confirm('Supprimer cet article ?')" style="display:inline">
             <?=Auth::csrfField()?>
             <input type="hidden" name="article_id" value="<?=$a['id']?>">
-            <button type="submit" name="delete_article" class="btn btn-danger btn-sm">🗑️</button>
+            <button type="submit" name="delete_article" class="btn btn-danger btn-sm"><?=Theme::icon('trash',16)?></button>
           </form>
         </td>
       </tr>

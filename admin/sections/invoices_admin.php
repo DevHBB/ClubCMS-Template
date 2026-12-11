@@ -49,23 +49,23 @@ $ordersWithoutInvoice = Database::all(
      ORDER BY o.created_at DESC LIMIT 20"
 );
 
-$pageTitle = '🧾 Factures';
+$pageTitle = 'Factures';
 ob_start();
 ?>
 <div class="page-head">
-  <h1>🧾 Factures</h1>
-  <a href="<?=u('/admin/invoices?tab=settings')?>" class="btn btn-ghost btn-sm">⚙️ Paramètres TVA</a>
+  <h1><?=Theme::icon('receipt',16)?> Factures</h1>
+  <a href="<?=u('/admin/invoices?tab=settings')?>" class="btn btn-ghost btn-sm"><?=Theme::icon('settings',16)?> Paramètres TVA</a>
 </div>
 
 <?php if(!empty($ordersWithoutInvoice)): ?>
 <div style="background:#fffbeb;border:1.5px solid #fde68a;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1.5rem">
-  <div style="font-weight:700;color:#92400e;margin-bottom:.5rem">⚠️ <?=count($ordersWithoutInvoice)?> commande(s) sans facture</div>
+  <div style="font-weight:700;color:#92400e;margin-bottom:.5rem"><?=Theme::icon('alert',16)?> <?=count($ordersWithoutInvoice)?> commande(s) sans facture</div>
   <?php foreach($ordersWithoutInvoice as $o): ?>
   <div style="display:flex;align-items:center;justify-content:space-between;font-size:.82rem;margin-bottom:.35rem;flex-wrap:wrap;gap:.5rem">
     <span>Commande #<?=$o['id']?> — <?=Helpers::e($o['firstname'].' '.$o['lastname'])?> — <?=Helpers::price($o['total'])?></span>
     <form method="post" style="margin:0">
       <?=Auth::csrfField()?><input type="hidden" name="order_id" value="<?=$o['id']?>">
-      <button type="submit" name="gen_invoice" class="btn btn-primary btn-sm">🧾 Générer</button>
+      <button type="submit" name="gen_invoice" class="btn btn-primary btn-sm"><?=Theme::icon('receipt',16)?> Générer</button>
     </form>
   </div>
   <?php endforeach; ?>
@@ -114,7 +114,7 @@ $statsYear  = Database::one("SELECT COUNT(*) as nb, COALESCE(SUM(total_ttc),0) a
       <td><span style="background:<?=$colors[$inv['status']]??'#94a3b8'?>;color:#fff;border-radius:99px;padding:.15rem .5rem;font-size:.72rem;font-weight:700"><?=$labels[$inv['status']]??$inv['status']?></span></td>
       <td style="font-size:.78rem"><?=(new DateTime($inv['issued_at']))->format('d/m/Y')?></td>
       <td>
-        <a href="<?=u('/admin/invoices')?>&pdf=<?=$inv['id']?>" class="btn btn-primary btn-sm" target="_blank">⬇️ PDF</a>
+        <a href="<?=u('/admin/invoices')?>&pdf=<?=$inv['id']?>" class="btn btn-primary btn-sm" target="_blank"><?=Theme::icon('download',16)?> PDF</a>
       </td>
     </tr>
     <?php endforeach; ?>

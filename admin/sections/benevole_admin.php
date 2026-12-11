@@ -341,18 +341,18 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && Auth::verifyCsrf() && isset($_POST['s
     Helpers::redirect(u('/admin/benevole?tab=docparams'));
 }
 
-$pageTitle = '🤝 Administration Bénévoles';
+$pageTitle = 'Administration Bénévoles';
 
 ob_start();
 ?>
 <div class="page-head">
-  <h1>🤝 Bénévoles</h1>
+  <h1><?=Theme::icon('hands',16)?> Bénévoles</h1>
   <a href="<?=u('/benevole')?>" class="btn btn-ghost btn-sm" target="_blank">Voir le panel →</a>
 </div>
 
 <!-- Nav tabs -->
 <div style="display:flex;gap:.35rem;flex-wrap:wrap;margin-bottom:1.25rem">
-  <?php foreach(['dashboard'=>'📊 Dashboard','events'=>'📅 Événements','tasks'=>'✅ Tâches','alerts'=>'🚨 Alertes','benevoles'=>'👥 Bénévoles','channels'=>'💬 Canaux chat','mailing'=>'📧 Mailing','access'=>'🔑 Accès coachs','docparams'=>'📁 Documents'] as $k=>$l): ?>
+  <?php foreach(['dashboard'=>'Dashboard','events'=>'Événements','tasks'=>'Tâches','alerts'=>'Alertes','benevoles'=>'Bénévoles','channels'=>'Canaux chat','mailing'=>'Mailing','access'=>'Accès coachs','docparams'=>'Documents'] as $k=>$l): ?>
   <a href="<?=u('/admin/benevole?tab='.$k)?>" class="btn <?=$tab===$k?'btn-primary':'btn-ghost'?>"><?=$l?></a>
   <?php endforeach; ?>
 </div>
@@ -372,7 +372,7 @@ $recentParts = Database::all(
 );
 ?>
 <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin-bottom:1.25rem">
-  <?php foreach([['👥',$stats[0],'Bénévoles'],['📅',$stats[1],'Événements à venir'],['✅',$stats[2],'Tâches actives'],['🚨',$stats[3],'Alertes actives']] as [$ico,$n,$l]): ?>
+  <?php foreach([[Theme::icon('users',18),$stats[0],'Bénévoles'],[Theme::icon('calendar',18),$stats[1],'Événements à venir'],[Theme::icon('check',18),$stats[2],'Tâches actives'],[Theme::icon('alert',18),$stats[3],'Alertes actives']] as [$ico,$n,$l]): ?>
   <div class="ac" style="text-align:center;padding:1.25rem">
     <div style="font-size:1.5rem"><?=$ico?></div>
     <div style="font-size:2rem;font-weight:800;color:var(--color-primary)"><?=$n?></div>
@@ -391,7 +391,7 @@ $recentParts = Database::all(
     <tr>
       <td><?=Helpers::e($p['firstname'].' '.$p['lastname'])?></td>
       <td><?=Helpers::e($p['title'])?></td>
-      <td><span class="badge badge-<?=$p['status']==='confirmed'?'success':'muted'?>"><?=$p['status']==='confirmed'?'✅ Confirmé':'❌ Annulé'?></span></td>
+      <td><span class="badge badge-<?=$p['status']==='confirmed'?'success':'muted'?>"><?=$p['status']==='confirmed'?'Confirmé':'Annulé'?></span></td>
       <td style="font-size:.8rem;color:#64748b"><?=(new DateTime($p['created_at']))->format('d/m/Y H:i')?></td>
     </tr>
     <?php endforeach; ?>
@@ -404,7 +404,7 @@ $recentParts = Database::all(
 <?php $events = Database::all("SELECT e.*,COUNT(p.id) AS nb_parts FROM cc_benv_events e LEFT JOIN cc_benv_participations p ON p.event_id=e.id AND p.status='confirmed' GROUP BY e.id ORDER BY e.date_start"); ?>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem;align-items:start">
   <div class="ac">
-    <div class="ac-header"><h2><?=$editEvt?'✏️ Modifier l\'événement':'➕ Nouvel événement'?></h2>
+    <div class="ac-header"><h2><?=$editEvt?'Modifier l\'événement':'Nouvel événement'?></h2>
       <?php if($editEvt): ?><a href="<?=u('/admin/benevole?tab=events')?>" class="btn btn-ghost btn-sm">← Annuler</a><?php endif; ?>
     </div>
     <div class="ac-body">
@@ -437,7 +437,7 @@ $recentParts = Database::all(
           </div>
           <div class="fg"><label>Couleur</label><input type="color" name="color" value="<?=Helpers::e($editEvt['color']??'#6366f1')?>" style="height:42px;width:100%;border-radius:8px;border:1.5px solid #e2e8f0;cursor:pointer;padding:3px"></div>
         </div>
-        <button type="submit" name="save_benv_event" class="btn btn-primary"><?=$editEvt?'💾 Modifier':'➕ Créer'?></button>
+        <button type="submit" name="save_benv_event" class="btn btn-primary"><?=$editEvt?'Modifier':'Créer'?></button>
       </form>
     </div>
   </div>
@@ -454,14 +454,14 @@ $recentParts = Database::all(
             <span style="width:8px;height:8px;border-radius:50%;background:<?=Helpers::e($ev['color'])?>;flex-shrink:0"></span>
             <?=Helpers::e($ev['title'])?>
           </div>
-          <?php if($ev['location']): ?><div style="font-size:.72rem;color:#64748b">📍 <?=Helpers::e($ev['location'])?></div><?php endif; ?>
+          <?php if($ev['location']): ?><div style="font-size:.72rem;color:#64748b"><?=Theme::icon('pin',16)?> <?=Helpers::e($ev['location'])?></div><?php endif; ?>
         </td>
         <td style="text-align:center"><strong><?=$ev['nb_parts']?></strong><?=$ev['max_volunteers']?' / '.$ev['max_volunteers']:''?></td>
         <td style="display:flex;gap:.35rem">
-          <a href="<?=u('/admin/benevole?tab=events&edit_event='.$ev['id'])?>" class="btn btn-ghost btn-sm">✏️</a>
+          <a href="<?=u('/admin/benevole?tab=events&edit_event='.$ev['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
           <form method="post" onsubmit="return confirm('Supprimer ?')">
             <?=Auth::csrfField()?><input type="hidden" name="event_id" value="<?=$ev['id']?>">
-            <button type="submit" name="delete_benv_event" class="btn btn-danger btn-sm">🗑️</button>
+            <button type="submit" name="delete_benv_event" class="btn btn-danger btn-sm"><?=Theme::icon('trash',16)?></button>
           </form>
         </td>
       </tr>
@@ -475,7 +475,7 @@ $recentParts = Database::all(
 <?php $tasks = Database::all("SELECT t.*,u.firstname,u.lastname FROM cc_benv_tasks t LEFT JOIN cc_users u ON t.assigned_to=u.id ORDER BY t.priority='high' DESC,t.due_date,t.created_at"); ?>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem;align-items:start">
   <div class="ac">
-    <div class="ac-header"><h2><?=$editTask?'✏️ Modifier':'➕ Nouvelle tâche'?></h2>
+    <div class="ac-header"><h2><?=$editTask?'Modifier':'Nouvelle tâche'?></h2>
       <?php if($editTask): ?><a href="<?=u('/admin/benevole?tab=tasks')?>" class="btn btn-ghost btn-sm">← Annuler</a><?php endif; ?>
     </div>
     <div class="ac-body">
@@ -487,14 +487,14 @@ $recentParts = Database::all(
         <div class="form-row">
           <div class="fg"><label>Priorité</label>
             <select name="priority" class="be-select">
-              <?php foreach(['low'=>'🟢 Basse','normal'=>'🟡 Normale','high'=>'🔴 Haute'] as $k=>$l): ?>
+              <?php foreach(['low'=>'Basse','normal'=>'Normale','high'=>'Haute'] as $k=>$l): ?>
               <option value="<?=$k?>" <?=($editTask['priority']??'normal')===$k?'selected':''?>><?=$l?></option>
               <?php endforeach; ?>
             </select>
           </div>
           <div class="fg"><label>Statut</label>
             <select name="status" class="be-select">
-              <?php foreach(['todo'=>'📋 À faire','inprogress'=>'⚡ En cours','done'=>'✅ Terminé'] as $k=>$l): ?>
+              <?php foreach(['todo'=>'À faire','inprogress'=>'En cours','done'=>'Terminé'] as $k=>$l): ?>
               <option value="<?=$k?>" <?=($editTask['status']??'todo')===$k?'selected':''?>><?=$l?></option>
               <?php endforeach; ?>
             </select>
@@ -519,7 +519,7 @@ $recentParts = Database::all(
           </div>
           <div class="fg"><label>Couleur</label><input type="color" name="color" value="<?=Helpers::e($editTask['color']??'#6366f1')?>" style="height:42px;width:100%;border-radius:8px;border:1.5px solid #e2e8f0;cursor:pointer;padding:3px"></div>
         </div>
-        <button type="submit" name="save_benv_task" class="btn btn-primary"><?=$editTask?'💾 Modifier':'➕ Créer'?></button>
+        <button type="submit" name="save_benv_task" class="btn btn-primary"><?=$editTask?'Modifier':'Créer'?></button>
       </form>
     </div>
   </div>
@@ -535,18 +535,18 @@ $recentParts = Database::all(
             <span style="width:8px;height:8px;border-radius:50%;background:<?=Helpers::e($tk['color'])?>;flex-shrink:0"></span>
             <div>
               <strong><?=Helpers::e($tk['title'])?></strong>
-              <?php if($tk['due_date']): ?><div style="font-size:.72rem;color:#64748b">📅 <?=(new DateTime($tk['due_date']))->format('d/m/Y')?></div><?php endif; ?>
+              <?php if($tk['due_date']): ?><div style="font-size:.72rem;color:#64748b"><?=Theme::icon('calendar',16)?> <?=(new DateTime($tk['due_date']))->format('d/m/Y')?></div><?php endif; ?>
             </div>
           </div>
         </td>
         <td style="font-size:.82rem"><?=$tk['firstname']?Helpers::e($tk['firstname'].' '.$tk['lastname']):'—'?></td>
-        <td><span style="font-size:.75rem"><?=['low'=>'🟢 Basse','normal'=>'🟡 Normale','high'=>'🔴 Haute'][$tk['priority']]?></span></td>
+        <td><span style="font-size:.75rem"><?=['low'=>'Basse','normal'=>'Normale','high'=>'Haute'][$tk['priority']]?></span></td>
         <td><span class="badge badge-<?=$tk['status']?>"><?=['todo'=>'À faire','inprogress'=>'En cours','done'=>'Terminé'][$tk['status']]?></span></td>
         <td style="display:flex;gap:.35rem">
-          <a href="<?=u('/admin/benevole?tab=tasks&edit_task='.$tk['id'])?>" class="btn btn-ghost btn-sm">✏️</a>
+          <a href="<?=u('/admin/benevole?tab=tasks&edit_task='.$tk['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
           <form method="post" onsubmit="return confirm('Supprimer ?')">
             <?=Auth::csrfField()?><input type="hidden" name="task_id" value="<?=$tk['id']?>">
-            <button type="submit" name="delete_benv_task" class="btn btn-danger btn-sm">🗑️</button>
+            <button type="submit" name="delete_benv_task" class="btn btn-danger btn-sm"><?=Theme::icon('trash',16)?></button>
           </form>
         </td>
       </tr>
@@ -560,7 +560,7 @@ $recentParts = Database::all(
 <?php $alerts = Database::all("SELECT * FROM cc_benv_alerts ORDER BY active DESC,created_at DESC"); ?>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem;align-items:start">
   <div class="ac">
-    <div class="ac-header"><h2><?=$editAlert?'✏️ Modifier l\'alerte':'➕ Nouvelle alerte'?></h2>
+    <div class="ac-header"><h2><?=$editAlert?'Modifier l\'alerte':'Nouvelle alerte'?></h2>
       <?php if($editAlert): ?><a href="<?=u('/admin/benevole?tab=alerts')?>" class="btn btn-ghost btn-sm">← Annuler</a><?php endif; ?>
     </div>
     <div class="ac-body">
@@ -572,9 +572,9 @@ $recentParts = Database::all(
         <div class="form-row">
           <div class="fg"><label>Niveau</label>
             <select name="level" class="be-select">
-              <option value="info"    <?=($editAlert['level']??'info')==='info'   ?'selected':''?>>ℹ️ Information</option>
-              <option value="warning" <?=($editAlert['level']??'')==='warning'    ?'selected':''?>>⚠️ Avertissement</option>
-              <option value="urgent"  <?=($editAlert['level']??'')==='urgent'     ?'selected':''?>>🚨 Urgent</option>
+              <option value="info"    <?=($editAlert['level']??'info')==='info'   ?'selected':''?>>Information</option>
+              <option value="warning" <?=($editAlert['level']??'')==='warning'    ?'selected':''?>>Avertissement</option>
+              <option value="urgent"  <?=($editAlert['level']??'')==='urgent'     ?'selected':''?>>Urgent</option>
             </select>
           </div>
           <div class="fg"><label>Expire le</label>
@@ -588,26 +588,26 @@ $recentParts = Database::all(
           <label for="al-active" style="font-weight:600;cursor:pointer">Active</label>
         </div>
         <?php $alertBtnTxt = $editAlert ? 'Modifier' : "Creer l'alerte"; ?>
-        <button type="submit" name="save_benv_alert" class="btn btn-primary">💾 <?=Helpers::e($alertBtnTxt)?></button>
+        <button type="submit" name="save_benv_alert" class="btn btn-primary"><?=Theme::icon('save',16)?> <?=Helpers::e($alertBtnTxt)?></button>
       </form>
     </div>
   </div>
   <div class="ac">
     <div class="ac-header"><h2>Alertes (<?=count($alerts)?>)</h2></div>
     <div style="padding:.5rem">
-    <?php foreach($alerts as $al): $lvlStyles=['info'=>['#eff6ff','#1d4ed8','ℹ️'],'warning'=>['#fef3c7','#d97706','⚠️'],'urgent'=>['#fee2e2','#dc2626','🚨']][$al['level']]??['#f8fafc','#64748b','📢']; ?>
+    <?php foreach($alerts as $al): $lvlStyles=['info'=>['#eff6ff','#1d4ed8',Theme::icon('info',18)],'warning'=>['#fef3c7','#d97706',Theme::icon('alert',18)],'urgent'=>['#fee2e2','#dc2626',Theme::icon('alert',18)]][$al['level']]??['#f8fafc','#64748b',Theme::icon('megaphone',18)]; ?>
     <div style="background:<?=$lvlStyles[0]?>;border:1.5px solid;border-color:<?=$lvlStyles[1]?>33;border-radius:10px;padding:.75rem;margin-bottom:.5rem;display:flex;align-items:flex-start;gap:.75rem">
       <span><?=$lvlStyles[2]?></span>
       <div style="flex:1">
         <div style="font-weight:700;font-size:.875rem;color:<?=$lvlStyles[1]?>"><?=Helpers::e($al['title'])?></div>
         <?php if($al['message']): ?><div style="font-size:.78rem;margin-top:.2rem"><?=Helpers::e($al['message'])?></div><?php endif; ?>
-        <div style="font-size:.7rem;margin-top:.3rem;color:#94a3b8"><?=$al['active']?'✅ Active':'❌ Inactive'?><?=$al['expires_at']?' · expire '.(new DateTime($al['expires_at']))->format('d/m/Y'):''?></div>
+        <div style="font-size:.7rem;margin-top:.3rem;color:#94a3b8"><?=$al['active']?'Active':'Inactive'?><?=$al['expires_at']?' · expire '.(new DateTime($al['expires_at']))->format('d/m/Y'):''?></div>
       </div>
       <div style="display:flex;gap:.25rem;flex-shrink:0">
-        <a href="<?=u('/admin/benevole?tab=alerts&edit_alert='.$al['id'])?>" class="btn btn-ghost btn-sm">✏️</a>
+        <a href="<?=u('/admin/benevole?tab=alerts&edit_alert='.$al['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
         <form method="post" onsubmit="return confirm('Supprimer ?')">
           <?=Auth::csrfField()?><input type="hidden" name="alert_id" value="<?=$al['id']?>">
-          <button type="submit" name="delete_benv_alert" class="btn btn-danger btn-sm">🗑️</button>
+          <button type="submit" name="delete_benv_alert" class="btn btn-danger btn-sm"><?=Theme::icon('trash',16)?></button>
         </form>
       </div>
     </div>
@@ -618,7 +618,7 @@ $recentParts = Database::all(
 
 <?php elseif($tab==='benevoles'): ?>
 <div class="ac">
-  <div class="ac-header"><h2>👥 Bénévoles (<?=count($benevoles)?>)</h2></div>
+  <div class="ac-header"><h2><?=Theme::icon('users',16)?> Bénévoles (<?=count($benevoles)?>)</h2></div>
   <div class="at-wrap"><table class="at">
     <thead><tr><th>Bénévole</th><th>Email</th><th>Compétences</th><th>Statut</th><th>Actions</th></tr></thead>
     <tbody>
@@ -626,14 +626,14 @@ $recentParts = Database::all(
     <tr style="<?php echo $b['blacklisted'] ? 'background:#fff5f5' : ''; ?>">
       <td>
         <strong><?=Helpers::e($b['firstname'].' '.$b['lastname'])?></strong>
-        <?php if($b['blacklisted']): ?><br><span class="badge badge-urgent" style="font-size:.65rem">⚠ Liste attention</span><?php endif; ?>
+        <?php if($b['blacklisted']): ?><br><span class="badge badge-urgent" style="font-size:.65rem"><?=Theme::icon('alert',16)?> Liste attention</span><?php endif; ?>
       </td>
       <td style="font-size:.82rem"><?=Helpers::e($b['email'])?></td>
       <td style="font-size:.78rem;color:#64748b"><?=Helpers::e($b['skills']??'—')?></td>
       <td><span style="padding:.2rem .5rem;border-radius:99px;font-size:.72rem;font-weight:700;background:<?=$b['status']==='active'?'#dcfce7':'#fee2e2'?>;color:<?=$b['status']==='active'?'#16a34a':'#dc2626'?>"><?=$b['status']==='active'?'Actif':'Inactif'?></span></td>
       <td>
         <button onclick="document.getElementById('bl-form-<?=$b['id']?>').style.display=document.getElementById('bl-form-<?=$b['id']?>').style.display==='none'?'block':'none'"
-          class="btn btn-ghost btn-sm"><?=$b['blacklisted']?'✏️ Modifier':'⚠ Liste attention'?></button>
+          class="btn btn-ghost btn-sm"><?=$b['blacklisted']?'Modifier':'Liste attention'?></button>
         <div id="bl-form-<?=$b['id']?>" style="display:none;margin-top:.5rem">
           <form method="post">
             <?=Auth::csrfField()?>
@@ -658,12 +658,12 @@ $recentParts = Database::all(
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem;align-items:start">
   <!-- Créer canal -->
   <div class="ac">
-    <div class="ac-header"><h2>➕ Nouveau canal</h2></div>
+    <div class="ac-header"><h2><?=Theme::icon('plus',16)?> Nouveau canal</h2></div>
     <div class="ac-body">
       <form method="post">
         <?=Auth::csrfField()?>
         <div class="fg"><label>Nom du canal *</label><input type="text" name="channel_name" class="be-input" required placeholder="Ex: Animation, Sécurité…"></div>
-        <button type="submit" name="create_channel" class="btn btn-primary" style="margin-top:.75rem">➕ Créer</button>
+        <button type="submit" name="create_channel" class="btn btn-primary" style="margin-top:.75rem"><?=Theme::icon('plus',16)?> Créer</button>
       </form>
     </div>
   </div>
@@ -676,16 +676,16 @@ $recentParts = Database::all(
       <?php foreach($chans as $ch): ?>
       <tr>
         <td><strong><?=Helpers::e($ch['name'])?></strong><div style="font-size:.72rem;color:#94a3b8;font-family:monospace"><?=Helpers::e($ch['slug'])?></div></td>
-        <td><span style="padding:.2rem .6rem;border-radius:99px;font-size:.75rem;font-weight:700;background:<?=$ch['open']?'#dcfce7':'#fee2e2'?>;color:<?=$ch['open']?'#16a34a':'#dc2626'?>"><?=$ch['open']?'🔓 Ouvert':'🔒 Fermé'?></span></td>
+        <td><span style="padding:.2rem .6rem;border-radius:99px;font-size:.75rem;font-weight:700;background:<?=$ch['open']?'#dcfce7':'#fee2e2'?>;color:<?=$ch['open']?'#16a34a':'#dc2626'?>"><?=$ch['open']?'Ouvert':'Fermé'?></span></td>
         <td style="display:flex;gap:.35rem">
           <form method="post"><?=Auth::csrfField()?>
             <input type="hidden" name="channel_id" value="<?=$ch['id']?>">
             <input type="hidden" name="channel_open" value="<?=$ch['open']?0:1?>">
-            <button type="submit" name="toggle_channel" class="btn btn-ghost btn-sm"><?=$ch['open']?'🔒 Fermer':'🔓 Ouvrir'?></button>
+            <button type="submit" name="toggle_channel" class="btn btn-ghost btn-sm"><?=$ch['open']?'Fermer':'Ouvrir'?></button>
           </form>
           <form method="post" onsubmit="return confirm('Supprimer ce canal et ses messages ?')"><?=Auth::csrfField()?>
             <input type="hidden" name="channel_id" value="<?=$ch['id']?>">
-            <button type="submit" name="delete_channel" class="btn btn-danger btn-sm">🗑️</button>
+            <button type="submit" name="delete_channel" class="btn btn-danger btn-sm"><?=Theme::icon('trash',16)?></button>
           </form>
         </td>
       </tr>
@@ -697,7 +697,7 @@ $recentParts = Database::all(
 
 <?php elseif($tab==='mailing'): ?>
 <div class="ac" style="max-width:680px">
-  <div class="ac-header"><h2>📧 Mailing bénévoles</h2></div>
+  <div class="ac-header"><h2><?=Theme::icon('mail',16)?> Mailing bénévoles</h2></div>
   <div class="ac-body">
     <p style="font-size:.82rem;color:#64748b;margin-bottom:1.25rem">Envoyez un email à tous les bénévoles ou à une sélection.</p>
     <form method="post">
@@ -711,14 +711,14 @@ $recentParts = Database::all(
           Tous les bénévoles actifs (<?=count($benevoles)?>)
         </label>
       </div>
-      <button type="submit" name="send_benv_mailing" class="btn btn-primary">📧 Envoyer</button>
+      <button type="submit" name="send_benv_mailing" class="btn btn-primary"><?=Theme::icon('mail',16)?> Envoyer</button>
     </form>
   </div>
 </div>
 
 <?php elseif($tab==='access'): ?>
 <div class="ac" style="max-width:680px">
-  <div class="ac-header"><h2>🔑 Accès coachs au panel bénévole</h2></div>
+  <div class="ac-header"><h2><?=Theme::icon('key',16)?> Accès coachs au panel bénévole</h2></div>
   <div class="ac-body">
     <p style="font-size:.82rem;color:#64748b;margin-bottom:1.25rem">Choisissez quels coachs peuvent accéder au panel bénévole et voir la liste d'attention.</p>
     <form method="post">
@@ -750,7 +750,7 @@ $recentParts = Database::all(
         <?php if(empty($coaches)): ?><tr><td colspan="3" style="text-align:center;color:#94a3b8;padding:1.5rem">Aucun coach</td></tr><?php endif; ?>
         </tbody>
       </table></div>
-      <div style="margin-top:1rem"><button type="submit" name="save_coach_access" class="btn btn-primary">💾 Sauvegarder</button></div>
+      <div style="margin-top:1rem"><button type="submit" name="save_coach_access" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button></div>
     </form>
   </div>
 </div>
@@ -762,7 +762,7 @@ $uploadSpecific = json_decode(Config::get('benv_upload_specific', '[]'), true) ?
 $allBenevoles   = Database::all("SELECT id,firstname,lastname FROM cc_users WHERE role='benevole' AND status='active' ORDER BY firstname");
 ?>
 <div class="ac" style="max-width:700px">
-  <div class="ac-header"><h2>📁 Qui peut uploader des documents ?</h2></div>
+  <div class="ac-header"><h2><?=Theme::icon('folder',16)?> Qui peut uploader des documents ?</h2></div>
   <div class="ac-body">
     <p style="font-size:.82rem;color:#64748b;margin-bottom:1.25rem">Définit quels utilisateurs peuvent ajouter des fichiers dans l'espace documents des bénévoles.</p>
     <style>
@@ -775,20 +775,20 @@ $allBenevoles   = Database::all("SELECT id,firstname,lastname FROM cc_users WHER
     <form method="post"><?=Auth::csrfField()?>
       <label class="dp-opt">
         <input type="radio" name="upload_who" value="all" <?=$uploadWho==='all'?'checked':''?>>
-        <div><div class="dp-opt-title">👥 Tous les bénévoles</div><div class="dp-opt-desc">N'importe quel bénévole connecté peut uploader</div></div>
+        <div><div class="dp-opt-title"><?=Theme::icon('users',16)?> Tous les bénévoles</div><div class="dp-opt-desc">N'importe quel bénévole connecté peut uploader</div></div>
       </label>
       <label class="dp-opt">
         <input type="radio" name="upload_who" value="coach" <?=$uploadWho==='coach'?'checked':''?>>
-        <div><div class="dp-opt-title">🏅 Coachs + Admins</div><div class="dp-opt-desc">Seuls les coachs et administrateurs peuvent uploader</div></div>
+        <div><div class="dp-opt-title"><?=Theme::icon('trophy',16)?> Coachs + Admins</div><div class="dp-opt-desc">Seuls les coachs et administrateurs peuvent uploader</div></div>
       </label>
       <label class="dp-opt">
         <input type="radio" name="upload_who" value="admin" <?=$uploadWho==='admin'?'checked':''?>>
-        <div><div class="dp-opt-title">🔒 Admins uniquement</div><div class="dp-opt-desc">Seuls les administrateurs peuvent uploader</div></div>
+        <div><div class="dp-opt-title"><?=Theme::icon('lock',16)?> Admins uniquement</div><div class="dp-opt-desc">Seuls les administrateurs peuvent uploader</div></div>
       </label>
       <label class="dp-opt">
         <input type="radio" name="upload_who" value="specific" <?=$uploadWho==='specific'?'checked':''?>>
         <div style="flex:1">
-          <div class="dp-opt-title">🙋 Bénévoles spécifiques</div>
+          <div class="dp-opt-title"><?=Theme::icon('user',16)?> Bénévoles spécifiques</div>
           <div class="dp-opt-desc">Seuls les bénévoles cochés peuvent uploader (coachs et admins toujours autorisés)</div>
           <div id="dp-specific" style="margin-top:.75rem;display:<?=$uploadWho==='specific'?'flex':'none'?>;flex-wrap:wrap;gap:.35rem">
             <?php foreach($allBenevoles as $bv): ?>
@@ -809,7 +809,7 @@ $allBenevoles   = Database::all("SELECT id,firstname,lastname FROM cc_users WHER
       });
       </script>
       <div style="margin-top:1rem">
-        <button type="submit" name="save_doc_params" class="btn btn-primary">💾 Sauvegarder</button>
+        <button type="submit" name="save_doc_params" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
       </div>
     </form>
   </div>
@@ -820,26 +820,26 @@ $folderWho      = Config::get('benv_folder_who', 'admin');
 $folderSpecific = json_decode(Config::get('benv_folder_specific', '[]'), true) ?? [];
 ?>
 <div class="ac" style="max-width:700px;margin-top:1.25rem">
-  <div class="ac-header"><h2>📂 Qui peut créer des dossiers ?</h2></div>
+  <div class="ac-header"><h2><?=Theme::icon('folder',16)?> Qui peut créer des dossiers ?</h2></div>
   <div class="ac-body">
     <p style="font-size:.82rem;color:#64748b;margin-bottom:1.25rem">Définit qui peut créer et supprimer des dossiers dans l'espace documents.</p>
     <form method="post"><?=Auth::csrfField()?>
       <label class="dp-opt">
         <input type="radio" name="folder_who" value="all" <?=$folderWho==='all'?'checked':''?>>
-        <div><div class="dp-opt-title">👥 Tous les bénévoles</div><div class="dp-opt-desc">N'importe quel bénévole peut créer des dossiers</div></div>
+        <div><div class="dp-opt-title"><?=Theme::icon('users',16)?> Tous les bénévoles</div><div class="dp-opt-desc">N'importe quel bénévole peut créer des dossiers</div></div>
       </label>
       <label class="dp-opt">
         <input type="radio" name="folder_who" value="coach" <?=$folderWho==='coach'?'checked':''?>>
-        <div><div class="dp-opt-title">🏅 Coachs + Admins</div><div class="dp-opt-desc">Seuls les coachs et administrateurs peuvent créer des dossiers</div></div>
+        <div><div class="dp-opt-title"><?=Theme::icon('trophy',16)?> Coachs + Admins</div><div class="dp-opt-desc">Seuls les coachs et administrateurs peuvent créer des dossiers</div></div>
       </label>
       <label class="dp-opt">
         <input type="radio" name="folder_who" value="admin" <?=$folderWho==='admin'?'checked':''?>>
-        <div><div class="dp-opt-title">🔒 Admins uniquement</div><div class="dp-opt-desc">Seuls les administrateurs peuvent créer des dossiers (par défaut)</div></div>
+        <div><div class="dp-opt-title"><?=Theme::icon('lock',16)?> Admins uniquement</div><div class="dp-opt-desc">Seuls les administrateurs peuvent créer des dossiers (par défaut)</div></div>
       </label>
       <label class="dp-opt">
         <input type="radio" name="folder_who" value="specific" <?=$folderWho==='specific'?'checked':''?>>
         <div style="flex:1">
-          <div class="dp-opt-title">🙋 Bénévoles spécifiques</div>
+          <div class="dp-opt-title"><?=Theme::icon('user',16)?> Bénévoles spécifiques</div>
           <div class="dp-opt-desc">Seuls les bénévoles cochés peuvent créer des dossiers</div>
           <div id="dp-folder-specific" style="margin-top:.75rem;display:<?=$folderWho==='specific'?'flex':'none'?>;flex-wrap:wrap;gap:.35rem">
             <?php foreach($allBenevoles as $bv): ?>
@@ -859,7 +859,7 @@ $folderSpecific = json_decode(Config::get('benv_folder_specific', '[]'), true) ?
       });
       </script>
       <div style="margin-top:1rem">
-        <button type="submit" name="save_folder_params" class="btn btn-primary">💾 Sauvegarder</button>
+        <button type="submit" name="save_folder_params" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
       </div>
     </form>
   </div>
@@ -871,26 +871,26 @@ $verifWho      = Config::get('benv_verif_carte_who', 'coach');
 $verifSpecific = json_decode(Config::get('benv_verif_carte_specific', '[]'), true) ?? [];
 ?>
 <div class="ac" style="max-width:700px;margin-top:1.25rem">
-  <div class="ac-header"><h2>🔍 Qui peut vérifier les cartes membres ?</h2></div>
+  <div class="ac-header"><h2><?=Theme::icon('search',16)?> Qui peut vérifier les cartes membres ?</h2></div>
   <div class="ac-body">
     <p style="font-size:.82rem;color:#64748b;margin-bottom:1.25rem">Définit qui peut accéder à la section "Vérification de carte" dans le portail bénévoles (scan QR + vérification PDF).</p>
     <form method="post"><?=Auth::csrfField()?>
       <label class="dp-opt">
         <input type="radio" name="verif_carte_who" value="all" <?=$verifWho==='all'?'checked':''?>>
-        <div><div class="dp-opt-title">👥 Tous les bénévoles</div><div class="dp-opt-desc">Tout bénévole connecté peut vérifier les cartes</div></div>
+        <div><div class="dp-opt-title"><?=Theme::icon('users',16)?> Tous les bénévoles</div><div class="dp-opt-desc">Tout bénévole connecté peut vérifier les cartes</div></div>
       </label>
       <label class="dp-opt">
         <input type="radio" name="verif_carte_who" value="coach" <?=$verifWho==='coach'?'checked':''?>>
-        <div><div class="dp-opt-title">🏅 Coachs + Admins</div><div class="dp-opt-desc">Seuls les coachs et administrateurs (par défaut)</div></div>
+        <div><div class="dp-opt-title"><?=Theme::icon('trophy',16)?> Coachs + Admins</div><div class="dp-opt-desc">Seuls les coachs et administrateurs (par défaut)</div></div>
       </label>
       <label class="dp-opt">
         <input type="radio" name="verif_carte_who" value="admin" <?=$verifWho==='admin'?'checked':''?>>
-        <div><div class="dp-opt-title">🔒 Admins uniquement</div></div>
+        <div><div class="dp-opt-title"><?=Theme::icon('lock',16)?> Admins uniquement</div></div>
       </label>
       <label class="dp-opt">
         <input type="radio" name="verif_carte_who" value="specific" <?=$verifWho==='specific'?'checked':''?>>
         <div style="flex:1">
-          <div class="dp-opt-title">🙋 Bénévoles spécifiques</div>
+          <div class="dp-opt-title"><?=Theme::icon('user',16)?> Bénévoles spécifiques</div>
           <div id="dp-verif-specific" style="margin-top:.75rem;display:<?=$verifWho==='specific'?'flex':'none'?>;flex-wrap:wrap;gap:.35rem">
             <?php foreach($allBenevoles as $bv): ?>
             <label style="display:inline-flex;align-items:center;gap:.35rem;padding:.3rem .625rem;border-radius:6px;border:1.5px solid #e2e8f0;cursor:pointer;font-size:.8rem;background:#fff">
@@ -903,7 +903,7 @@ $verifSpecific = json_decode(Config::get('benv_verif_carte_specific', '[]'), tru
       </label>
       <script>document.querySelectorAll('input[name="verif_carte_who"]').forEach(function(r){r.addEventListener('change',function(){document.getElementById('dp-verif-specific').style.display=this.value==='specific'?'flex':'none';});});</script>
       <div style="margin-top:1rem">
-        <button type="submit" name="save_verif_params" class="btn btn-primary">💾 Sauvegarder</button>
+        <button type="submit" name="save_verif_params" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
       </div>
     </form>
   </div>

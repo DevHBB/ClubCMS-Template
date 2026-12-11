@@ -167,7 +167,62 @@ class Helpers {
             return ['success'=>false,'error'=>'Impossible d\'enregistrer le fichier (droits du dossier).'];
         }
         @chmod($destDir . '/' . $filename, 0644);
+        if (in_array($ext, ['jpg', 'png', 'webp'], true)) self::optimizeImage($destDir . '/' . $filename, $ext);
         return ['success'=>true,'filename'=>$filename];
+    }
+
+    /**
+     * Allège une image envoyée : redressée selon le téléphone, réduite à $maxDim px (côté le plus long),
+     * recompressée, et nettoyée de ses métadonnées (position GPS, modèle de téléphone…).
+     * En cas de souci (mémoire, format), l'original est conservé tel quel.
+     */
+    public static function optimizeImage(string $path, string $ext, int $maxDim = 2000): void {
+        if (!function_exists('imagecreatetruecolor') || !is_file($path)) return;
+        try {
+            $info = @getimagesize($path);
+            if (!$info) return;
+            [$w, $h] = $info;
+            if ($w * $h > 50000000) return; // image démesurée : on n'y touche pas
+            $oldLimit = ini_get('memory_limit');
+            @ini_set('memory_limit', '512M');
+            $src = match ($ext) {
+                'jpg'  => @imagecreatefromjpeg($path),
+                'png'  => @imagecreatefrompng($path),
+                'webp' => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($path) : false,
+                default => false,
+            };
+            if (!$src) { @ini_set('memory_limit', $oldLimit); return; }
+            // Orientation des photos de téléphone
+            if ($ext === 'jpg' && function_exists('exif_read_data')) {
+                $o = (int)(@exif_read_data($path)['Orientation'] ?? 1);
+                $rot = [3 => 180, 6 => -90, 8 => 90][$o] ?? 0;
+                if ($rot) { $r = imagerotate($src, $rot, 0); if ($r) { imagedestroy($src); $src = $r; } }
+            }
+            $w = imagesx($src); $h = imagesy($src);
+            $k = min(1, $maxDim / max($w, $h));
+            $nw = max(1, (int)round($w * $k)); $nh = max(1, (int)round($h * $k));
+            $dst = imagecreatetruecolor($nw, $nh);
+            if ($ext !== 'jpg') { imagealphablending($dst, false); imagesavealpha($dst, true); imagefill($dst, 0, 0, imagecolorallocatealpha($dst, 0, 0, 0, 127)); }
+            imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
+            imagedestroy($src);
+            $tmp = $path . '.tmp';
+            $ok = match ($ext) {
+                'jpg'  => (function () use ($dst, $tmp) { imageinterlace($dst, true); return imagejpeg($dst, $tmp, 82); })(),
+                'png'  => imagepng($dst, $tmp, 9),
+                'webp' => function_exists('imagewebp') && imagewebp($dst, $tmp, 80),
+            };
+            imagedestroy($dst);
+            @ini_set('memory_limit', $oldLimit);
+            // On garde la version optimisée si elle a été réduite, ou si elle est plus légère (sinon l'original)
+            if ($ok && is_file($tmp) && filesize($tmp) > 0 && ($k < 1 || $ext === 'jpg' || filesize($tmp) < filesize($path))) {
+                @rename($tmp, $path);
+            } else {
+                @unlink($tmp);
+            }
+            @chmod($path, 0644);
+        } catch (Throwable $e) {
+            @unlink($path . '.tmp');
+        }
     }
 
     /** Inscrit l'acheteur aux tombolas liées aux produits d'une commande payée (une seule fois par commande) */

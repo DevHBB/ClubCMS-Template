@@ -75,7 +75,7 @@ ob_start();
 ?>
 
 <div class="page-head">
-  <h1>🎉 Pop-up annonces</h1>
+  <h1><?=Theme::icon('star',16)?> Pop-up annonces</h1>
   <div style="display:flex;align-items:center;gap:.75rem">
     <span style="font-size:.82rem;color:#64748b">Statut actuel :</span>
     <span style="padding:.25rem .75rem;border-radius:99px;font-size:.82rem;font-weight:700;
@@ -111,7 +111,7 @@ ob_start();
 
     <!-- Thème -->
     <div class="ac">
-      <div class="ac-header"><h2>🎨 Thème</h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('palette',16)?> Thème</h2></div>
       <div class="ac-body">
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:.5rem" id="theme-grid">
           <?php foreach($themes as $k=>[$ico,$lbl,$col,$bg,$deco]): ?>
@@ -135,12 +135,12 @@ ob_start();
 
     <!-- Contenu -->
     <div class="ac">
-      <div class="ac-header"><h2>📝 Contenu</h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('edit',16)?> Contenu</h2></div>
       <div class="ac-body" style="display:flex;flex-direction:column;gap:.875rem">
         <div class="fg">
           <label>Titre *</label>
           <input type="text" name="popup_title" class="be-input"
-            value="<?=Helpers::e($cfg['title'])?>" placeholder="Ex: 🎄 Joyeux Noël !"
+            value="<?=Helpers::e($cfg['title'])?>" placeholder="Ex: Joyeux Noël !"
             oninput="document.getElementById('prev-title').textContent=this.value">
         </div>
         <div class="fg">
@@ -167,7 +167,7 @@ ob_start();
 
     <!-- Couleurs custom -->
     <div class="ac">
-      <div class="ac-header"><h2>🎨 Couleurs personnalisées</h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('palette',16)?> Couleurs personnalisées</h2></div>
       <div class="ac-body">
         <p style="font-size:.82rem;color:#64748b;margin-bottom:.875rem">
           Laissez vide pour utiliser les couleurs du thème choisi.
@@ -201,7 +201,7 @@ ob_start();
 
     <!-- Options comportement -->
     <div class="ac">
-      <div class="ac-header"><h2>⚙️ Comportement</h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('settings',16)?> Comportement</h2></div>
       <div class="ac-body" style="display:flex;flex-direction:column;gap:.875rem">
         <!-- Afficher une seule fois -->
         <div style="display:flex;align-items:center;justify-content:space-between;padding:.75rem;background:#f8fafc;border-radius:10px">
@@ -245,14 +245,14 @@ ob_start();
     </div>
 
     <button type="submit" name="save_popup" class="btn btn-primary" style="width:100%;padding:.875rem">
-      💾 Sauvegarder le pop-up
+      <?=Theme::icon('save',16)?> Sauvegarder le pop-up
     </button>
   </div>
 
   <!-- ── Colonne droite : aperçu live ─────────────────────── -->
   <div style="position:sticky;top:1.5rem">
     <div class="ac">
-      <div class="ac-header"><h2>👁 Aperçu</h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('eye',16)?> Aperçu</h2></div>
       <div class="ac-body" style="padding:1rem">
         <div id="popup-preview" style="border-radius:16px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,.15);background:<?=Helpers::e($previewBg)?>">
           <div id="prev-deco-bar" style="background:<?=Helpers::e($previewAccent)?>;padding:.5rem 1rem;display:flex;align-items:center;justify-content:space-between">

@@ -31,7 +31,7 @@ class Security
         . "  Require all denied\n"
         . "</IfModule>\n";
 
-    private const HARDEN_VERSION = '2';
+    private const HARDEN_VERSION = '4';
 
     // ── En-têtes HTTP ─────────────────────────────────────────────
     public static function headers(): void
@@ -41,7 +41,7 @@ class Security
         header('X-Frame-Options: SAMEORIGIN');
         header('Referrer-Policy: strict-origin-when-cross-origin');
         header('Permissions-Policy: camera=(self), microphone=(), geolocation=(self), payment=(self)');
-        header("Content-Security-Policy: frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self' https://www.paypal.com https://www.sandbox.paypal.com");
+        header("Content-Security-Policy: frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self' https://www.paypal.com https://www.sandbox.paypal.com https://*.helloasso.com https://*.helloasso-sandbox.com https://checkout.stripe.com");
         if (self::isHttps()) header('Strict-Transport-Security: max-age=15552000');
         header_remove('X-Powered-By');
     }
@@ -118,6 +118,14 @@ class Security
             $dir = CC_ROOT . '/' . $d;
             if (is_dir($dir) && is_writable($dir)) @file_put_contents($dir . '/.htaccess', self::UPLOAD_HTACCESS);
         }
+        // Photos proposées par les membres, en attente de validation : visibles seulement depuis l'admin
+        $gp = CC_ROOT . '/assets/uploads/gallery_pending';
+        @mkdir($gp, 0755, true);
+        if (is_writable($gp)) @file_put_contents($gp . '/.htaccess', self::DENY_HTACCESS);
+        // Justificatifs de licence : uniquement via /document-licence (contrôle d'accès)
+        $lic = CC_ROOT . '/assets/uploads/licenses';
+        @mkdir($lic, 0755, true);
+        if (is_writable($lic)) @file_put_contents($lic . '/.htaccess', self::DENY_HTACCESS);
         // Sauvegardes : interdites en accès direct + noms imprévisibles (protège aussi les serveurs Nginx)
         $bk = CC_ROOT . '/uploads/backups';
         @mkdir($bk, 0755, true);

@@ -97,11 +97,11 @@ $folders  = Database::all("SELECT * FROM cc_video_folders ORDER BY `order`,name"
 $videos   = $folderId ? Database::all("SELECT v.*,f.name AS folder_name FROM cc_videos v JOIN cc_video_folders f ON f.id=v.folder_id WHERE v.folder_id=? ORDER BY v.`order`,v.created_at DESC", [$folderId]) : [];
 $curFolder= $folderId ? Database::one("SELECT * FROM cc_video_folders WHERE id=?", [$folderId]) : null;
 
-$pageTitle = '🎬 Vidéos';
+$pageTitle = 'Vidéos';
 ob_start(); ?>
 
 <div class="page-head">
-  <h1>🎬 Médiathèque vidéos</h1>
+  <h1><?=Theme::icon('video',16)?> Médiathèque vidéos</h1>
   <a href="<?=u('/videos')?>" class="btn btn-ghost btn-sm" target="_blank">Voir la page →</a>
 </div>
 
@@ -110,18 +110,18 @@ ob_start(); ?>
   <!-- Sidebar dossiers -->
   <div>
     <div class="ac">
-      <div class="ac-header"><h2>📁 Dossiers</h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('folder',16)?> Dossiers</h2></div>
       <div class="ac-body" style="padding:.5rem">
         <a href="<?=u('/admin/videos')?>" style="display:block;padding:.5rem .75rem;border-radius:8px;text-decoration:none;font-size:.875rem;font-weight:<?=$folderId?'400':'700'?>;background:<?=$folderId?'transparent':'var(--color-primary)'?>;color:<?=$folderId?'#475569':'#fff'?>;margin-bottom:.25rem">
-          📁 Tous les dossiers
+          <?=Theme::icon('folder',16)?> Tous les dossiers
         </a>
         <?php foreach($folders as $f): ?>
         <div style="display:flex;align-items:center;gap:.25rem;margin-bottom:.25rem">
           <a href="<?=u('/admin/videos?folder='.$f['id'])?>" style="flex:1;display:block;padding:.5rem .75rem;border-radius:8px;text-decoration:none;font-size:.875rem;font-weight:<?=$folderId===$f['id']?'700':'400'?>;background:<?=$folderId===$f['id']?'var(--color-primary)':'#f8fafc'?>;color:<?=$folderId===$f['id']?'#fff':'#475569'?>">
-            🎬 <?=Helpers::e($f['name'])?>
+            <?=Theme::icon('video',16)?> <?=Helpers::e($f['name'])?>
             <span style="opacity:.6;font-size:.75rem">(<?=Database::scalar("SELECT COUNT(*) FROM cc_videos WHERE folder_id=?",[$f['id']])?> vidéos)</span>
           </a>
-          <button onclick="document.getElementById('edit-folder-<?=$f['id']?>').classList.toggle('hidden')" style="background:none;border:none;cursor:pointer;padding:.3rem;color:#64748b">✏️</button>
+          <button onclick="document.getElementById('edit-folder-<?=$f['id']?>').classList.toggle('hidden')" style="background:none;border:none;cursor:pointer;padding:.3rem;color:#64748b"><?=Theme::icon('edit',16)?></button>
         </div>
         <form id="edit-folder-<?=$f['id']?>" class="hidden" method="post" style="background:#f8fafc;border-radius:8px;padding:.625rem;margin-bottom:.5rem">
           <?=Auth::csrfField()?>
@@ -132,8 +132,8 @@ ob_start(); ?>
             <input type="checkbox" name="require_login" value="1" <?=$f['require_login']?'checked':''?>> Membres uniquement
           </label>
           <div style="display:flex;gap:.35rem">
-            <button type="submit" name="save_folder" class="btn btn-primary btn-sm">💾</button>
-            <button type="submit" name="delete_folder" class="btn btn-sm" style="background:#fee2e2;color:#dc2626" onclick="return confirm('Supprimer ce dossier et toutes ses vidéos ?')">🗑</button>
+            <button type="submit" name="save_folder" class="btn btn-primary btn-sm"><?=Theme::icon('save',16)?></button>
+            <button type="submit" name="delete_folder" class="btn btn-sm" style="background:#fee2e2;color:#dc2626" onclick="return confirm('Supprimer ce dossier et toutes ses vidéos ?')"><?=Theme::icon('trash',16)?></button>
           </div>
         </form>
         <?php endforeach; ?>
@@ -163,17 +163,17 @@ ob_start(); ?>
     <!-- Vue globale des dossiers -->
     <?php if(empty($folders)): ?>
     <div class="ac"><div class="ac-body" style="text-align:center;padding:2.5rem;color:#94a3b8">
-      📁 Créez un dossier pour commencer à ajouter des vidéos.
+      <?=Theme::icon('folder',16)?> Créez un dossier pour commencer à ajouter des vidéos.
     </div></div>
     <?php else: ?>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1rem">
       <?php foreach($folders as $f): $count=Database::scalar("SELECT COUNT(*) FROM cc_videos WHERE folder_id=?",[$f['id']]); ?>
       <a href="<?=u('/admin/videos?folder='.$f['id'])?>" style="display:block;text-decoration:none;border:1.5px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#fff;transition:border-color .15s" onmouseover="this.style.borderColor='var(--color-primary)'" onmouseout="this.style.borderColor='#e2e8f0'">
-        <div style="aspect-ratio:16/9;background:linear-gradient(135deg,#1e293b,#334155);display:flex;align-items:center;justify-content:center;font-size:2.5rem">🎬</div>
+        <div style="aspect-ratio:16/9;background:linear-gradient(135deg,#1e293b,#334155);display:flex;align-items:center;justify-content:center;font-size:2.5rem"><?=Theme::icon('video',16)?></div>
         <div style="padding:.75rem">
           <div style="font-weight:700;font-size:.9rem;color:#1e293b"><?=Helpers::e($f['name'])?></div>
           <div style="font-size:.75rem;color:#94a3b8;margin-top:.2rem"><?=$count?> vidéo<?=$count!=1?'s':''?></div>
-          <?php if($f['require_login']): ?><span style="font-size:.68rem;background:#eff6ff;color:#2563eb;padding:.1rem .4rem;border-radius:4px">🔒 Membres</span><?php endif; ?>
+          <?php if($f['require_login']): ?><span style="font-size:.68rem;background:#eff6ff;color:#2563eb;padding:.1rem .4rem;border-radius:4px"><?=Theme::icon('lock',16)?> Membres</span><?php endif; ?>
         </div>
       </a>
       <?php endforeach; ?>
@@ -184,14 +184,14 @@ ob_start(); ?>
     <!-- Contenu d'un dossier -->
     <div class="ac" style="margin-bottom:1.25rem">
       <div class="ac-header">
-        <h2>🎬 <?=Helpers::e($curFolder['name'])?></h2>
+        <h2><?=Theme::icon('video',16)?> <?=Helpers::e($curFolder['name'])?></h2>
         <a href="<?=u('/admin/videos')?>" class="btn btn-ghost btn-sm">← Retour</a>
       </div>
     </div>
 
     <!-- Formulaire ajout/édition vidéo -->
     <div class="ac" style="margin-bottom:1.25rem">
-      <div class="ac-header"><h2><?=$editVid?'✏️ Modifier la vidéo':'+ Ajouter une vidéo'?></h2></div>
+      <div class="ac-header"><h2><?=$editVid?'Modifier la vidéo':'+ Ajouter une vidéo'?></h2></div>
       <div class="ac-body">
         <form method="post" enctype="multipart/form-data">
           <?=Auth::csrfField()?>
@@ -211,14 +211,14 @@ ob_start(); ?>
             <div style="font-weight:600;font-size:.85rem;margin-bottom:.625rem">Source vidéo (choisir une option)</div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem">
               <div>
-                <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">📁 Fichier local (mp4, webm…)</label>
+                <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem"><?=Theme::icon('folder',16)?> Fichier local (mp4, webm…)</label>
                 <input type="file" name="video_file" class="bi" accept=".mp4,.webm,.ogg,.mov" style="padding:.35rem">
                 <?php if($editVid&&$editVid['filename']): ?>
                 <div style="font-size:.72rem;color:#16a34a;margin-top:.25rem">✓ Fichier actuel : <?=Helpers::e($editVid['filename'])?></div>
                 <?php endif; ?>
               </div>
               <div>
-                <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">🔗 URL YouTube / Vimeo (embed)</label>
+                <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem"><?=Theme::icon('link',16)?> URL YouTube / Vimeo (embed)</label>
                 <input type="url" name="embed_url" class="bi" value="<?=Helpers::e($editVid['embed_url']??'')?>" placeholder="https://www.youtube.com/embed/...">
                 <div style="font-size:.72rem;color:#64748b;margin-top:.25rem">Sur YouTube : Partager → Intégrer → copier l'URL embed</div>
               </div>
@@ -226,7 +226,7 @@ ob_start(); ?>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:.75rem;margin-bottom:.75rem">
             <div>
-              <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">🖼 Miniature (optionnel)</label>
+              <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem"><?=Theme::icon('image',16)?> Miniature (optionnel)</label>
               <input type="file" name="thumbnail" class="bi" accept="image/*" style="padding:.35rem">
               <?php if($editVid&&$editVid['thumbnail']): ?>
               <img src="<?=asset('/uploads/videos/thumbs/'.$editVid['thumbnail'])?>" style="width:100%;height:60px;object-fit:cover;border-radius:6px;margin-top:.35rem">
@@ -235,16 +235,16 @@ ob_start(); ?>
             <div style="display:flex;flex-direction:column;gap:.5rem;justify-content:center">
               <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-size:.875rem">
                 <input type="checkbox" name="allow_download" value="1" <?=($editVid['allow_download']??0)?'checked':''?> style="width:18px;height:18px;accent-color:var(--color-primary)">
-                <span><strong>⬇️ Téléchargement autorisé</strong><br><span style="font-size:.75rem;color:#64748b">Les visiteurs peuvent télécharger</span></span>
+                <span><strong><?=Theme::icon('download',16)?> Téléchargement autorisé</strong><br><span style="font-size:.75rem;color:#64748b">Les visiteurs peuvent télécharger</span></span>
               </label>
               <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-size:.875rem">
                 <input type="checkbox" name="require_login" value="1" <?=($editVid['require_login']??0)?'checked':''?> style="width:18px;height:18px;accent-color:var(--color-primary)">
-                <span><strong>🔒 Membres uniquement</strong><br><span style="font-size:.75rem;color:#64748b">Connexion requise</span></span>
+                <span><strong><?=Theme::icon('lock',16)?> Membres uniquement</strong><br><span style="font-size:.75rem;color:#64748b">Connexion requise</span></span>
               </label>
             </div>
           </div>
           <div style="display:flex;gap:.5rem">
-            <button type="submit" name="save_video" class="btn btn-primary">💾 <?=$editVid?'Mettre à jour':'Ajouter la vidéo'?></button>
+            <button type="submit" name="save_video" class="btn btn-primary"><?=Theme::icon('save',16)?> <?=$editVid?'Mettre à jour':'Ajouter la vidéo'?></button>
             <?php if($editVid): ?><a href="<?=u('/admin/videos?folder='.$folderId)?>" class="btn btn-ghost">Annuler</a><?php endif; ?>
           </div>
         </form>
@@ -265,12 +265,12 @@ ob_start(); ?>
           <?php elseif($v['embed_url']): ?>
           <div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:2rem">▶️</div>
           <?php elseif($v['filename']): ?>
-          <div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:2rem">🎬</div>
+          <div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:2rem"><?=Theme::icon('video',16)?></div>
           <?php endif; ?>
           <!-- Badges -->
           <div style="position:absolute;top:.4rem;right:.4rem;display:flex;gap:.3rem">
-            <?php if($v['allow_download']): ?><span style="background:#16a34a;color:#fff;font-size:.65rem;padding:.15rem .4rem;border-radius:4px">⬇️ DL</span><?php endif; ?>
-            <?php if($v['require_login']): ?><span style="background:#2563eb;color:#fff;font-size:.65rem;padding:.15rem .4rem;border-radius:4px">🔒</span><?php endif; ?>
+            <?php if($v['allow_download']): ?><span style="background:#16a34a;color:#fff;font-size:.65rem;padding:.15rem .4rem;border-radius:4px"><?=Theme::icon('download',16)?> DL</span><?php endif; ?>
+            <?php if($v['require_login']): ?><span style="background:#2563eb;color:#fff;font-size:.65rem;padding:.15rem .4rem;border-radius:4px"><?=Theme::icon('lock',16)?></span><?php endif; ?>
           </div>
         </div>
         <div style="padding:.75rem">
@@ -278,11 +278,11 @@ ob_start(); ?>
           <?php if($v['description']): ?><div style="font-size:.75rem;color:#64748b;margin-bottom:.5rem"><?=Helpers::e($v['description'])?></div><?php endif; ?>
           <?php if($v['filesize']): ?><div style="font-size:.72rem;color:#94a3b8"><?=round($v['filesize']/1048576,1)?> Mo</div><?php endif; ?>
           <div style="display:flex;gap:.35rem;margin-top:.625rem">
-            <a href="<?=u('/admin/videos?folder='.$folderId.'&edit='.$v['id'])?>" class="btn btn-ghost btn-sm">✏️</a>
+            <a href="<?=u('/admin/videos?folder='.$folderId.'&edit='.$v['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
             <form method="post" onsubmit="return confirm('Supprimer cette vidéo ?')" style="margin:0">
               <?=Auth::csrfField()?>
               <input type="hidden" name="video_id" value="<?=$v['id']?>">
-              <button type="submit" name="delete_video" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca">🗑</button>
+              <button type="submit" name="delete_video" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca"><?=Theme::icon('trash',16)?></button>
             </form>
           </div>
         </div>

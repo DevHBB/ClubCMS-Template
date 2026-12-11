@@ -8,18 +8,34 @@ if (Auth::check()) Helpers::redirect(u('/membre'));
 $error  = '';
 $return = (string)($_POST['return'] ?? $_GET['return'] ?? '/membre');
 
+$twofa = false;
+$info  = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!Auth::verifyCsrf()) {
         $error = 'Requête invalide. Réessayez.';
+    } elseif (isset($_POST['twofa_code'])) {
+        // Étape 2 : code reçu par email
+        $result = Auth::verifyTwoFa((string)$_POST['twofa_code'], !empty($_POST['trust']));
+        if ($result['success']) Helpers::redirect(Helpers::safeReturn($return));
+        $error = $result['error'];
+        $twofa = empty($result['restart']);
+    } elseif (isset($_POST['twofa_resend'])) {
+        $st = Auth::twoFaPending();
+        $u2 = $st ? Database::one("SELECT * FROM cc_users WHERE id=?", [$st['uid']]) : null;
+        if ($u2 && Auth::sendTwoFaCode($u2)) { $info = 'Un nouveau code vient de vous être envoyé (patientez 30 secondes entre deux envois).'; $twofa = true; }
+        else $error = 'Impossible de renvoyer le code : reconnectez-vous.';
     } else {
         $result = Auth::login($_POST['email'] ?? '', $_POST['password'] ?? '');
         if ($result['success']) {
             Helpers::redirect(Helpers::safeReturn($return));
+        } elseif (!empty($result['twofa'])) {
+            $twofa = true;
         } else {
             $error = $result['error'];
         }
     }
 }
+if (isset($_GET['cancel2fa'])) unset($_SESSION['twofa']);
 
 $club          = Config::get('club_name', 'Mon Club');
 $recaptchaSite = Config::get('recaptcha_site', '');
@@ -37,16 +53,41 @@ ob_start();
     </div>
 
     <?php if ($error): ?>
-      <div class="alert alert-error">⚠️ <?= Helpers::e($error) ?></div>
+      <div class="alert alert-error"><?= Helpers::e($error) ?></div>
     <?php endif; ?>
 
     <?php if ($_GET['verified'] ?? false): ?>
-      <div class="alert alert-success">✅ Email vérifié ! Vous pouvez vous connecter.</div>
+      <div class="alert alert-success">Email vérifié ! Vous pouvez vous connecter.</div>
     <?php endif; ?>
     <?php if ($_GET['reset'] ?? false): ?>
-      <div class="alert alert-success">✅ Mot de passe réinitialisé. Connectez-vous.</div>
+      <div class="alert alert-success">Mot de passe réinitialisé. Connectez-vous.</div>
     <?php endif; ?>
 
+    <?php if ($twofa && Auth::twoFaPending()): ?>
+    <?php if ($info): ?><div class="alert alert-success"><?= Helpers::e($info) ?></div><?php endif; ?>
+    <div style="text-align:center;margin-bottom:1rem">
+      <div style="display:inline-grid;place-items:center;width:58px;height:58px;border-radius:16px;background:color-mix(in srgb,var(--color-primary,#e3122d) 12%,transparent);color:var(--color-primary,#e3122d);margin-bottom:.6rem"><?= Theme::icon('shield', 28) ?></div>
+      <p style="margin:0;color:var(--color-muted)">Un code à 6 chiffres vient d'être envoyé à votre adresse email. Saisissez-le pour terminer la connexion.</p>
+    </div>
+    <form method="post" id="twofa-form" autocomplete="off">
+      <?= Auth::csrfField() ?>
+      <input type="hidden" name="return" value="<?= Helpers::e($return) ?>">
+      <div class="form-group">
+        <label for="twofa_code">Code de connexion</label>
+        <input type="text" id="twofa_code" name="twofa_code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" required autofocus
+               autocomplete="one-time-code" placeholder="123456" style="font-size:1.6rem;letter-spacing:.4em;text-align:center">
+      </div>
+      <div class="form-group checkbox-group">
+        <label class="checkbox-label"><input type="checkbox" name="trust" value="1"><span>Faire confiance à cet appareil pendant 30 jours</span></label>
+      </div>
+      <button type="submit" class="btn-submit">Valider</button>
+    </form>
+    <form method="post" style="text-align:center;margin-top:.9rem">
+      <?= Auth::csrfField() ?><input type="hidden" name="return" value="<?= Helpers::e($return) ?>">
+      <button type="submit" name="twofa_resend" value="1" style="background:none;border:0;color:var(--color-primary);cursor:pointer;font:inherit;text-decoration:underline">Renvoyer le code</button>
+      <span style="color:var(--color-muted)"> - </span><a href="<?= u('/login?cancel2fa=1') ?>">Annuler</a>
+    </form>
+    <?php else: ?>
     <form method="post" id="login-form">
       <?= Auth::csrfField() ?>
       <input type="hidden" name="return" value="<?= Helpers::e($return) ?>">
@@ -68,7 +109,7 @@ ob_start();
           <input type="password" id="password" name="password"
                  placeholder="Votre mot de passe"
                  required autocomplete="current-password">
-          <button type="button" class="toggle-pass" onclick="togglePass('password')" tabindex="-1">👁</button>
+          <button type="button" class="toggle-pass" onclick="togglePass('password')" tabindex="-1" aria-label="Afficher le mot de passe"><?= Theme::icon('eye', 16) ?></button>
         </div>
       </div>
 
@@ -81,6 +122,7 @@ ob_start();
 
       <button type="submit" class="btn-submit">Se connecter</button>
     </form>
+    <?php endif; ?>
 
     <?php if (Config::get('allow_register', '1')): ?>
     <p class="auth-switch">

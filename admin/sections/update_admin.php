@@ -1,7 +1,7 @@
 <?php defined('CC_ROOT') || exit; // accès direct interdit
 Auth::require('superadmin');
 
-define('CC_LATEST_VERSION', '1.6.0');
+define('CC_LATEST_VERSION', '1.7.0');
 define('CC_GITHUB_REPO',    'DevHBB/CMS_Club');
 define('CC_GITHUB_API',     'https://api.github.com/repos/'.CC_GITHUB_REPO.'/releases/latest');
 define('CC_GITHUB_ZIP',     'https://github.com/'.CC_GITHUB_REPO.'/archive/refs/heads/main.zip');
@@ -281,18 +281,18 @@ try {
 } catch(Exception $e) {}
 $missingTables = array_keys(array_filter($tableCheck, fn($v)=>!$v));
 
-$pageTitle = '🔄 Mise à jour — ClubCMS';
+$pageTitle = 'Mise à jour — ClubCMS';
 ob_start();
 ?>
 <div class="page-head">
-  <h1>🔄 Mise à jour & Maintenance</h1>
+  <h1><?=Theme::icon('refresh',16)?> Mise à jour & Maintenance</h1>
 </div>
 
 <!-- Bannière mise à jour disponible -->
 <?php if($updateAvailable && !$updateRun): ?>
 <div style="background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border-radius:14px;padding:1.25rem 1.5rem;margin-bottom:1.25rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap">
   <div>
-    <div style="font-weight:800;font-size:1.05rem;margin-bottom:.25rem">🚀 Nouvelle version disponible : v<?=Helpers::e($latestVersion)?></div>
+    <div style="font-weight:800;font-size:1.05rem;margin-bottom:.25rem"><?=Theme::icon('send',16)?> Nouvelle version disponible : v<?=Helpers::e($latestVersion)?></div>
     <div style="opacity:.85;font-size:.875rem">Vous utilisez v<?=$currentVersion?> — La mise à jour est automatique, vos données sont protégées.</div>
   </div>
   <form method="post" id="update-form">
@@ -301,7 +301,7 @@ ob_start();
     <input type="hidden" name="run_update" value="1">
     <button type="submit" id="update-btn"
       style="background:#fff;color:#6366f1;font-weight:700;border:none;border-radius:8px;padding:.6rem 1.25rem;cursor:pointer;font-size:.9rem">
-      ⬇️ Mettre à jour maintenant
+      <?=Theme::icon('download',16)?> Mettre à jour maintenant
     </button>
   </form>
   <script>
@@ -309,22 +309,22 @@ ob_start();
     var btn=document.getElementById('update-btn');
     btn.disabled=true;
     btn.style.opacity='0.7';
-    btn.innerHTML='⏳ Téléchargement en cours…';
+    btn.innerHTML='… Téléchargement en cours…';
   });
   </script>
 </div>
 <?php elseif(!$ghCheck['error'] && !$updateAvailable): ?>
 <div style="background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:10px;padding:.875rem 1.25rem;margin-bottom:1.25rem;display:flex;align-items:center;gap:.75rem">
-  <span style="font-size:1.25rem">✅</span>
+  <span style="font-size:1.25rem"><?=Theme::icon('check',16)?></span>
   <div><strong>ClubCMS est à jour</strong> — vous utilisez la dernière version (v<?=$currentVersion?>).</div>
 </div>
 <?php elseif($ghCheck['error']): ?>
 <div style="background:#fef3c7;border:1.5px solid #fde68a;border-radius:10px;padding:.875rem 1.25rem;margin-bottom:1.25rem">
-  <div style="font-weight:700;color:#92400e;margin-bottom:.35rem">⚠️ Impossible de vérifier la version sur GitHub</div>
+  <div style="font-weight:700;color:#92400e;margin-bottom:.35rem"><?=Theme::icon('alert',16)?> Impossible de vérifier la version sur GitHub</div>
   <div style="font-size:.82rem;color:#78350f;margin-bottom:.5rem"><?=Helpers::e($ghCheck['error'])?></div>
   <div style="font-size:.78rem;color:#92400e">
-    <?php if(!function_exists('curl_init')): ?>❌ cURL non disponible sur ce serveur.<?php else: ?>✅ cURL disponible<?php endif; ?> &nbsp;·&nbsp;
-    <?php if(!ini_get('allow_url_fopen')): ?>❌ allow_url_fopen désactivé.<?php else: ?>✅ allow_url_fopen activé<?php endif; ?>
+    <?php if(!function_exists('curl_init')): ?><?=Theme::icon('close',16)?> cURL non disponible sur ce serveur.<?php else: ?><?=Theme::icon('check',16)?> cURL disponible<?php endif; ?> &nbsp;·&nbsp;
+    <?php if(!ini_get('allow_url_fopen')): ?><?=Theme::icon('close',16)?> allow_url_fopen désactivé.<?php else: ?><?=Theme::icon('check',16)?> allow_url_fopen activé<?php endif; ?>
     <?php if(!function_exists('curl_init') && !ini_get('allow_url_fopen')): ?>
     <br><strong style="color:#dc2626">Contactez votre hébergeur pour activer cURL ou allow_url_fopen.</strong>
     <?php elseif(strpos(CC_GITHUB_API,'github.com')!==false): ?>
@@ -338,16 +338,16 @@ ob_start();
 <?php if($updateRun): ?>
 <div class="ac" style="margin-bottom:1.25rem">
   <div class="ac-header">
-    <h2><?=$updateError ? '❌ Erreur lors de la mise à jour' : '✅ Mise à jour effectuée avec succès'?></h2>
+    <h2><?=$updateError ? 'Erreur lors de la mise à jour' : 'Mise à jour effectuée avec succès'?></h2>
   </div>
   <div class="ac-body">
     <?php if($updateError): ?>
     <div style="background:#fff5f5;border:1.5px solid #fecaca;border-radius:8px;padding:.875rem;color:#dc2626;margin-bottom:.75rem;font-weight:600">
-      ❌ <?=Helpers::e($updateError)?>
+      <?=Theme::icon('close',16)?> <?=Helpers::e($updateError)?>
     </div>
     <?php else: ?>
     <div style="background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:8px;padding:.875rem;color:#15803d;margin-bottom:.75rem;font-weight:600">
-      ✅ Mise à jour terminée avec succès — migrations BDD appliquées.
+      <?=Theme::icon('check',16)?> Mise à jour terminée avec succès — migrations BDD appliquées.
     </div>
     <?php endif; ?>
     <?php if(!empty($results)): ?>
@@ -373,7 +373,7 @@ ob_start();
 
   <!-- Version -->
   <div class="ac">
-    <div class="ac-header"><h2>📦 Versions</h2></div>
+    <div class="ac-header"><h2><?=Theme::icon('box',16)?> Versions</h2></div>
     <div class="ac-body">
       <div style="display:flex;flex-direction:column;gap:.625rem">
         <?php foreach([
@@ -393,7 +393,7 @@ ob_start();
   <!-- Tables -->
   <div class="ac">
     <div class="ac-header">
-      <h2>🗄️ Tables BDD</h2>
+      <h2><?=Theme::icon('folder',16)?> Tables BDD</h2>
       <?php if(!empty($missingTables)): ?>
       <span style="background:#fef3c7;color:#92400e;font-size:.72rem;padding:.2rem .5rem;border-radius:99px;font-weight:700"><?=count($missingTables)?> manquante(s)</span>
       <?php endif; ?>
@@ -402,7 +402,7 @@ ob_start();
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:.25rem">
         <?php foreach($tableCheck as $t=>$ok): ?>
         <div style="display:flex;align-items:center;gap:.35rem;font-size:.72rem;padding:.25rem .4rem;border-radius:4px;background:<?=$ok?'#f0fdf4':'#fff5f5'?>">
-          <span><?=$ok?'✅':'❌'?></span>
+          <span><?=$ok?Theme::icon('check',16):Theme::icon('close',16)?></span>
           <?php $tc=$ok?'#15803d':'#dc2626'; ?>
           <code style="color:<?=$tc?>"><?=$t?></code>
         </div>
@@ -415,7 +415,7 @@ ob_start();
 
 <!-- Migrations manuelles -->
 <div class="ac" style="margin-bottom:1.25rem">
-  <div class="ac-header"><h2>⚙️ Migrations BDD manuelles</h2></div>
+  <div class="ac-header"><h2><?=Theme::icon('settings',16)?> Migrations BDD manuelles</h2></div>
   <div class="ac-body">
     <p style="font-size:.875rem;color:#64748b;margin-bottom:.875rem">
       Toutes les migrations utilisent <code>IF NOT EXISTS</code> — elles n'écrasent jamais les données existantes.
@@ -424,7 +424,7 @@ ob_start();
     <?php if($migrateRun): ?>
     <?php $ok=count(array_filter($results,fn($r)=>is_array($r)&&$r['ok'])); ?>
     <div style="background:<?=$ok===count($results)?'#f0fdf4':'#fef3c7'?>;border:1.5px solid <?=$ok===count($results)?'#bbf7d0':'#fde68a'?>;border-radius:8px;padding:.75rem;font-weight:600;color:<?=$ok===count($results)?'#15803d':'#92400e'?>;margin-bottom:.75rem">
-      ✅ <?=$ok?>/<?=count($results)?> migrations réussies.
+      <?=Theme::icon('check',16)?> <?=$ok?>/<?=count($results)?> migrations réussies.
     </div>
     <div style="max-height:180px;overflow-y:auto;background:#0f172a;border-radius:8px;padding:.75rem;margin-bottom:.875rem">
       <?php foreach($results as $r): if(!is_array($r)) continue; ?>
@@ -437,14 +437,14 @@ ob_start();
     <form method="post">
       <?=Auth::csrfField()?>
       <input type="hidden" name="run_migrations" value="1">
-      <button type="submit" class="btn btn-primary">⚙️ Lancer les migrations</button>
+      <button type="submit" class="btn btn-primary"><?=Theme::icon('settings',16)?> Lancer les migrations</button>
     </form>
   </div>
 </div>
 
 <!-- FAQ -->
 <div class="ac">
-  <div class="ac-header"><h2>❓ FAQ — Modifications courantes</h2></div>
+  <div class="ac-header"><h2><?=Theme::icon('info',16)?> FAQ — Modifications courantes</h2></div>
   <div class="ac-body">
     <?php $faq=[
       ['Ajouter un item dans le menu','Admin → Menu → "Ajouter un lien". Choisissez une page existante ou une URL externe. L\'ordre se modifie par glisser-déposer.'],

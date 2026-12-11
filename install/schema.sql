@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS `cc_users` (
   `reset_token`              varchar(64) DEFAULT NULL,
   `reset_expires`            datetime DEFAULT NULL,
   `last_login`               datetime DEFAULT NULL,
+  `twofa_enabled`            tinyint(1) NOT NULL DEFAULT 0,
   `created_at`               datetime DEFAULT CURRENT_TIMESTAMP,
   `updated_at`               datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -695,4 +696,56 @@ CREATE TABLE IF NOT EXISTS `cc_visit_hits` (
   `page`  VARCHAR(150) NOT NULL,
   PRIMARY KEY (`date`,`vhash`,`page`),
   KEY `idx_date_page` (`date`,`page`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cc_reminders_sent` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `kind` VARCHAR(20) NOT NULL,
+  `ref_id` INT NOT NULL DEFAULT 0,
+  `user_id` INT NOT NULL DEFAULT 0,
+  `ref_date` DATE NOT NULL,
+  `sent_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_rem` (`kind`,`ref_id`,`user_id`,`ref_date`),
+  KEY `idx_sent` (`sent_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cc_trusted_devices` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT NOT NULL,
+  `selector` CHAR(24) CHARACTER SET ascii NOT NULL,
+  `token_hash` CHAR(64) CHARACTER SET ascii NOT NULL,
+  `label` VARCHAR(120) DEFAULT NULL,
+  `expires_at` DATETIME NOT NULL,
+  `created_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_sel` (`selector`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cc_gallery_submissions` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT NOT NULL,
+  `folder_id` INT DEFAULT NULL,
+  `album_name` VARCHAR(150) DEFAULT NULL,
+  `album_description` VARCHAR(500) DEFAULT NULL,
+  `message` TEXT DEFAULT NULL,
+  `status` VARCHAR(12) NOT NULL DEFAULT 'pending',
+  `admin_note` VARCHAR(500) DEFAULT NULL,
+  `result_folder_id` INT DEFAULT NULL,
+  `reviewed_by` INT DEFAULT NULL,
+  `reviewed_at` DATETIME DEFAULT NULL,
+  `created_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_status` (`status`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cc_gallery_submission_photos` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `submission_id` INT UNSIGNED NOT NULL,
+  `filename` VARCHAR(255) NOT NULL,
+  `original_name` VARCHAR(255) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_sub` (`submission_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,4 +1,4 @@
-<?php defined('CC_ROOT') || exit; if (class_exists('Stats')) Stats::track(); ?>
+<?php defined('CC_ROOT') || exit; if (class_exists('Stats')) Stats::track(); if (class_exists('Scheduler')) Scheduler::tick(); ?>
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -8,6 +8,7 @@
 <meta name="theme-color" content="<?= Config::get('primary_color','#1d4ed8') ?>">
 <?= Seo::head($pageTitle ?? null) ?>
 <?=Theme::faviconTags(true)?>
+<?=class_exists('Pwa') ? Pwa::headTags() : ''?>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <?php
@@ -760,5 +761,6 @@ window.Toast = window.Toast || {
 })();
 </script>
 <?=Theme::loaderHtml()?>
+<?=class_exists('Pwa') ? Pwa::footer() : ''?>
 </body>
 </html>

@@ -12,52 +12,10 @@ $tab = $_GET['tab'] ?? 'logs';
 // ── Sauvegarde BDD ────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['backup_now']) && Auth::verifyCsrf()) {
     try {
-        require_once CC_ROOT . '/config/config.php';
-        $db  = DB_NAME;
-        $host= DB_HOST; $user= DB_USER; $pass= DB_PASS;
-        $dir = CC_ROOT . '/uploads/backups/';
-        if (!is_dir($dir)) mkdir($dir, 0755, true);
-
-        $filename = 'backup_' . date('Y-m-d_H-i-s') . '_' . bin2hex(random_bytes(8)) . '.sql';
-        Security::harden();
-        if (is_writable($dir) && !is_file($dir . '.htaccess')) @file_put_contents($dir . '.htaccess', Security::DENY_HTACCESS);
-        $filepath = $dir . $filename;
-
-        // Générer le dump SQL via PHP (sans mysqldump pour compatibilité hébergeur)
-        $pdo = new PDO("mysql:host=$host;dbname=$db;charset=utf8mb4", $user, $pass);
-        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-
-        $sql = "-- ClubCMS Backup — " . date('Y-m-d H:i:s') . "\n";
-        $sql .= "-- Database: $db\n\n";
-        $sql .= "SET FOREIGN_KEY_CHECKS=0;\n\n";
-
-        $tables = $pdo->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN);
-        foreach ($tables as $table) {
-            $createStmt = $pdo->query("SHOW CREATE TABLE `$table`")->fetch();
-            $sql .= "DROP TABLE IF EXISTS `$table`;\n";
-            $sql .= $createStmt['Create Table'] . ";\n\n";
-            $rows = $pdo->query("SELECT * FROM `$table`")->fetchAll(PDO::FETCH_ASSOC);
-            if (!empty($rows)) {
-                $cols = '`' . implode('`,`', array_keys($rows[0])) . '`';
-                foreach ($rows as $row) {
-                    $vals = array_map(fn($v) => $v === null ? 'NULL' : $pdo->quote($v), $row);
-                    $sql .= "INSERT INTO `$table` ($cols) VALUES (" . implode(',', $vals) . ");\n";
-                }
-                $sql .= "\n";
-            }
-        }
-        $sql .= "SET FOREIGN_KEY_CHECKS=1;\n";
-        file_put_contents($filepath, $sql);
-
-        // Enregistrer dans cc_backups
-        try {
-            Database::run("CREATE TABLE IF NOT EXISTS cc_backups (id INT AUTO_INCREMENT PRIMARY KEY, filename VARCHAR(255) NOT NULL, size INT DEFAULT 0, type VARCHAR(20) DEFAULT 'manual', created_at DATETIME DEFAULT CURRENT_TIMESTAMP)");
-            Database::run("INSERT INTO cc_backups (filename,size,type) VALUES (?,?,?)", [$filename, strlen($sql), 'manual']);
-        } catch(Exception $e) {}
-
-        ActivityLog::log('backup_created', 'backup', 0, ['filename' => $filename, 'size' => strlen($sql)]);
-        adminFlash('success', '✅ Sauvegarde créée : ' . $filename . ' (' . round(strlen($sql)/1024, 1) . ' Ko)');
-    } catch(Exception $e) {
+        $filename = Scheduler::backup('manual');
+        $sz = (int)@filesize(CC_ROOT . '/uploads/backups/' . $filename);
+        adminFlash('success', 'Sauvegarde créée : ' . $filename . ' (' . round($sz/1024, 1) . ' Ko)');
+    } catch(Throwable $e) {
         adminFlash('error', 'Erreur : ' . $e->getMessage());
     }
     Helpers::redirect(u('/admin/logs?tab=backups'));
@@ -93,14 +51,14 @@ if (is_dir($backupDir)) {
     }
 }
 
-$pageTitle = '📋 Logs & Sauvegardes';
+$pageTitle = 'Logs & Sauvegardes';
 ob_start();
 ?>
-<div class="page-head"><h1>📋 Logs & Sauvegardes</h1></div>
+<div class="page-head"><h1>Logs & Sauvegardes</h1></div>
 
 <div style="display:flex;gap:.35rem;margin-bottom:1.5rem">
-  <a href="<?=u('/admin/logs')?>"             class="btn <?=$tab!=='backups'?'btn-primary':'btn-ghost'?>">📋 Journal d'activité</a>
-  <a href="<?=u('/admin/logs?tab=backups')?>" class="btn <?=$tab==='backups'?'btn-primary':'btn-ghost'?>">💾 Sauvegardes</a>
+  <a href="<?=u('/admin/logs')?>"             class="btn <?=$tab!=='backups'?'btn-primary':'btn-ghost'?>">Journal d'activité</a>
+  <a href="<?=u('/admin/logs?tab=backups')?>" class="btn <?=$tab==='backups'?'btn-primary':'btn-ghost'?>">Sauvegardes</a>
 </div>
 
 <?php if($tab==='backups'): ?>
@@ -108,11 +66,13 @@ ob_start();
 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:.75rem">
   <div>
     <strong>Sauvegardes de la base de données</strong>
-    <div style="font-size:.78rem;color:#64748b;margin-top:.2rem">Les fichiers sont stockés dans <code>uploads/backups/</code></div>
+    <div style="font-size:.78rem;color:#64748b;margin-top:.2rem">Les fichiers sont stockés dans <code>uploads/backups/</code> (accès direct interdit).
+      Sauvegarde automatique : <strong><?=['daily'=>'tous les jours','weekly'=>'chaque semaine'][Config::get('backup_freq','off')] ?? 'désactivée'?></strong>
+      - <a href="<?=u('/admin/config?tab=automation')?>">modifier</a></div>
   </div>
   <form method="post">
     <?=Auth::csrfField()?>
-    <button type="submit" name="backup_now" class="btn btn-primary" onclick="return confirm('Créer une sauvegarde maintenant ?')">💾 Sauvegarder maintenant</button>
+    <button type="submit" name="backup_now" class="btn btn-primary" onclick="return confirm('Créer une sauvegarde maintenant ?')">Sauvegarder maintenant</button>
   </form>
 </div>
 <?php if(empty($backups)): ?>
@@ -127,10 +87,10 @@ ob_start();
     <td><?=round($b['size']/1024,1)?> Ko</td>
     <td><?=date('d/m/Y H:i',$b['date'])?></td>
     <td style="display:flex;gap:.35rem">
-      <a href="<?=u('/admin/logs?tab=backups')?>&download=<?=urlencode($b['filename'])?>" class="btn btn-primary btn-sm">⬇️ Télécharger</a>
+      <a href="<?=u('/admin/logs?tab=backups')?>&download=<?=urlencode($b['filename'])?>" class="btn btn-primary btn-sm"><?=Theme::icon('download',14)?> Télécharger</a>
       <form method="post" onsubmit="return confirm('Supprimer cette sauvegarde ?')" style="margin:0">
         <?=Auth::csrfField()?><input type="hidden" name="filename" value="<?=Helpers::e($b['filename'])?>">
-        <button type="submit" name="delete_backup" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca">🗑</button>
+        <button type="submit" name="delete_backup" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca" aria-label="Supprimer"><?=Theme::icon('trash',14)?></button>
       </form>
     </td>
   </tr>

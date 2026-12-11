@@ -189,6 +189,8 @@ body.adm{background:#f3f5f8;color:#0f172a}
 .admin-nav::-webkit-scrollbar{width:6px}.admin-nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15);border-radius:6px}
 .admin-nav-group{font-size:.64rem;font-weight:700;letter-spacing:.16em;color:rgba(255,255,255,.32);padding:16px 10px 6px;margin:0}
 .admin-nav-item{position:relative;display:flex;align-items:center;gap:12px;padding:9px 12px;margin:1px 0;border-radius:10px;font-size:.88rem;font-weight:500;color:rgba(255,255,255,.66);text-decoration:none!important;transition:background .18s,color .18s}
+.admin-content .ic{display:inline-block;vertical-align:-3px;flex:none}
+.admin-content [style*="font-size:1.5rem"]>.ic,.admin-content [style*="font-size:2rem"]>.ic,.admin-content [style*="font-size:2.5rem"]>.ic,.admin-content [style*="font-size:3rem"]>.ic,.admin-content [style*="font-size:4rem"]>.ic{width:1em;height:1em;opacity:.8}
 .admin-nav-item .ic{opacity:.75;transition:opacity .18s,transform .18s}
 .admin-nav-item:hover{background:rgba(255,255,255,.07);color:#fff!important}
 .admin-nav-item:hover .ic{opacity:1;transform:translateX(1px)}

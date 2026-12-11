@@ -144,17 +144,17 @@ ob_start();
   <?=Auth::csrfField()?>
 
   <div class="ac">
-    <div class="ac-header"><h2>🖼️ Bannière principale (Hero)</h2></div>
+    <div class="ac-header"><h2><?=Theme::icon('image',16)?> Bannière principale (Hero)</h2></div>
     <div class="ac-body">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:10px;padding:.9rem 1.1rem;font-size:.88rem;color:#0369a1">
         <span>Titre, phrase, boutons, photo et animations de la bannière se règlent maintenant au même endroit que tout l'aspect du site.</span>
-        <a href="<?=u('/admin/config?tab=design')?>" class="btn btn-primary">🎨 Ouvrir Design du site</a>
+        <a href="<?=u('/admin/config?tab=design')?>" class="btn btn-primary"><?=Theme::icon('palette',16)?> Ouvrir Design du site</a>
       </div>
     </div>
   </div>
 
   <div class="ac">
-    <div class="ac-header"><h2>🧩 Blocs de contenu</h2></div>
+    <div class="ac-header"><h2><?=Theme::icon('template',16)?> Blocs de contenu</h2></div>
     <div class="ac-body">
       <?php
       $blocks = $homepageBlocks;
@@ -168,7 +168,7 @@ ob_start();
   <!-- ── Barre de statistiques ── -->
   <div style="border:1.5px solid #e2e8f0;border-radius:12px;overflow:hidden;margin-top:1.5rem">
     <div style="background:#f8fafc;padding:.875rem 1.25rem;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;justify-content:space-between">
-      <div style="font-weight:700;font-size:.9rem">📊 Barre de statistiques</div>
+      <div style="font-weight:700;font-size:.9rem"><?=Theme::icon('chart',16)?> Barre de statistiques</div>
       <label style="display:flex;align-items:center;gap:.5rem;font-size:.85rem;cursor:pointer">
         <input type="checkbox" name="stats_bar_enabled" value="1" <?=Config::get('stats_bar_enabled','1')?'checked':''?> style="accent-color:var(--color-primary);width:16px;height:16px">
         Afficher la barre
@@ -184,13 +184,13 @@ ob_start();
         ['type'=>'photos',  'label'=>'PHOTOS',          'value'=>''],
       ];
       $statTypes = [
-        'members'  => '👥 Membres actifs (auto)',
-        'topics'   => '💬 Discussions forum (auto)',
-        'slots'    => '📅 Créneaux à venir (auto)',
-        'photos'   => '🖼 Photos galerie (auto)',
-        'articles' => '📰 Articles publiés (auto)',
-        'videos'   => '🎬 Vidéos (auto)',
-        'custom'   => '✏️ Valeur personnalisée',
+        'members'  => 'Membres actifs (auto)',
+        'topics'   => 'Discussions forum (auto)',
+        'slots'    => 'Créneaux à venir (auto)',
+        'photos'   => 'Photos galerie (auto)',
+        'articles' => 'Articles publiés (auto)',
+        'videos'   => 'Vidéos (auto)',
+        'custom'   => 'Valeur personnalisée',
       ];
       for ($si=0; $si<4; $si++):
         $box = $curBoxes[$si] ?? ['type'=>'members','label'=>'','value'=>''];

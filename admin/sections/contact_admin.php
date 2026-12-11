@@ -57,20 +57,20 @@ $cc = [
     'map_embed' => Config::get('contact_map_embed', ''),
 ];
 
-$pageTitle = '📬 Contact';
+$pageTitle = 'Contact';
 ob_start();
 ?>
 
 <div class="page-head">
-  <h1>📬 Contact</h1>
-  <a href="<?=u('/contact')?>" target="_blank" class="btn btn-ghost btn-sm">👁 Voir la page →</a>
+  <h1><?=Theme::icon('mail',16)?> Contact</h1>
+  <a href="<?=u('/contact')?>" target="_blank" class="btn btn-ghost btn-sm"><?=Theme::icon('eye',16)?> Voir la page →</a>
 </div>
 
 <!-- Onglets -->
 <div style="display:flex;gap:.35rem;margin-bottom:1.5rem">
-  <a href="<?=u('/admin/contact?tab=config')?>"   class="btn <?=$tab==='config'  ?'btn-primary':'btn-ghost'?>">⚙️ Configuration</a>
+  <a href="<?=u('/admin/contact?tab=config')?>"   class="btn <?=$tab==='config'  ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('settings',16)?> Configuration</a>
   <a href="<?=u('/admin/contact?tab=messages')?>" class="btn <?=$tab==='messages'?'btn-primary':'btn-ghost'?>">
-    📥 Messages reçus
+    <?=Theme::icon('download',16)?> Messages reçus
     <?php if($unread>0): ?><span style="background:#dc2626;color:#fff;border-radius:99px;font-size:.65rem;padding:.1rem .45rem;margin-left:.25rem;font-weight:700"><?=$unread?></span><?php endif; ?>
   </a>
 </div>
@@ -81,7 +81,7 @@ ob_start();
   <?=Auth::csrfField()?>
 
   <div class="ac" style="margin-bottom:1.25rem">
-    <div class="ac-header"><h2>🏷️ Titre & Description</h2></div>
+    <div class="ac-header"><h2><?=Theme::icon('tag',16)?> Titre & Description</h2></div>
     <div class="ac-body">
       <div class="fg"><label>Titre de la page</label>
         <input type="text" name="contact_title" class="input-std" value="<?=Helpers::e($cc['title'])?>">
@@ -103,7 +103,7 @@ ob_start();
   </div>
 
   <div class="ac" style="margin-bottom:1.25rem">
-    <div class="ac-header"><h2>📍 Coordonnées</h2></div>
+    <div class="ac-header"><h2><?=Theme::icon('pin',16)?> Coordonnées</h2></div>
     <div class="ac-body">
       <div class="form-row">
         <div class="fg"><label>Adresse</label>
@@ -129,7 +129,7 @@ ob_start();
   </div>
 
   <div class="ac" style="margin-bottom:1.25rem">
-    <div class="ac-header"><h2>🗺️ Carte (optionnel)</h2></div>
+    <div class="ac-header"><h2><?=Theme::icon('dot',16)?> Carte (optionnel)</h2></div>
     <div class="ac-body">
       <div class="fg">
         <label>Adresse à afficher sur la carte</label>
@@ -143,7 +143,7 @@ ob_start();
     </div>
   </div>
 
-  <button type="submit" name="save_contact" class="btn btn-primary">💾 Sauvegarder</button>
+  <button type="submit" name="save_contact" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
 </form>
 
 <?php else: ?>
@@ -155,7 +155,7 @@ catch(Exception $e) { $msgs = []; }
 <div style="max-width:800px">
   <?php if(empty($msgs)): ?>
   <div style="background:#f8fafc;border-radius:12px;padding:3rem;text-align:center;color:#94a3b8">
-    <div style="font-size:2.5rem;margin-bottom:.5rem">📭</div>
+    <div style="font-size:2.5rem;margin-bottom:.5rem"><?=Theme::icon('dot',16)?></div>
     Aucun message reçu pour le moment.
   </div>
   <?php else: ?>
@@ -180,11 +180,11 @@ catch(Exception $e) { $msgs = []; }
     <div style="display:flex;gap:.5rem;margin-top:.75rem;flex-wrap:wrap">
       <a href="mailto:<?=Helpers::e($msg['email'])?>" class="btn btn-primary btn-sm">↩️ Répondre par email</a>
       <?php if(!$msg['read_at']): ?>
-      <a href="<?=u('/admin/contact?tab=messages&read='.$msg['id'])?>" class="btn btn-ghost btn-sm">✅ Marquer comme lu</a>
+      <a href="<?=u('/admin/contact?tab=messages&read='.$msg['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('check',16)?> Marquer comme lu</a>
       <?php endif; ?>
       <a href="<?=u('/admin/contact?tab=messages&delete_msg='.$msg['id'])?>"
         class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca"
-        onclick="return confirm('Supprimer ce message ?')">🗑 Supprimer</a>
+        onclick="return confirm('Supprimer ce message ?')"><?=Theme::icon('trash',16)?> Supprimer</a>
     </div>
   </div>
   <?php endforeach; ?>

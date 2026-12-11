@@ -103,6 +103,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'profil' && isset($_POS
     Helpers::redirect(u('/membre/profil'));
 }
 
+// ── Double authentification (facultative) ──────────────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'profil' && isset($_POST['twofa_action'])) {
+    $row = Database::one("SELECT password, twofa_enabled FROM cc_users WHERE id=?", [$user['id']]);
+    $act = $_POST['twofa_action'];
+    if ($act === 'forget_devices') {
+        Auth::forgetDevices((int)$user['id']);
+        $_SESSION['flash'] = ['type' => 'success', 'msg' => 'Les appareils de confiance devront de nouveau saisir un code.'];
+    } elseif (Security::tooManyAttempts('pwd_confirm', (string)$user['id'], 6, 15)) {
+        $_SESSION['flash'] = ['type' => 'error', 'msg' => 'Trop de tentatives. Réessayez dans 15 minutes.'];
+    } elseif (!$row || !password_verify((string)($_POST['current_password'] ?? ''), (string)$row['password'])) {
+        Security::recordAttempt('pwd_confirm', (string)$user['id']);
+        $_SESSION['flash'] = ['type' => 'error', 'msg' => 'Mot de passe incorrect.'];
+    } else {
+        $on = $act === 'enable' ? 1 : 0;
+        Database::run("UPDATE cc_users SET twofa_enabled=? WHERE id=?", [$on, $user['id']]);
+        Auth::forgetDevices((int)$user['id']);
+        if (class_exists('ActivityLog')) ActivityLog::log($on ? '2fa_enabled' : '2fa_disabled', 'user', (int)$user['id'], []);
+        try {
+            Mailer::send($user['email'], (string)$user['firstname'], 'Sécurité de votre compte - ' . Config::get('club_name', ''),
+                Mailer::template('Double authentification ' . ($on ? 'activée' : 'désactivée'),
+                    '<p>Bonjour ' . htmlspecialchars((string)$user['firstname']) . ',</p><p>La double authentification par email vient d\'être <strong>' . ($on ? 'activée' : 'désactivée') . '</strong> sur votre compte.</p><p style="color:#64748b">Si ce n\'est pas vous, changez immédiatement votre mot de passe et prévenez le club.</p>'));
+        } catch (Throwable $e) {}
+        $_SESSION['flash'] = ['type' => 'success', 'msg' => $on ? 'Double authentification activée : un code vous sera demandé à chaque connexion sur un nouvel appareil.' : 'Double authentification désactivée.'];
+    }
+    Helpers::redirect(u('/membre/profil'));
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'profil') {
     $fields = [
         'firstname' => Helpers::sanitize($_POST['firstname'] ?? ''),
@@ -405,6 +432,31 @@ ob_start();
         </form>
       </div>
 
+      <!-- Sécurité : double authentification -->
+      <?php $tfOn = !empty($user['twofa_enabled']); $tdCount = (int)Database::scalar("SELECT COUNT(*) FROM cc_trusted_devices WHERE user_id=? AND expires_at>NOW()", [$user['id']]); ?>
+      <div class="card" style="margin-top:1.25rem">
+        <div style="display:flex;gap:.9rem;align-items:flex-start;flex-wrap:wrap">
+          <div style="display:grid;place-items:center;width:44px;height:44px;border-radius:12px;flex:none;background:<?= $tfOn ? 'color-mix(in srgb,#16a34a 14%,transparent);color:#16a34a' : 'color-mix(in srgb,var(--color-primary,#e3122d) 12%,transparent);color:var(--color-primary,#e3122d)' ?>"><?= Theme::icon('shield', 22) ?></div>
+          <div style="flex:1;min-width:220px">
+            <h3 class="form-section-title" style="margin:0 0 .25rem">Double authentification <span class="badge badge-<?= $tfOn ? 'success' : 'muted' ?>" style="vertical-align:middle;margin-left:.35rem"><?= $tfOn ? 'Activée' : 'Désactivée' ?></span></h3>
+            <p style="margin:0 0 .8rem;color:var(--color-muted);font-size:.88rem">Facultatif. En plus du mot de passe, un code à 6 chiffres est envoyé par email à chaque connexion depuis un nouvel appareil. Même si quelqu'un découvre votre mot de passe, il ne pourra pas entrer.</p>
+            <form method="post" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+              <?= Auth::csrfField() ?>
+              <input type="hidden" name="twofa_action" value="<?= $tfOn ? 'disable' : 'enable' ?>">
+              <input type="password" name="current_password" required placeholder="Votre mot de passe actuel" autocomplete="current-password" style="flex:1;min-width:200px;max-width:280px">
+              <button type="submit" class="btn <?= $tfOn ? 'btn-ghost' : 'btn-primary' ?>"><?= $tfOn ? 'Désactiver' : 'Activer' ?></button>
+            </form>
+            <?php if ($tfOn && $tdCount): ?>
+            <form method="post" style="margin-top:.7rem;font-size:.85rem;color:var(--color-muted)">
+              <?= Auth::csrfField() ?><input type="hidden" name="twofa_action" value="forget_devices">
+              <?= $tdCount ?> appareil<?= $tdCount > 1 ? 's' : '' ?> de confiance.
+              <button type="submit" style="background:none;border:0;padding:0;color:var(--color-primary);text-decoration:underline;cursor:pointer;font:inherit">Les oublier</button>
+            </form>
+            <?php endif; ?>
+          </div>
+        </div>
+      </div>
+
       <!-- Section critères du profil -->
       <?php
       $regCritSettings2 = json_decode(Config::get('registration_criteria','{}'),true)??[];
@@ -587,6 +639,9 @@ ob_start();
                 <span style="color:var(--color-muted)">+<?= count($items)-3 ?> article(s)</span>
               <?php endif; ?>
             </div>
+            <?php if ($order['status'] === 'pending' && class_exists('Payments') && Payments::isOnline((string)$order['payment_method'])): ?>
+            <div style="margin-top:.6rem"><a class="btn btn-primary btn-sm" href="<?= u('/boutique/paiement?order=' . (int)$order['id']) ?>">Payer cette commande</a></div>
+            <?php endif; ?>
           </div>
           <?php endforeach; ?>
         </div>

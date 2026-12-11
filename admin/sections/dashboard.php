@@ -133,6 +133,8 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
 .db-chart div::after{content:attr(data-v);position:absolute;top:-22px;left:50%;transform:translate(-50%,6px);opacity:0;pointer-events:none;white-space:nowrap;z-index:2;
   background:var(--ink);color:#fff;font-size:.7rem;font-weight:600;padding:4px 9px;border-radius:999px;transition:opacity .15s,transform .15s}
 .db-chart div:hover::after{opacity:1;transform:translate(-50%,0)}
+.db-chart div:nth-last-child(-n+3)::after{left:auto;right:0;transform:translate(0,6px)}.db-chart div:nth-last-child(-n+3):hover::after{transform:none}
+.db-chart div:nth-child(-n+3)::after{left:0;transform:translate(0,6px)}.db-chart div:nth-child(-n+3):hover::after{transform:none}
 .db-note{font-size:.72rem;color:#94a3b8;font-weight:400}
 @media(max-width:1100px){.db-cols{grid-template-columns:1fr}}
 @media(max-width:700px){

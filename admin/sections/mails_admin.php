@@ -25,15 +25,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_test'])) {
 
 // Définition des modèles d'emails
 $mailTemplates = [
-    'welcome'     => ['label' => 'Bienvenue à l\'inscription',       'icon' => '🎉', 'vars' => '{firstname}, {club_name}, {verify_url}'],
-    'order'       => ['label' => 'Confirmation de commande',          'icon' => '📦', 'vars' => '{firstname}, {order_id}, {total}, {club_name}'],
-    'forum_reply' => ['label' => 'Nouvelle réponse forum',            'icon' => '💬', 'vars' => '{firstname}, {topic_title}, {topic_url}, {club_name}'],
-    'gallery_new' => ['label' => 'Nouvelle galerie publiée',          'icon' => '📸', 'vars' => '{firstname}, {folder_name}, {folder_url}, {club_name}'],
-    'booking_ok'  => ['label' => 'Réservation confirmée',             'icon' => '📅', 'vars' => '{firstname}, {slot_title}, {slot_date}, {club_name}'],
-    'booking_wait'=> ['label' => 'Réservation liste d\'attente',      'icon' => '⏳', 'vars' => '{firstname}, {slot_title}, {club_name}'],
-    'member_card' => ['label' => 'Carte membre',                      'icon' => '🪪', 'vars' => '{firstname}, {lastname}, {member_id}, {club_name}'],
-    'reset_pass'  => ['label' => 'Réinitialisation mot de passe',     'icon' => '🔑', 'vars' => '{firstname}, {reset_url}, {club_name}'],
-    'newsletter'  => ['label' => 'Newsletter',                        'icon' => '📨', 'vars' => '{firstname}, {club_name}, {unsubscribe_url}'],
+    'welcome'     => ['label' => 'Bienvenue à l\'inscription',       'icon' => Theme::icon('star',18), 'vars' => '{firstname}, {club_name}, {verify_url}'],
+    'order'       => ['label' => 'Confirmation de commande',          'icon' => Theme::icon('box',18), 'vars' => '{firstname}, {order_id}, {total}, {club_name}'],
+    'forum_reply' => ['label' => 'Nouvelle réponse forum',            'icon' => Theme::icon('chat',18), 'vars' => '{firstname}, {topic_title}, {topic_url}, {club_name}'],
+    'gallery_new' => ['label' => 'Nouvelle galerie publiée',          'icon' => Theme::icon('image',18), 'vars' => '{firstname}, {folder_name}, {folder_url}, {club_name}'],
+    'booking_ok'  => ['label' => 'Réservation confirmée',             'icon' => Theme::icon('calendar',18), 'vars' => '{firstname}, {slot_title}, {slot_date}, {club_name}'],
+    'booking_wait'=> ['label' => 'Réservation liste d\'attente',      'icon' => Theme::icon('clock',18), 'vars' => '{firstname}, {slot_title}, {club_name}'],
+    'member_card' => ['label' => 'Carte membre',                      'icon' => Theme::icon('card',18), 'vars' => '{firstname}, {lastname}, {member_id}, {club_name}'],
+    'reset_pass'  => ['label' => 'Réinitialisation mot de passe',     'icon' => Theme::icon('key',18), 'vars' => '{firstname}, {reset_url}, {club_name}'],
+    'newsletter'  => ['label' => 'Newsletter',                        'icon' => Theme::icon('mail',18), 'vars' => '{firstname}, {club_name}, {unsubscribe_url}'],
 ];
 
 $tab = $_GET['tab'] ?? 'welcome';
@@ -43,7 +43,7 @@ $currentTpl = $mailTemplates[$tab];
 $pageTitle = 'Modèles d\'emails';
 ob_start();
 ?>
-<div class="page-head"><h1>✉️ Modèles d'emails</h1></div>
+<div class="page-head"><h1><?=Theme::icon('mail',16)?> Modèles d'emails</h1></div>
 
 <div style="display:grid;grid-template-columns:200px 1fr;gap:1.5rem;align-items:start">
 
@@ -88,7 +88,7 @@ ob_start();
             <textarea name="body" rows="16" style="font-family:monospace;font-size:.82rem;line-height:1.6"><?= Helpers::e(Config::get('mail_tpl_body_'.$tab, getMailDefaultBody($tab))) ?></textarea>
           </div>
           <div style="display:flex;justify-content:flex-end">
-            <button type="submit" name="save_mail" class="btn btn-primary">💾 Sauvegarder</button>
+            <button type="submit" name="save_mail" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
           </div>
         </form>
       </div>
@@ -96,7 +96,7 @@ ob_start();
 
     <!-- Envoi test -->
     <div class="ac">
-      <div class="ac-header"><h2>📤 Envoyer un email de test</h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('upload',16)?> Envoyer un email de test</h2></div>
       <div class="ac-body">
         <form method="post" style="display:flex;gap:.75rem;align-items:flex-end">
           <?= Auth::csrfField() ?>
@@ -105,7 +105,7 @@ ob_start();
             <label>Email de destination</label>
             <input type="email" name="test_email" value="<?= Helpers::e(Auth::user()['email']) ?>">
           </div>
-          <button type="submit" name="send_test" class="btn btn-ghost">📤 Envoyer le test</button>
+          <button type="submit" name="send_test" class="btn btn-ghost"><?=Theme::icon('upload',16)?> Envoyer le test</button>
         </form>
       </div>
     </div>

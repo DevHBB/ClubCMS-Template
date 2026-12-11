@@ -484,14 +484,14 @@ if (($tab??'') === 'inscriptions' && isset($_GET['export']) && $_GET['export'] =
 ob_start();
 ?>
 <div class="page-head">
-  <h1>📅 Planning</h1>
+  <h1><?=Theme::icon('calendar',16)?> Planning</h1>
   <div style="display:flex;gap:.5rem;flex-wrap:wrap">
-    <a href="<?=u('/admin/planning')?>" class="btn <?=($tab??'')==='types'||($tab??'')==='export'?'btn-ghost':'btn-primary'?>">📋 Créneaux</a>
-    <a href="<?=u('/admin/planning?tab=types')?>" class="btn <?=($tab??'')==='types'?'btn-primary':'btn-ghost'?>">🏷️ Types</a>
-    <a href="<?=u('/admin/planning?tab=inscriptions')?>" class="btn <?=($tab??'')==='inscriptions'?'btn-primary':'btn-ghost'?>">📋 Inscriptions</a>
-    <a href="<?=u('/admin/planning?tab=criteria')?>" class="btn <?=($tab??'')==='criteria'?'btn-primary':'btn-ghost'?>">🏷 Critères</a>
-    <a href="<?=u('/admin/planning?tab=booking_settings')?>" class="btn <?=($tab??'')==='booking_settings'?'btn-primary':'btn-ghost'?>">⚙️ Réservations</a>
-    <a href="<?=u('/admin/planning?tab=export')?>" class="btn <?=($tab??'')==='export'?'btn-primary':'btn-ghost'?>">📥 Export</a>
+    <a href="<?=u('/admin/planning')?>" class="btn <?=($tab??'')==='types'||($tab??'')==='export'?'btn-ghost':'btn-primary'?>"><?=Theme::icon('list',16)?> Créneaux</a>
+    <a href="<?=u('/admin/planning?tab=types')?>" class="btn <?=($tab??'')==='types'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('tag',16)?> Types</a>
+    <a href="<?=u('/admin/planning?tab=inscriptions')?>" class="btn <?=($tab??'')==='inscriptions'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('list',16)?> Inscriptions</a>
+    <a href="<?=u('/admin/planning?tab=criteria')?>" class="btn <?=($tab??'')==='criteria'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('tag',16)?> Critères</a>
+    <a href="<?=u('/admin/planning?tab=booking_settings')?>" class="btn <?=($tab??'')==='booking_settings'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('settings',16)?> Réservations</a>
+    <a href="<?=u('/admin/planning?tab=export')?>" class="btn <?=($tab??'')==='export'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('download',16)?> Export</a>
     <?php if(($tab??'')===''):?>
     <a href="<?=u('/admin/planning?edit=0')?>" class="btn btn-ghost">+ Nouveau créneau</a>
     <?php endif;?>
@@ -584,7 +584,7 @@ ob_start();
         <?php $slotCriteriaIds = json_decode($editSlot['criteria_ids']??'[]',true)??[]; ?>
         <div style="margin-top:1rem;padding:1rem;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0">
           <div style="font-weight:700;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:.75rem">
-            🏷 Critères demandés à l'inscription
+            <?=Theme::icon('tag',16)?> Critères demandés à l'inscription
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:.5rem">
             <?php
@@ -620,7 +620,7 @@ ob_start();
       </div>
       <!-- Visibilité membres -->
       <div style="border:1.5px solid #e2e8f0;border-radius:10px;padding:1rem;margin-top:1rem;background:#f8fafc">
-        <div style="font-weight:700;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:.75rem">🔒 Visibilité</div>
+        <div style="font-weight:700;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:.75rem"><?=Theme::icon('lock',16)?> Visibilité</div>
         <div style="display:flex;flex-direction:column;gap:.75rem">
           <label style="display:flex;align-items:center;gap:.5rem;font-size:.875rem;cursor:pointer">
             <input type="checkbox" name="members_only" value="1"
@@ -648,7 +648,7 @@ ob_start();
 
       <div style="display:flex;gap:.75rem;justify-content:flex-end;margin-top:1.25rem">
         <a href="<?=u('/admin/planning')?>" class="btn btn-ghost">Annuler</a>
-        <button type="submit" name="save_slot" class="btn btn-primary">💾 Sauvegarder</button>
+        <button type="submit" name="save_slot" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
       </div>
     </form>
   </div>
@@ -722,13 +722,13 @@ $bookings = Database::all("SELECT b.*,u.firstname,u.lastname,u.email FROM cc_pla
         <td><span class="badge badge-muted" style="font-size:.65rem"><?=($s['booking_mode']??'auto')==='manual'?'Manuel':'Auto'?></span></td>
         <td style="display:flex;gap:.35rem">
           <?php if($s['max_participants']): ?>
-            <a href="?view_slot=<?=$s['id']?>" class="btn btn-ghost btn-sm">👥 <?=$s['booked']?></a>
+            <a href="?view_slot=<?=$s['id']?>" class="btn btn-ghost btn-sm"><?=Theme::icon('users',16)?> <?=$s['booked']?></a>
           <?php endif; ?>
-          <a href="<?=u('/admin/planning?edit='.$s['id'])?>" class="btn btn-ghost btn-sm">✏️</a>
+          <a href="<?=u('/admin/planning?edit='.$s['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
           <form method="post" onsubmit="return confirm('Supprimer ce créneau ?')">
             <?=Auth::csrfField()?>
             <input type="hidden" name="slot_id" value="<?=$s['id']?>">
-            <button type="submit" name="delete_slot" class="btn btn-danger btn-sm">🗑️</button>
+            <button type="submit" name="delete_slot" class="btn btn-danger btn-sm"><?=Theme::icon('trash',16)?></button>
           </form>
         </td>
       </tr>
@@ -774,7 +774,7 @@ $ftype      = $editCrit['field_type'] ?? 'text';
   <!-- FORMULAIRE -->
   <div class="ac">
     <div class="ac-header">
-      <h2><?=$editCrit?'✏️ Modifier le critère':'➕ Nouveau critère'?></h2>
+      <h2><?=$editCrit?'Modifier le critère':'Nouveau critère'?></h2>
       <?php if($editCrit):?><a href="<?=u('/admin/planning?tab=criteria')?>" class="btn btn-ghost btn-sm">← Annuler</a><?php endif;?>
     </div>
     <div class="ac-body">
@@ -795,10 +795,10 @@ $ftype      = $editCrit['field_type'] ?? 'text';
           <div class="crit-type-grid">
             <?php
             $types = [
-              'text'   => ['📝','Texte libre'],
-              'number' => ['🔢','Nombre'],
-              'range'  => ['↔️','Tranche min/max'],
-              'select' => ['📋','Liste déroulante'],
+              'text'   => [Theme::icon('edit',18),'Texte libre'],
+              'number' => [Theme::icon('list',18),'Nombre'],
+              'range'  => [Theme::icon('scale',18),'Tranche min/max'],
+              'select' => [Theme::icon('list',18),'Liste déroulante'],
             ];
             foreach($types as $k=>[$ico,$lbl]):
               $sel = $ftype===$k;
@@ -884,7 +884,7 @@ $ftype      = $editCrit['field_type'] ?? 'text';
         </label>
 
         <button type="submit" name="save_criteria" class="btn btn-primary">
-          <?=$editCrit?'💾 Modifier le critère':'➕ Créer le critère'?>
+          <?=$editCrit?'Modifier le critère':'Créer le critère'?>
         </button>
       </form>
     </div>
@@ -898,7 +898,7 @@ $ftype      = $editCrit['field_type'] ?? 'text';
     <?php else:?>
     <div style="padding:.5rem">
       <?php
-      $typeIcons = ['text'=>'📝','number'=>'🔢','range'=>'↔️','select'=>'📋'];
+      $typeIcons = ['text'=>Theme::icon('edit',18),'number'=>Theme::icon('list',18),'range'=>Theme::icon('scale',18),'select'=>Theme::icon('list',18)];
       foreach($allCriteria as $cr):
         $opts2 = json_decode($cr['options']??'[]',true)??[];
       ?>
@@ -911,7 +911,7 @@ $ftype      = $editCrit['field_type'] ?? 'text';
               <?php endif;?>
               <strong style="font-size:.9rem"><?=Helpers::e($cr['name'])?></strong>
               <span style="background:#f1f5f9;color:#64748b;padding:.1rem .4rem;border-radius:4px;font-size:.68rem;font-weight:700">
-                <?=($typeIcons[$cr['field_type']??'text']??'📝').' '.(['text'=>'Texte','number'=>'Nombre','range'=>'Tranche','select'=>'Liste'][$cr['field_type']??'text']??'Texte')?>
+                <?=($typeIcons[$cr['field_type']??'text']??Theme::icon('edit',18)).' '.(['text'=>'Texte','number'=>'Nombre','range'=>'Tranche','select'=>'Liste'][$cr['field_type']??'text']??'Texte')?>
               </span>
               <?php if($cr['required']):?><span style="color:#ef4444;font-size:.68rem;font-weight:700">*obligatoire</span><?php endif;?>
             </div>
@@ -928,11 +928,11 @@ $ftype      = $editCrit['field_type'] ?? 'text';
             <?php endif;?>
           </div>
           <div style="display:flex;gap:.35rem;flex-shrink:0">
-            <a href="<?=u('/admin/planning?tab=criteria&edit_crit='.$cr['id'])?>" class="btn btn-ghost btn-sm">✏️</a>
+            <a href="<?=u('/admin/planning?tab=criteria&edit_crit='.$cr['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
             <form method="post" onsubmit="return confirm('Supprimer ce critère ?')">
               <?=Auth::csrfField()?>
               <input type="hidden" name="criteria_id" value="<?=$cr['id']?>">
-              <button type="submit" name="delete_criteria" class="btn btn-danger btn-sm">🗑️</button>
+              <button type="submit" name="delete_criteria" class="btn btn-danger btn-sm"><?=Theme::icon('trash',16)?></button>
             </form>
           </div>
         </div>
@@ -1003,7 +1003,7 @@ $waitlistOn     = (int)Config::get('booking_waitlist',     0);
 $maxWaitlist    = (int)Config::get('booking_max_waitlist', 10);
 ?>
 <div class="ac" style="max-width:680px">
-  <div class="ac-header"><h2>⚙️ Paramètres de réservation</h2></div>
+  <div class="ac-header"><h2><?=Theme::icon('settings',16)?> Paramètres de réservation</h2></div>
   <div class="ac-body">
     <form method="post">
       <?=Auth::csrfField()?>
@@ -1015,7 +1015,7 @@ $maxWaitlist    = (int)Config::get('booking_max_waitlist', 10);
         <label style="display:flex;align-items:flex-start;gap:1rem;padding:1.1rem 1.25rem;border:2px solid <?=$bookingMode==='auto'?'var(--color-primary)':'#e2e8f0'?>;border-radius:12px;cursor:pointer;margin-bottom:.75rem;background:<?=$bookingMode==='auto'?'#eff6ff':'#fff'?>">
           <input type="radio" name="booking_mode" value="auto" <?=$bookingMode==='auto'?'checked':''?> style="margin-top:3px;accent-color:var(--color-primary);width:18px;height:18px;flex-shrink:0">
           <div>
-            <div style="font-weight:700;font-size:.95rem;margin-bottom:.2rem">✅ Confirmation automatique</div>
+            <div style="font-weight:700;font-size:.95rem;margin-bottom:.2rem"><?=Theme::icon('check',16)?> Confirmation automatique</div>
             <div style="font-size:.83rem;color:#64748b;line-height:1.5">L'inscription est confirmée immédiatement. Un email de confirmation est envoyé automatiquement à l'utilisateur.</div>
           </div>
         </label>
@@ -1023,7 +1023,7 @@ $maxWaitlist    = (int)Config::get('booking_max_waitlist', 10);
         <label style="display:flex;align-items:flex-start;gap:1rem;padding:1.1rem 1.25rem;border:2px solid <?=$bookingMode==='manual'?'var(--color-primary)':'#e2e8f0'?>;border-radius:12px;cursor:pointer;background:<?=$bookingMode==='manual'?'#eff6ff':'#fff'?>">
           <input type="radio" name="booking_mode" value="manual" <?=$bookingMode==='manual'?'checked':''?> style="margin-top:3px;accent-color:var(--color-primary);width:18px;height:18px;flex-shrink:0">
           <div>
-            <div style="font-weight:700;font-size:.95rem;margin-bottom:.2rem">⏳ Validation manuelle</div>
+            <div style="font-weight:700;font-size:.95rem;margin-bottom:.2rem"><?=Theme::icon('clock',16)?> Validation manuelle</div>
             <div style="font-size:.83rem;color:#64748b;line-height:1.5">L'inscription passe en statut "En attente". Un email d'attente est envoyé à l'utilisateur. Vous devez confirmer ou refuser depuis l'onglet Inscriptions. Un email de confirmation ou de refus est envoyé à la validation.</div>
           </div>
         </label>
@@ -1033,7 +1033,7 @@ $maxWaitlist    = (int)Config::get('booking_max_waitlist', 10);
       <div style="margin-bottom:2rem;padding:1.25rem;background:#f8fafc;border-radius:12px;border:1.5px solid #e2e8f0">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.75rem">
           <div>
-            <div style="font-weight:700;font-size:.95rem">📋 Liste d'attente</div>
+            <div style="font-weight:700;font-size:.95rem"><?=Theme::icon('list',16)?> Liste d'attente</div>
             <div style="font-size:.83rem;color:#64748b;margin-top:.2rem">Si toutes les places sont prises, proposer une liste d'attente</div>
           </div>
           <!-- Toggle CSS pur -->
@@ -1105,7 +1105,7 @@ $maxWaitlist    = (int)Config::get('booking_max_waitlist', 10);
         <?php endif; ?>
       </div>
 
-      <button type="submit" name="save_booking_settings" class="btn btn-primary">💾 Sauvegarder</button>
+      <button type="submit" name="save_booking_settings" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
     </form>
   </div>
 </div>
@@ -1167,7 +1167,7 @@ $slotVolunteers = $filterSlot ? Database::all(
     <?php if(!$filterSlot): ?>
     <div class="ac">
       <div style="padding:3rem;text-align:center;color:#94a3b8">
-        <div style="font-size:2rem;margin-bottom:.5rem">👈</div>
+        <div style="font-size:2rem;margin-bottom:.5rem"><?=Theme::icon('dot',16)?></div>
         Sélectionnez un créneau pour voir ses inscriptions
       </div>
     </div>
@@ -1193,7 +1193,7 @@ $slotVolunteers = $filterSlot ? Database::all(
           </div>
         </div>
         <a href="<?=u('/admin/planning?tab=inscriptions&slot='.$filterSlot.'&export=pdf')?>"
-           class="btn btn-ghost btn-sm">📄 Exporter PDF</a>
+           class="btn btn-ghost btn-sm"><?=Theme::icon('file',16)?> Exporter PDF</a>
       </div>
     </div>
 
@@ -1216,7 +1216,7 @@ $slotVolunteers = $filterSlot ? Database::all(
         <?php foreach($bookings as $i=>$b):
           $name  = $b['firstname'] ? Helpers::e($b['firstname'].' '.$b['lastname']) : Helpers::e($b['guest_name']??'Visiteur');
           $email = $b['user_email'] ?? $b['guest_email'] ?? '—';
-          $statusColors = ['confirmed'=>['#dcfce7','#16a34a','✅ Confirmé'],'cancelled'=>['#fee2e2','#dc2626','❌ Annulé'],'pending'=>['#fef3c7','#d97706','⏳ En attente']];
+          $statusColors = ['confirmed'=>['#dcfce7','#16a34a','Confirmé'],'cancelled'=>['#fee2e2','#dc2626','Annulé'],'pending'=>['#fef3c7','#d97706','En attente']];
           [$bg,$fg,$lbl] = $statusColors[$b['status']] ?? ['#f1f5f9','#64748b',$b['status']];
         ?>
         <tr>
@@ -1257,9 +1257,9 @@ $slotVolunteers = $filterSlot ? Database::all(
                 <input type="hidden" name="booking_id" value="<?=$b['id']?>">
                 <input type="hidden" name="slot_id" value="<?=$filterSlot?>">
                 <select name="status" onchange="this.form.submit()" style="border:1.5px solid #e2e8f0;border-radius:6px;padding:.25rem .4rem;font-size:.75rem;font-family:inherit;cursor:pointer">
-                  <option value="confirmed" <?=$b['status']==='confirmed'?'selected':''?>>✅ Confirmé</option>
-                  <option value="pending"   <?=$b['status']==='pending'  ?'selected':''?>>⏳ En attente</option>
-                  <option value="cancelled" <?=$b['status']==='cancelled'?'selected':''?>>❌ Annulé</option>
+                  <option value="confirmed" <?=$b['status']==='confirmed'?'selected':''?>>Confirmé</option>
+                  <option value="pending"   <?=$b['status']==='pending'  ?'selected':''?>>En attente</option>
+                  <option value="cancelled" <?=$b['status']==='cancelled'?'selected':''?>>Annulé</option>
                 </select>
                 <input type="hidden" name="update_booking_status" value="1">
               </form>
@@ -1268,7 +1268,7 @@ $slotVolunteers = $filterSlot ? Database::all(
                 <?=Auth::csrfField()?>
                 <input type="hidden" name="booking_id" value="<?=$b['id']?>">
                 <input type="hidden" name="slot_id" value="<?=$filterSlot?>">
-                <button type="submit" name="delete_booking" class="btn btn-danger btn-sm" style="padding:.25rem .5rem">🗑️</button>
+                <button type="submit" name="delete_booking" class="btn btn-danger btn-sm" style="padding:.25rem .5rem"><?=Theme::icon('trash',16)?></button>
               </form>
             </div>
           </td>
@@ -1288,7 +1288,7 @@ $slotVolunteers = $filterSlot ? Database::all(
 <?php elseif($tab === 'export'): ?>
 <?php $exportAccess = Config::get('planning_export_access','members'); ?>
 <div class="ac">
-  <div class="ac-header"><h2>📥 Export du planning</h2></div>
+  <div class="ac-header"><h2><?=Theme::icon('download',16)?> Export du planning</h2></div>
   <div class="ac-body">
     <p style="color:#64748b;margin-bottom:1.5rem;font-size:.9rem">
       Permettez aux visiteurs de télécharger le planning (PDF imprimable ou iCal pour agenda).
@@ -1297,7 +1297,7 @@ $slotVolunteers = $filterSlot ? Database::all(
       <?=Auth::csrfField()?>
       <div class="fg" style="max-width:420px;margin-bottom:1.5rem">
         <label style="font-weight:700;margin-bottom:.75rem;display:block">Qui peut télécharger le planning ?</label>
-        <?php foreach(['all'=>['🌍','Tout le monde'],'members'=>['👥','Membres connectés uniquement'],'admin'=>['🔑','Admins et coachs uniquement']] as $v=>[$ico,$lbl]): ?>
+        <?php foreach(['all'=>[Theme::icon('globe',18),'Tout le monde'],'members'=>[Theme::icon('users',18),'Membres connectés uniquement'],'admin'=>[Theme::icon('key',18),'Admins et coachs uniquement']] as $v=>[$ico,$lbl]): ?>
         <label style="display:flex;align-items:center;gap:.875rem;padding:.875rem 1rem;margin-bottom:.5rem;border:2px solid <?=$exportAccess===$v?'var(--color-primary)':'#e2e8f0'?>;border-radius:10px;cursor:pointer;background:<?=$exportAccess===$v?'#eff6ff':'#fff'?>">
           <input type="radio" name="export_access" value="<?=$v?>" <?=$exportAccess===$v?'checked':''?> style="accent-color:var(--color-primary);width:18px;height:18px;flex-shrink:0">
           <span style="font-size:1.2rem"><?=$ico?></span>
@@ -1305,7 +1305,7 @@ $slotVolunteers = $filterSlot ? Database::all(
         </label>
         <?php endforeach; ?>
       </div>
-      <button type="submit" name="save_export_settings" class="btn btn-primary">💾 Sauvegarder</button>
+      <button type="submit" name="save_export_settings" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
     </form>
     <div style="margin-top:2rem;padding:1.25rem;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0">
       <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#64748b;margin-bottom:.6rem">Liens d'export</div>
@@ -1322,7 +1322,7 @@ $editType   = $editTypeId ? Database::one("SELECT * FROM cc_planning_types WHERE
 ?>
 <div class="ac" style="margin-bottom:1.5rem">
   <div class="ac-header">
-    <h2><?=$editType ? '✏️ Modifier le type' : '➕ Nouveau type'?></h2>
+    <h2><?=$editType ? 'Modifier le type' : 'Nouveau type'?></h2>
     <?php if($editType): ?><a href="<?=u('/admin/planning?tab=types')?>" class="btn btn-ghost btn-sm">← Annuler</a><?php endif; ?>
   </div>
   <div class="ac-body">
@@ -1342,7 +1342,7 @@ $editType   = $editTypeId ? Database::one("SELECT * FROM cc_planning_types WHERE
             style="height:42px;width:100%;border-radius:8px;border:1.5px solid #e2e8f0;cursor:pointer;padding:3px">
         </div>
       </div>
-      <button type="submit" name="save_slot_type" class="btn btn-primary"><?=$editType?'💾 Modifier':'➕ Créer le type'?></button>
+      <button type="submit" name="save_slot_type" class="btn btn-primary"><?=$editType?'Modifier':'Créer le type'?></button>
     </form>
   </div>
 </div>
@@ -1357,12 +1357,12 @@ $editType   = $editTypeId ? Database::one("SELECT * FROM cc_planning_types WHERE
       <td style="font-family:monospace;font-size:.8rem;color:#64748b"><?=Helpers::e($st['slug'])?></td>
       <td><?=$st['is_system']?'<span style="color:#94a3b8;font-size:.8rem">Système</span>':'<span style="color:#22c55e;font-size:.8rem">Personnalisé</span>'?></td>
       <td style="display:flex;gap:.4rem">
-        <a href="<?=u('/admin/planning?tab=types&edit_type='.$st['id'])?>" class="btn btn-ghost btn-sm">✏️</a>
+        <a href="<?=u('/admin/planning?tab=types&edit_type='.$st['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
         <?php if(!$st['is_system']): ?>
         <form method="post" onsubmit="return confirm('Supprimer ce type ?')">
           <?=Auth::csrfField()?>
           <input type="hidden" name="type_id" value="<?=$st['id']?>">
-          <button type="submit" name="delete_slot_type" class="btn btn-danger btn-sm">🗑️</button>
+          <button type="submit" name="delete_slot_type" class="btn btn-danger btn-sm"><?=Theme::icon('trash',16)?></button>
         </form>
         <?php endif; ?>
       </td>
@@ -1376,7 +1376,7 @@ $editType   = $editTypeId ? Database::one("SELECT * FROM cc_planning_types WHERE
     <?php if(!empty($slotVolunteers)): ?>
     <div class="ac" style="margin-top:1.25rem">
       <div class="ac-header">
-        <h2>🤝 Bénévoles présents (<?=count($slotVolunteers)?>)</h2>
+        <h2><?=Theme::icon('hands',16)?> Bénévoles présents (<?=count($slotVolunteers)?>)</h2>
         <span style="font-size:.78rem;color:#64748b">Bénévoles inscrits via l'espace bénévoles</span>
       </div>
       <div class="at-wrap"><table class="at">

@@ -133,12 +133,12 @@ $editTombola = ($editId >= 0) ? Database::one("SELECT * FROM cc_tombola WHERE id
 $allProducts = Database::all("SELECT id,name,price FROM cc_shop_products WHERE published=1 ORDER BY name");
 $allMembers  = Database::all("SELECT id,firstname,lastname,email FROM cc_users ORDER BY firstname,lastname");
 
-$pageTitle = '🎰 Tombola';
+$pageTitle = 'Tombola';
 ob_start();
 ?>
 <div class="page-head">
-  <h1>🎰 Tombola</h1>
-  <a href="<?=u('/tombola')?>" target="_blank" class="btn btn-ghost btn-sm">👁 Voir la page</a>
+  <h1><?=Theme::icon('ticket',16)?> Tombola</h1>
+  <a href="<?=u('/tombola')?>" target="_blank" class="btn btn-ghost btn-sm"><?=Theme::icon('eye',16)?> Voir la page</a>
 </div>
 
 <?php if($editId < 0): ?>
@@ -148,7 +148,7 @@ ob_start();
 </div>
 <?php if(empty($tombolas)): ?>
 <div style="background:#f8fafc;border-radius:12px;padding:3rem;text-align:center;color:#94a3b8">
-  <div style="font-size:3rem;margin-bottom:.5rem">🎰</div>
+  <div style="font-size:3rem;margin-bottom:.5rem"><?=Theme::icon('ticket',16)?></div>
   Aucune tombola. <a href="<?=u('/admin/tombola?edit=0')?>">Créer la première →</a>
 </div>
 <?php else: ?>
@@ -164,17 +164,17 @@ ob_start();
   <tr>
     <td>#<?=$t['id']?></td>
     <td><strong><?=Helpers::e($t['name'])?></strong></td>
-    <td><?=$t['paid']?'💰 Payante ('.Helpers::price($t['price']).')':'🆓 Gratuite'?></td>
-    <td><?=$t['visibility']==='members'?'🔒 Membres':'🌐 Tout le monde'?></td>
+    <td><?=$t['paid']?'Payante ('.Helpers::price($t['price']).')':'Gratuite'?></td>
+    <td><?=$t['visibility']==='members'?'Membres':'Tout le monde'?></td>
     <td><span style="background:<?=$colors[$t['status']]?>;color:#fff;border-radius:99px;padding:.15rem .5rem;font-size:.72rem;font-weight:700"><?=$labels[$t['status']]?></span></td>
     <td><?=$nb?> pers. · <?=$tickets?> ticket<?=$tickets>1?'s':''?></td>
     <td><?=$t['winner_name']?Helpers::e($t['winner_name']):'—'?></td>
     <td style="display:flex;gap:.35rem;flex-wrap:wrap">
-      <a href="<?=u('/admin/tombola?tab=participants&edit='.$t['id'])?>" class="btn btn-primary btn-sm">✏️ Gérer</a>
-      <a href="<?=u('/tombola/'.$t['id'])?>" target="_blank" class="btn btn-ghost btn-sm">🎰</a>
+      <a href="<?=u('/admin/tombola?tab=participants&edit='.$t['id'])?>" class="btn btn-primary btn-sm"><?=Theme::icon('edit',16)?> Gérer</a>
+      <a href="<?=u('/tombola/'.$t['id'])?>" target="_blank" class="btn btn-ghost btn-sm"><?=Theme::icon('ticket',16)?></a>
       <form method="post" onsubmit="return confirm('Supprimer ?')" style="margin:0">
         <?=Auth::csrfField()?><input type="hidden" name="tombola_id" value="<?=$t['id']?>">
-        <button type="submit" name="delete_tombola" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca">🗑</button>
+        <button type="submit" name="delete_tombola" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca"><?=Theme::icon('trash',16)?></button>
       </form>
     </td>
   </tr>
@@ -186,15 +186,15 @@ ob_start();
 <?php else: ?>
 <!-- ── Édition ── -->
 <div style="display:flex;gap:.35rem;margin-bottom:1.5rem;flex-wrap:wrap">
-  <a href="<?=u('/admin/tombola?edit='.$editId)?>"                 class="btn <?=$tab!=='participants'?'btn-primary':'btn-ghost'?>">⚙️ Paramètres</a>
+  <a href="<?=u('/admin/tombola?edit='.$editId)?>"                 class="btn <?=$tab!=='participants'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('settings',16)?> Paramètres</a>
   <a href="<?=u('/admin/tombola?tab=participants&edit='.$editId)?>" class="btn <?=$tab==='participants'?'btn-primary':'btn-ghost'?>">
-    👥 Participants
+    <?=Theme::icon('users',16)?> Participants
     <?php if($editId>0): $nb2=(int)Database::scalar("SELECT COUNT(*) FROM cc_tombola_participants WHERE tombola_id=?",[$editId]); ?>
     <span style="background:rgba(0,0,0,.15);border-radius:99px;padding:.05rem .4rem;font-size:.72rem;margin-left:.25rem"><?=$nb2?></span>
     <?php endif; ?>
   </a>
   <?php if($editId>0): ?>
-  <a href="<?=u('/tombola/'.$editId)?>" target="_blank" class="btn btn-ghost">🎰 Voir →</a>
+  <a href="<?=u('/tombola/'.$editId)?>" target="_blank" class="btn btn-ghost"><?=Theme::icon('ticket',16)?> Voir →</a>
   <?php endif; ?>
   <a href="<?=u('/admin/tombola')?>" class="btn btn-ghost" style="margin-left:auto">← Retour</a>
 </div>
@@ -202,7 +202,7 @@ ob_start();
 <?php if($tab !== 'participants'): ?>
 <!-- Paramètres -->
 <div class="ac" style="max-width:680px">
-  <div class="ac-header"><h2><?=$editId>0?'✏️ Modifier la tombola':'+ Nouvelle tombola'?></h2></div>
+  <div class="ac-header"><h2><?=$editId>0?'Modifier la tombola':'+ Nouvelle tombola'?></h2></div>
   <div class="ac-body">
     <form method="post" id="tombola-form">
       <?=Auth::csrfField()?>
@@ -214,39 +214,39 @@ ob_start();
       <div class="form-row">
         <div class="fg"><label>Statut</label>
           <select name="status" class="input-std">
-            <option value="draft"  <?=($editTombola['status']??'')==='draft' ?'selected':''?>>📝 Brouillon</option>
-            <option value="active" <?=($editTombola['status']??'')==='active'?'selected':''?>>✅ Active</option>
-            <option value="closed" <?=($editTombola['status']??'')==='closed'?'selected':''?>>🔒 Inscriptions closes (tirage à venir)</option>
-            <option value="done"   <?=($editTombola['status']??'')==='done'  ?'selected':''?>>🏆 Terminée</option>
+            <option value="draft"  <?=($editTombola['status']??'')==='draft' ?'selected':''?>>Brouillon</option>
+            <option value="active" <?=($editTombola['status']??'')==='active'?'selected':''?>>Active</option>
+            <option value="closed" <?=($editTombola['status']??'')==='closed'?'selected':''?>>Inscriptions closes (tirage à venir)</option>
+            <option value="done"   <?=($editTombola['status']??'')==='done'  ?'selected':''?>>Terminée</option>
           </select></div>
         <div class="fg"><label>Visibilité de la page</label>
           <select name="visibility" class="input-std">
-            <option value="all"     <?=($editTombola['visibility']??'all')==='all'    ?'selected':''?>>🌐 Tout le monde</option>
-            <option value="members" <?=($editTombola['visibility']??'')==='members'   ?'selected':''?>>🔒 Membres connectés uniquement</option>
+            <option value="all"     <?=($editTombola['visibility']??'all')==='all'    ?'selected':''?>>Tout le monde</option>
+            <option value="members" <?=($editTombola['visibility']??'')==='members'   ?'selected':''?>>Membres connectés uniquement</option>
           </select></div>
         <div class="fg"><label>Qui peut participer</label>
           <select name="participation" class="input-std">
-            <option value="all"      <?=($editTombola['participation']??'all')==='all'     ?'selected':''?>>🌐 Tout le monde (nom + email suffisent)</option>
-            <option value="members"  <?=($editTombola['participation']??'')==='members'    ?'selected':''?>>👤 Membres connectés uniquement</option>
-            <option value="benevole" <?=($editTombola['participation']??'')==='benevole'   ?'selected':''?>>🤝 Bénévoles et plus</option>
-            <option value="coach"    <?=($editTombola['participation']??'')==='coach'      ?'selected':''?>>🏅 Coachs et plus</option>
-            <option value="admin"    <?=($editTombola['participation']??'')==='admin'      ?'selected':''?>>🔒 Admins uniquement</option>
+            <option value="all"      <?=($editTombola['participation']??'all')==='all'     ?'selected':''?>>Tout le monde (nom + email suffisent)</option>
+            <option value="members"  <?=($editTombola['participation']??'')==='members'    ?'selected':''?>>Membres connectés uniquement</option>
+            <option value="benevole" <?=($editTombola['participation']??'')==='benevole'   ?'selected':''?>>Bénévoles et plus</option>
+            <option value="coach"    <?=($editTombola['participation']??'')==='coach'      ?'selected':''?>>Coachs et plus</option>
+            <option value="admin"    <?=($editTombola['participation']??'')==='admin'      ?'selected':''?>>Admins uniquement</option>
           </select></div>
       </div>
 
       <!-- Participation -->
       <div style="border:1.5px solid #e2e8f0;border-radius:10px;padding:1rem;margin-bottom:1rem">
-        <div style="font-weight:700;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:.875rem">🎟️ Participation</div>
+        <div style="font-weight:700;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:.875rem"><?=Theme::icon('ticket',16)?> Participation</div>
         <div style="display:flex;flex-direction:column;gap:.75rem">
           <!-- Gratuit / Payant -->
           <div style="display:flex;gap:1rem">
             <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-size:.875rem">
               <input type="radio" name="paid" value="0" id="paid-no" <?=!($editTombola['paid']??0)?'checked':''?> onchange="togglePaid(false)">
-              <span>🆓 <strong>Gratuite</strong> — inscription libre</span>
+              <span><?=Theme::icon('dot',16)?> <strong>Gratuite</strong> — inscription libre</span>
             </label>
             <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-size:.875rem">
               <input type="radio" name="paid" value="1" id="paid-yes" <?=($editTombola['paid']??0)?'checked':''?> onchange="togglePaid(true)">
-              <span>💰 <strong>Payante</strong> — via la boutique</span>
+              <span><?=Theme::icon('receipt',16)?> <strong>Payante</strong> — via la boutique</span>
             </label>
           </div>
           <!-- Options payant -->
@@ -290,7 +290,7 @@ ob_start();
       $guestFields = json_decode($editTombola['guest_fields']??'[]',true) ?: [];
       ?>
       <div id="guest-fields-section" style="<?=($editTombola['participation']??'all')==='members'?'display:none':'';?>border:1.5px solid #e2e8f0;border-radius:10px;padding:1rem;margin-bottom:1rem">
-        <div style="font-weight:700;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:.875rem">📋 Champs du formulaire visiteur</div>
+        <div style="font-weight:700;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:.875rem"><?=Theme::icon('list',16)?> Champs du formulaire visiteur</div>
         <div style="font-size:.8rem;color:#94a3b8;margin-bottom:.875rem">Nom et email sont toujours inclus. Ajoutez ici des champs supplémentaires (ex: téléphone, ville, âge…)</div>
         <div id="gf-list" style="display:flex;flex-direction:column;gap:.5rem;margin-bottom:.75rem">
           <?php foreach($guestFields as $i=>$gf): ?>
@@ -345,7 +345,7 @@ ob_start();
       });
       </script>
 
-      <button type="submit" name="save_tombola" class="btn btn-primary">💾 Sauvegarder</button>
+      <button type="submit" name="save_tombola" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
     </form>
   </div>
 </div>
@@ -365,7 +365,7 @@ $existingUids= array_column($participants,'user_id');
 ?>
 <div style="display:grid;grid-template-columns:1fr 320px;gap:1.25rem;align-items:start">
   <div class="ac">
-    <div class="ac-header"><h2>👥 Participants (<?=count($participants)?> · <?=$totalTickets?> ticket<?=$totalTickets>1?'s':''?>)</h2></div>
+    <div class="ac-header"><h2><?=Theme::icon('users',16)?> Participants (<?=count($participants)?> · <?=$totalTickets?> ticket<?=$totalTickets>1?'s':''?>)</h2></div>
     <?php if(empty($participants)): ?>
     <div class="ac-body" style="text-align:center;color:#94a3b8;padding:2rem">Aucun participant.</div>
     <?php else: ?>
@@ -412,11 +412,11 @@ $existingUids= array_column($participants,'user_id');
     <?php endif; ?>
     <?php if($tombola['winner_name']??false): ?>
     <div style="background:#f0fdf4;border-top:1px solid #bbf7d0;padding:1rem;display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap">
-      <div><strong style="color:#166534">🏆 <?=Helpers::e($tombola['winner_name'])?></strong>
+      <div><strong style="color:#166534"><?=Theme::icon('trophy',16)?> <?=Helpers::e($tombola['winner_name'])?></strong>
         <span style="color:#64748b;font-size:.78rem;margin-left:.5rem">le <?=(new DateTime($tombola['drawn_at']))->format('d/m/Y à H:i')?></span></div>
       <form method="post" style="margin:0">
         <?=Auth::csrfField()?><input type="hidden" name="tombola_id" value="<?=$editId?>">
-        <button type="submit" name="reset_draw" class="btn btn-ghost btn-sm" onclick="return confirm('Réinitialiser le tirage ?')">🔄 Réinitialiser</button>
+        <button type="submit" name="reset_draw" class="btn btn-ghost btn-sm" onclick="return confirm('Réinitialiser le tirage ?')"><?=Theme::icon('refresh',16)?> Réinitialiser</button>
       </form>
     </div>
     <?php endif; ?>
@@ -425,7 +425,7 @@ $existingUids= array_column($participants,'user_id');
   <div style="display:flex;flex-direction:column;gap:1rem">
     <!-- Import membres -->
     <div class="ac">
-      <div class="ac-header"><h2>👤 Importer des membres</h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('user',16)?> Importer des membres</h2></div>
       <div class="ac-body">
         <form method="post">
           <?=Auth::csrfField()?>
@@ -440,13 +440,13 @@ $existingUids= array_column($participants,'user_id');
             </label>
             <?php endforeach; ?>
           </div>
-          <button type="submit" name="import_members" class="btn btn-primary btn-sm" style="width:100%">⬇️ Importer</button>
+          <button type="submit" name="import_members" class="btn btn-primary btn-sm" style="width:100%"><?=Theme::icon('download',16)?> Importer</button>
         </form>
       </div>
     </div>
     <!-- Ajout manuel -->
     <div class="ac">
-      <div class="ac-header"><h2>✍️ Ajouter manuellement</h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('dot',16)?> Ajouter manuellement</h2></div>
       <div class="ac-body">
         <form method="post">
           <?=Auth::csrfField()?>

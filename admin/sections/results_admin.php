@@ -58,18 +58,18 @@ $results = $catId ? Database::all("SELECT * FROM cc_results WHERE category_id=? 
 $curCat  = $catId ? Database::one("SELECT * FROM cc_results_categories WHERE id=?",[$catId]) : null;
 $editRes = isset($_GET['edit']) ? Database::one("SELECT * FROM cc_results WHERE id=?",[(int)$_GET['edit']]) : null;
 
-$pageTitle = '🏆 Classements & Résultats';
+$pageTitle = 'Classements & Résultats';
 ob_start(); ?>
 
 <div class="page-head">
-  <h1>🏆 Classements & Résultats</h1>
+  <h1><?=Theme::icon('trophy',16)?> Classements & Résultats</h1>
   <a href="<?=u('/resultats')?>" class="btn btn-ghost btn-sm" target="_blank">Voir la page →</a>
 </div>
 
 <div style="display:grid;grid-template-columns:240px 1fr;gap:1.25rem;align-items:start">
   <!-- Catégories -->
   <div class="ac">
-    <div class="ac-header"><h2>📁 Catégories</h2></div>
+    <div class="ac-header"><h2><?=Theme::icon('folder',16)?> Catégories</h2></div>
     <div class="ac-body" style="padding:.5rem">
       <a href="<?=u('/admin/results')?>" class="btn <?=!$catId?'btn-primary':'btn-ghost'?> btn-sm" style="display:block;margin-bottom:.5rem;width:100%">Toutes</a>
       <?php foreach($cats as $c): ?>
@@ -79,7 +79,7 @@ ob_start(); ?>
         </a>
         <form method="post" onsubmit="return confirm('Supprimer ?')" style="margin:0">
           <?=Auth::csrfField()?><input type="hidden" name="cat_id" value="<?=$c['id']?>">
-          <button type="submit" name="delete_category" style="background:none;border:none;cursor:pointer;color:#dc2626;opacity:.4" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.4">🗑</button>
+          <button type="submit" name="delete_category" style="background:none;border:none;cursor:pointer;color:#dc2626;opacity:.4" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.4"><?=Theme::icon('trash',16)?></button>
         </form>
       </div>
       <?php endforeach; ?>
@@ -101,7 +101,7 @@ ob_start(); ?>
     <?php else: ?>
     <!-- Formulaire ajout/édition -->
     <div class="ac" style="margin-bottom:1.25rem">
-      <div class="ac-header"><h2><?=$editRes?'✏️ Modifier':'+ Ajouter un résultat'?></h2></div>
+      <div class="ac-header"><h2><?=$editRes?'Modifier':'+ Ajouter un résultat'?></h2></div>
       <div class="ac-body">
         <form method="post" id="res-form">
           <?=Auth::csrfField()?>
@@ -116,7 +116,7 @@ ob_start(); ?>
           <div style="margin-bottom:.75rem">
             <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.35rem">Source du classement</label>
             <div style="display:flex;gap:.75rem;flex-wrap:wrap">
-              <?php foreach(['manual'=>'📝 Tableau manuel','iframe'=>'🖼 Iframe (Google Sheets, Sporteasy…)','gsheet'=>'📊 Google Sheets public'] as $v=>$l): ?>
+              <?php foreach(['manual'=>'Tableau manuel','iframe'=>'Iframe (Google Sheets, Sporteasy…)','gsheet'=>'Google Sheets public'] as $v=>$l): ?>
               <label style="display:flex;align-items:center;gap:.35rem;font-size:.85rem;cursor:pointer">
                 <input type="radio" name="source_type" value="<?=$v?>" <?=($editRes['source_type']??'manual')===$v?'checked':''?> onchange="showSource('<?=$v?>')">
                 <?=$l?>
@@ -169,7 +169,7 @@ ob_start(); ?>
               <thead><tr>
                 <?php foreach($headers as $i=>$h): ?>
                 <th style="padding:.35rem .5rem;background:#f8fafc;border:1px solid #e2e8f0;font-size:.78rem;font-weight:700;white-space:nowrap">
-                  <?=Helpers::e($h['label']??'')?><?=$h['type']==='photo'?' 🖼':''?>
+                  <?=Helpers::e($h['label']??'')?><?=$h['type']==='photo'?Theme::icon('image',16):''?>
                 </th>
                 <?php endforeach; ?>
                 <th style="padding:.35rem;background:#f8fafc;border:1px solid #e2e8f0;width:30px"></th>
@@ -198,7 +198,7 @@ ob_start(); ?>
             <button type="button" onclick="addRow()" class="btn btn-ghost btn-sm" style="margin-top:.5rem">+ Ligne</button>
           </div>
           <div style="display:flex;gap:.75rem;align-items:center">
-            <button type="submit" name="save_result" class="btn btn-primary">💾 Sauvegarder</button>
+            <button type="submit" name="save_result" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
             <label style="display:flex;align-items:center;gap:.4rem;font-size:.85rem">
               <input type="checkbox" name="published" value="1" <?=($editRes['published']??1)?'checked':''?>> Publié
             </label>
@@ -211,7 +211,7 @@ ob_start(); ?>
     <!-- Liste des résultats -->
     <?php if(!empty($results)): ?>
     <div class="ac">
-      <div class="ac-header"><h2>📋 Résultats — <?=Helpers::e($curCat['name'])?></h2></div>
+      <div class="ac-header"><h2><?=Theme::icon('list',16)?> Résultats — <?=Helpers::e($curCat['name'])?></h2></div>
       <div class="at-wrap"><table class="at">
         <thead><tr><th>Titre</th><th>Date</th><th>Type</th><th>Statut</th><th></th></tr></thead>
         <tbody>
@@ -219,13 +219,13 @@ ob_start(); ?>
         <tr>
           <td><strong><?=Helpers::e($r['title'])?></strong></td>
           <td><?=$r['date']?(new DateTime($r['date']))->format('d/m/Y'):'-'?></td>
-          <td style="font-size:.78rem"><?=['manual'=>'📝 Manuel','iframe'=>'🖼 Iframe','gsheet'=>'📊 GSheets'][$r['source_type']]?></td>
-          <td><?=$r['published']?'<span style="color:#16a34a;font-size:.78rem">✅ Publié</span>':'<span style="color:#94a3b8;font-size:.78rem">⬜ Brouillon</span>'?></td>
+          <td style="font-size:.78rem"><?=['manual'=>'Manuel','iframe'=>'Iframe','gsheet'=>'GSheets'][$r['source_type']]?></td>
+          <td><?=$r['published']?'<span style="color:#16a34a;font-size:.78rem">' . Theme::icon('check',16) . ' Publié</span>':'<span style="color:#94a3b8;font-size:.78rem">' . Theme::icon('dot',16) . ' Brouillon</span>'?></td>
           <td style="display:flex;gap:.35rem">
-            <a href="<?=u('/admin/results?cat='.$catId.'&edit='.$r['id'])?>" class="btn btn-ghost btn-sm">✏️</a>
+            <a href="<?=u('/admin/results?cat='.$catId.'&edit='.$r['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
             <form method="post" onsubmit="return confirm('Supprimer ?')" style="margin:0">
               <?=Auth::csrfField()?><input type="hidden" name="result_id" value="<?=$r['id']?>">
-              <button type="submit" name="delete_result" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca">🗑</button>
+              <button type="submit" name="delete_result" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca"><?=Theme::icon('trash',16)?></button>
             </form>
           </td>
         </tr>

@@ -79,6 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($subact === 'save' || isset($_POST
     if (!empty($_POST['new_password']) && strlen($_POST['new_password']) >= 8) {
         $fields['password'] = password_hash($_POST['new_password'], PASSWORD_BCRYPT, ['cost'=>12]);
     }
+    if (!empty($_POST['twofa_off'])) $fields['twofa_enabled'] = 0;
     $oldUser = Database::one("SELECT role FROM cc_users WHERE id=?", [$uid]);
     if (!$oldUser) { adminFlash('error', 'Utilisateur introuvable.'); Helpers::redirect(u('/admin/users')); }
     // Seul un super-administrateur peut modifier un compte administrateur ou donner un rôle d'administration
@@ -92,6 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($subact === 'save' || isset($_POST
     if ($uid === Auth::id()) { $fields['role'] = $oldUser['role']; $fields['status'] = 'active'; }
     if (!filter_var($fields['email'], FILTER_VALIDATE_EMAIL)) { adminFlash('error', 'Adresse email invalide.'); Helpers::redirect(u('/admin/users/edit/'.$uid)); }
     if (Database::scalar("SELECT COUNT(*) FROM cc_users WHERE email=? AND id<>?", [$fields['email'], $uid])) { adminFlash('error', 'Cette adresse email est déjà utilisée.'); Helpers::redirect(u('/admin/users/edit/'.$uid)); }
+    if (isset($fields['password']) || isset($fields['twofa_enabled'])) Auth::forgetDevices($uid);
     $sets = implode(', ', array_map(fn($k) => "`$k`=?", array_keys($fields)));
     Database::run("UPDATE cc_users SET $sets, updated_at=NOW() WHERE id=?", [...array_values($fields), $uid]);
     // Si rôle changé : invalider toutes les sessions de cet utilisateur
@@ -144,7 +146,7 @@ if ($subact === 'edit' && $itemId) {
     ob_start();
     ?>
     <div class="page-head">
-      <h1>👤 <?=Helpers::e($u['firstname'].' '.$u['lastname'])?></h1>
+      <h1><?=Theme::icon('user',16)?> <?=Helpers::e($u['firstname'].' '.$u['lastname'])?></h1>
       <a href="<?=u('/admin/users')?>" class="btn btn-ghost">← Retour</a>
     </div>
     <form method="post" action="<?=u('/admin/users/save')?>">
@@ -211,7 +213,7 @@ if ($subact === 'edit' && $itemId) {
             <div class="fg"><label>Date d'expiration</label><input type="date" name="license_expiry" value="<?=Helpers::e($u['license_expiry']??'')?>"></div>
           </div>
           <?php if($u['license_file']): ?>
-            <a href="/<?=Helpers::e($u['license_file'])?>" target="_blank" class="btn btn-ghost btn-sm">📎 Voir le document</a>
+            <a href="<?=u('/document-licence?id='.(int)$u['id'])?>" target="_blank" class="btn btn-ghost btn-sm">Voir le document</a>
           <?php endif; ?>
         </div>
       </div>
@@ -219,13 +221,16 @@ if ($subact === 'edit' && $itemId) {
       <div class="ac">
         <div class="ac-header"><h2>Changer le mot de passe</h2></div>
         <div class="ac-body">
-          <div class="fg" style="max-width:320px"><label>Nouveau mot de passe (laisser vide = inchangé)</label><input type="password" name="new_password" placeholder="8 caractères minimum"></div>
+          <div class="fg" style="max-width:320px"><label>Nouveau mot de passe (laisser vide = inchangé)</label><input type="password" name="new_password" placeholder="8 caractères minimum" autocomplete="new-password"></div>
+          <?php if (!empty($u['twofa_enabled'])): ?>
+          <label style="display:flex;gap:.5rem;align-items:center;font-size:.85rem;margin-top:.6rem"><input type="checkbox" name="twofa_off" value="1"> Désactiver la double authentification de ce compte (si le membre n'a plus accès à son email)</label>
+          <?php endif; ?>
         </div>
       </div>
 
       <div style="display:flex;gap:1rem;justify-content:flex-end;margin-top:1rem">
         <a href="<?=u('/admin/users')?>" class="btn btn-ghost">Annuler</a>
-        <button type="submit" class="btn btn-primary">💾 Sauvegarder</button>
+        <button type="submit" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
       </div>
     </form>
 
@@ -236,7 +241,7 @@ if ($subact === 'edit' && $itemId) {
       <input type="hidden" name="user_id" value="<?=$u['id']?>">
       <input type="hidden" name="save_user_criteria" value="1">
       <div class="ac" style="margin-top:1rem">
-        <div class="ac-header"><h2>🏷 Informations membre</h2></div>
+        <div class="ac-header"><h2><?=Theme::icon('tag',16)?> Informations membre</h2></div>
         <div class="ac-body">
           <div class="form-row" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">
           <?php foreach($adminUserCriteria as $cr4):
@@ -251,7 +256,7 @@ if ($subact === 'edit' && $itemId) {
           <?php endforeach;?>
           </div>
           <div style="margin-top:.875rem">
-            <button type="submit" class="btn btn-primary btn-sm">💾 Enregistrer les informations</button>
+            <button type="submit" class="btn btn-primary btn-sm"><?=Theme::icon('save',16)?> Enregistrer les informations</button>
           </div>
         </div>
       </div>
@@ -276,11 +281,11 @@ $users     = Database::all("SELECT * FROM cc_users $where ORDER BY created_at DE
 ob_start();
 ?>
 <div class="page-head">
-  <h1>👥 Membres (<?=$total?>)</h1>
+  <h1><?=Theme::icon('users',16)?> Membres (<?=$total?>)</h1>
 
   <form method="get" style="display:flex;gap:.5rem">
     <input type="search" name="q" value="<?=Helpers::e($search)?>" placeholder="Rechercher…" style="padding:.4rem .75rem;border:1.5px solid #e2e8f0;border-radius:8px;font-size:.85rem;width:200px">
-    <button type="submit" class="btn btn-ghost btn-sm">🔍</button>
+    <button type="submit" class="btn btn-ghost btn-sm"><?=Theme::icon('search',16)?></button>
   </form>
 </div>
 <div class="ac">
@@ -303,12 +308,12 @@ ob_start();
         <td><span class="badge badge-<?=match($u['license_status']??'none'){'valid'=>'success','pending'=>'warning','expired','rejected'=>'error',default=>'muted'}?>"><?=match($u['license_status']??'none'){'valid'=>'✓','pending'=>'⏳','expired'=>'Exp.','rejected'=>'✗',default=>'—'}?></span></td>
         <td style="font-size:.78rem"><?=Helpers::dateFormat($u['created_at'])?></td>
         <td style="display:flex;gap:.35rem;flex-wrap:wrap;align-items:center">
-          <a href="<?=u('/admin/users/edit/'.$u['id'])?>" class="btn btn-ghost btn-sm">✏️ Modifier</a>
+          <a href="<?=u('/admin/users/edit/'.$u['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?> Modifier</a>
           <?php if(Auth::isSuperAdmin() && $u['id']!==Auth::id() && $u['role']!=='superadmin'): ?>
           <form method="post" onsubmit="return confirm('Supprimer cet utilisateur ? Irréversible.')" style="margin:0">
             <?=Auth::csrfField()?>
             <input type="hidden" name="user_id" value="<?=$u['id']?>">
-            <button type="submit" name="delete_user" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca">🗑 Supprimer</button>
+            <button type="submit" name="delete_user" class="btn btn-sm" style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca"><?=Theme::icon('trash',16)?> Supprimer</button>
           </form>
           <?php endif; ?>
         </td>

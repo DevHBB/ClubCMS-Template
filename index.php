@@ -4,7 +4,7 @@
  * Compatible XAMPP : toutes les URLs = index.php?route=xxx
  */
 if (!defined('CC_ROOT'))    define('CC_ROOT', __DIR__);
-if (!defined('CC_VERSION')) define('CC_VERSION', '1.6.0');
+if (!defined('CC_VERSION')) define('CC_VERSION', '1.7.0');
 
 // ── Vérification config + BDD ────────────────────────────────
 if (!file_exists(__DIR__ . '/config/config.php')) {
@@ -29,6 +29,10 @@ require_once __DIR__ . '/core/Theme.php';
 require_once __DIR__ . '/core/Security.php';
 require_once __DIR__ . '/core/Stats.php';
 require_once __DIR__ . '/core/Seo.php';
+require_once __DIR__ . '/core/Payments.php';
+require_once __DIR__ . '/core/Scheduler.php';
+require_once __DIR__ . '/core/Pwa.php';
+require_once __DIR__ . '/core/Ical.php';
 Security::headers();
 // ── Base à niveau automatiquement si schema.sql / migrations.php ont changé (mise à jour GitHub)
 Migrator::autoRun();
@@ -66,6 +70,14 @@ if ($route === '' || $route === 'index.php') $route = 'home';
 if ($route === 'robots.txt')  Seo::robots();
 if ($route === 'sitemap.xml') Seo::sitemap();
 if ($route === 'rss.xml')     Seo::rss();
+// Application installable (PWA)
+if ($route === 'manifest.webmanifest') Pwa::manifest();
+if ($route === 'sw.js')                Pwa::serviceWorker();
+if ($route === 'hors-ligne')           Pwa::offlinePage();
+// Notifications des prestataires de paiement (sans jeton CSRF : rien n'y est cru, la commande est revérifiée auprès du prestataire)
+if ($route === 'paiement-notification' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') Payments::webhook();
+// Tâches automatiques déclenchées par un cron de l'hébergeur (facultatif)
+if ($route === 'taches-auto') Scheduler::cronEndpoint();
 if (preg_match('/\.(css|js|png|jpg|jpeg|gif|ico|woff|woff2|svg|map|txt)$/i', $route)) {
     http_response_code(404); exit;
 }
@@ -84,6 +96,8 @@ Security::csrfGuard($module);
 if (Config::get('maintenance_mode') && !Auth::isSuperAdmin()) {
     http_response_code(503); include CC_ROOT . '/templates/maintenance.php'; exit;
 }
+// Abonnement agenda (lu par Google Agenda / iPhone / Outlook, sans session : clé personnelle dans le lien)
+if ($route === 'planning/abonnement') Ical::feed();
 
 function moduleEnabled(string $slug): bool {
     static $mods = null;
@@ -108,6 +122,20 @@ switch ($module) {
     case 'reset-password':     include CC_ROOT.'/modules/auth/password.php'; break;
     case 'membre':
     case 'profile':            Auth::require('member'); include CC_ROOT.'/modules/members/controller.php'; break;
+    case 'document-licence':
+        // Justificatif de licence : visible uniquement par son propriétaire et l'équipe (coach, admin)
+        if (!Auth::check()) { header('Location: '.u('/login')); exit; }
+        $lid = (int)($_GET['id'] ?? 0);
+        if ($lid !== Auth::id() && !Auth::hasRole('coach')) { http_response_code(403); include CC_ROOT.'/templates/403.php'; exit; }
+        $lf  = (string)Database::scalar("SELECT license_file FROM cc_users WHERE id=?", [$lid]);
+        $dir = realpath(CC_ROOT . '/assets/uploads/licenses');
+        $fp  = $lf ? realpath(CC_ROOT . '/' . ltrim($lf, '/')) : false;
+        if (!$fp || !$dir || !str_starts_with($fp, $dir . DIRECTORY_SEPARATOR) || !is_file($fp)) { http_response_code(404); include CC_ROOT.'/templates/404.php'; exit; }
+        $mime = ['pdf'=>'application/pdf','jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp','gif'=>'image/gif'][strtolower(pathinfo($fp, PATHINFO_EXTENSION))] ?? 'application/octet-stream';
+        header('Content-Type: ' . $mime);
+        header('Content-Disposition: inline; filename="licence-' . $lid . '.' . pathinfo($fp, PATHINFO_EXTENSION) . '"');
+        header('X-Robots-Tag: noindex'); header('Cache-Control: private, no-store');
+        readfile($fp); exit;
     case 'verifier-carte':     include CC_ROOT.'/modules/members/verify_card.php'; break;
     case 'actualites':
     case 'articles':           include CC_ROOT.'/modules/articles/controller.php'; break;

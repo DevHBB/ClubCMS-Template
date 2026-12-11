@@ -11,7 +11,7 @@ $tabs = ['cgv'=>'CGV','cgu'=>'CGU','reglement'=>'Règlement','confidentialite'=>
 $pageTitle = 'Pages légales';
 ob_start();
 ?>
-<div class="page-head"><h1>⚖️ Pages légales</h1></div>
+<div class="page-head"><h1><?=Theme::icon('dot',16)?> Pages légales</h1></div>
 <div style="display:flex;gap:.35rem;margin-bottom:1.25rem;flex-wrap:wrap">
   <?php foreach($tabs as $k=>$l): ?><a href="<?=u('/admin/legal?tab='.$k)?>" class="btn <?=$tab===$k?'btn-primary':'btn-ghost'?>"><?=$l?></a><?php endforeach; ?>
 </div>
@@ -91,10 +91,10 @@ ob_start();
     ?>
     <?php if($hasTemplate && !Config::get('legal_'.$tab)): ?>
     <div style="background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:10px;padding:.875rem 1rem;margin-bottom:1rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap">
-      <div style="flex:1;font-size:.85rem;color:#0369a1">📄 Page vide — chargez un modèle pour démarrer :</div>
+      <div style="flex:1;font-size:.85rem;color:#0369a1"><?=Theme::icon('file',16)?> Page vide — chargez un modèle pour démarrer :</div>
       <div style="display:flex;gap:.5rem">
-        <button type="button" onclick="loadTemplate('asso')" class="btn btn-ghost btn-sm">🏅 Association loi 1901</button>
-        <button type="button" onclick="loadTemplate('pro')" class="btn btn-ghost btn-sm">🏢 Club / Société</button>
+        <button type="button" onclick="loadTemplate('asso')" class="btn btn-ghost btn-sm"><?=Theme::icon('trophy',16)?> Association loi 1901</button>
+        <button type="button" onclick="loadTemplate('pro')" class="btn btn-ghost btn-sm"><?=Theme::icon('dot',16)?> Club / Société</button>
       </div>
     </div>
     <script>
@@ -110,8 +110,8 @@ ob_start();
         <small style="color:#94a3b8">Vous pouvez utiliser des balises HTML : &lt;h2&gt;, &lt;p&gt;, &lt;ul&gt;, &lt;strong&gt;, etc.</small>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:.75rem">
-        <?php if(Config::get('legal_'.$tab)): ?><a href="/<?=str_replace('_','-',$tab)?>" target="_blank" class="btn btn-ghost">👁 Voir</a><?php endif; ?>
-        <button type="submit" class="btn btn-primary">💾 Sauvegarder</button>
+        <?php if(Config::get('legal_'.$tab)): ?><a href="/<?=str_replace('_','-',$tab)?>" target="_blank" class="btn btn-ghost"><?=Theme::icon('eye',16)?> Voir</a><?php endif; ?>
+        <button type="submit" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
       </div>
     </form>
   </div>

@@ -455,11 +455,13 @@ if (isset($_POST['upload_doc'])) {
             $destDir  = CC_ROOT.'/uploads/benevoles/';
             if (!is_dir($destDir)) mkdir($destDir, 0755, true);
             if (move_uploaded_file($_FILES['doc_file']['tmp_name'], $destDir.$safeFile)) {
+                if (in_array($ext, ['jpg','jpeg','png','webp'], true)) Helpers::optimizeImage($destDir.$safeFile, $ext === 'jpeg' ? 'jpg' : $ext);
+                clearstatcache();
                 $mime = mime_content_type($destDir.$safeFile) ?: 'application/octet-stream';
                 try {
                     Database::run(
                         "INSERT INTO cc_benv_docs (folder_id,title,type,filename,filesize,mimetype,visibility,can_download,allowed_users,created_by) VALUES (?,?,'file',?,?,?,?,?,?,?)",
-                        [$fid,$title,$safeFile,(int)$_FILES['doc_file']['size'],$mime,$vis,$dl,$allowedUsers,$userId]
+                        [$fid,$title,$safeFile,(int)@filesize($destDir.$safeFile),$mime,$vis,$dl,$allowedUsers,$userId]
                     );
                 } catch(Exception $e) {}
             }

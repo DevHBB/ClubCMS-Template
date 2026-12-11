@@ -64,11 +64,11 @@ $pageTitle = 'Newsletter';
 ob_start();
 ?>
 <div class="page-head">
-  <h1>📨 Newsletter</h1>
+  <h1><?=Theme::icon('mail',16)?> Newsletter</h1>
   <div style="display:flex;gap:.5rem">
-    <a href="?tab=send" class="btn <?=$tab==='send'?'btn-primary':'btn-ghost'?>">✉️ Envoyer</a>
-    <a href="?tab=subscribers" class="btn <?=$tab==='subscribers'?'btn-primary':'btn-ghost'?>">👥 Abonnés (<?=count(array_filter($subscribers,fn($s)=>$s['active']))?> actifs)</a>
-    <a href="?tab=history" class="btn <?=$tab==='history'?'btn-primary':'btn-ghost'?>">📋 Historique</a>
+    <a href="?tab=send" class="btn <?=$tab==='send'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('mail',16)?> Envoyer</a>
+    <a href="?tab=subscribers" class="btn <?=$tab==='subscribers'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('users',16)?> Abonnés (<?=count(array_filter($subscribers,fn($s)=>$s['active']))?> actifs)</a>
+    <a href="?tab=history" class="btn <?=$tab==='history'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('list',16)?> Historique</a>
   </div>
 </div>
 
@@ -87,8 +87,8 @@ ob_start();
         <textarea name="body" rows="15" style="font-family:monospace;font-size:.82rem" placeholder="<h2>Bonjour {firstname},</h2><p>...</p>"></textarea>
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between">
-        <span style="color:#64748b;font-size:.875rem">📤 Sera envoyé à <?=count(array_filter($subscribers,fn($s)=>$s['active']))?> abonnés actifs</span>
-        <button type="submit" name="send_campaign" class="btn btn-primary" onclick="return confirm('Envoyer à tous les abonnés actifs ?')">📨 Envoyer</button>
+        <span style="color:#64748b;font-size:.875rem"><?=Theme::icon('upload',16)?> Sera envoyé à <?=count(array_filter($subscribers,fn($s)=>$s['active']))?> abonnés actifs</span>
+        <button type="submit" name="send_campaign" class="btn btn-primary" onclick="return confirm('Envoyer à tous les abonnés actifs ?')"><?=Theme::icon('mail',16)?> Envoyer</button>
       </div>
     </form>
   </div>
@@ -110,7 +110,7 @@ ob_start();
           <?php if($s['active']): ?>
           <form method="post"><<?=Auth::csrfField()?><input type="hidden" name="unsubscribe_id" value="<?=$s['id']?>"><button type="submit" class="btn btn-ghost btn-sm" onclick="return confirm('Désabonner ?')">Désabonner</button></form>
           <?php endif; ?>
-          <form method="post"><?=Auth::csrfField()?><input type="hidden" name="delete_sub_id" value="<?=$s['id']?>"><button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Supprimer ?')">🗑️</button></form>
+          <form method="post"><?=Auth::csrfField()?><input type="hidden" name="delete_sub_id" value="<?=$s['id']?>"><button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Supprimer ?')"><?=Theme::icon('trash',16)?></button></form>
         </td>
       </tr>
       <?php endforeach; ?>
