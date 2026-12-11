@@ -9,13 +9,13 @@ $tab = in_array($_GET['tab'] ?? '', ['publier', 'news', 'publications', 'message
 $socialDir = CC_ROOT . '/assets/uploads/social';
 
 /** Prépare une image pour Instagram (JPEG, 1440 px max) ; renvoie son adresse publique */
-$toJpeg = function (string $src) use ($socialDir): ?string {
+$toJpeg = function (string $src, int $max = 1440) use ($socialDir): ?string {
     if (!is_file($src)) return null;
     @mkdir($socialDir, 0755, true); Helpers::protectUploadDir($socialDir);
     $info = @getimagesize($src); if (!$info) return null;
     $im = match ($info[2]) { IMAGETYPE_JPEG => @imagecreatefromjpeg($src), IMAGETYPE_PNG => @imagecreatefrompng($src), IMAGETYPE_WEBP => @imagecreatefromwebp($src), IMAGETYPE_GIF => @imagecreatefromgif($src), default => false };
     if (!$im) return null;
-    $w = imagesx($im); $h = imagesy($im); $max = 1440;
+    $w = imagesx($im); $h = imagesy($im);
     if ($w > $max || $h > $max) { $r = min($max / $w, $max / $h); $nw = (int)($w * $r); $nh = (int)($h * $r); $t = imagecreatetruecolor($nw, $nh); imagecopyresampled($t, $im, 0, 0, 0, 0, $nw, $nh, $w, $h); imagedestroy($im); $im = $t; $w = $nw; $h = $nh; }
     $bg = imagecreatetruecolor($w, $h); imagefill($bg, 0, 0, imagecolorallocate($bg, 255, 255, 255)); imagecopy($bg, $im, 0, 0, 0, 0, $w, $h);
     $name = 'post_' . date('Ymd') . '_' . bin2hex(random_bytes(8)) . '.jpg';
@@ -43,7 +43,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['meta_choose']) && !em
 // ── Publier ────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['publish'])) {
     @set_time_limit(180);
-    $kind = in_array($_POST['kind'] ?? '', ['post', 'story', 'reel'], true) ? $_POST['kind'] : 'post';
+    $kind = $_POST['kind'] ?? ((array)($_POST['formats'] ?? []))[0] ?? 'post'; // sans JavaScript : le premier format coché
+    $kind = in_array($kind, ['post', 'story', 'reel'], true) ? $kind : 'post';
     $wanted  = (array)($_POST['targets'] ?? []);
     $toSite  = in_array('site', $wanted, true) && $kind !== 'story'; // une story dure 24 h : pas de news
     $targets = Meta::connected() ? array_values(array_intersect($wanted, ['fb', 'ig'])) : [];
@@ -94,9 +95,153 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['publish'])) {
     Helpers::redirect(u('/admin/social?tab=publier'));
 }
 
+// ── Publication en direct (studio) ─────────────────────────────
+// 1) « job_create » : le site reçoit les fichiers et prépare les étapes (rapide)
+// 2) « job_run » : la page lance chaque étape en même temps (Facebook, Instagram, site) et affiche l'avancement.
+//    Chaque étape continue côté serveur même si on quitte la page.
+
+/** Story 1080×1920 : la photo entière au centre, sur un fond flou de la même photo */
+$toStory = function (string $src) use ($socialDir): ?string {
+    $info = @getimagesize($src); if (!$info) return null;
+    $im = match ($info[2]) { IMAGETYPE_JPEG => @imagecreatefromjpeg($src), IMAGETYPE_PNG => @imagecreatefrompng($src), IMAGETYPE_WEBP => @imagecreatefromwebp($src), default => false };
+    if (!$im) return null;
+    $w = imagesx($im); $h = imagesy($im); $W = 1080; $H = 1920;
+    $out = imagecreatetruecolor($W, $H);
+    // fond : la photo en plein écran, très floue et assombrie
+    $sw = 54; $sh = 96; $small = imagecreatetruecolor($sw, $sh);
+    $r = max($sw / $w, $sh / $h); $cw = (int)ceil($sw / $r); $ch = (int)ceil($sh / $r);
+    imagecopyresampled($small, $im, 0, 0, (int)(($w - $cw) / 2), (int)(($h - $ch) / 2), $sw, $sh, $cw, $ch);
+    for ($i = 0; $i < 6; $i++) imagefilter($small, IMG_FILTER_GAUSSIAN_BLUR);
+    imagefilter($small, IMG_FILTER_BRIGHTNESS, -40);
+    imagecopyresampled($out, $small, 0, 0, 0, 0, $W, $H, $sw, $sh);
+    // photo entière au centre
+    $r = min($W / $w, $H / $h); $nw = (int)($w * $r); $nh = (int)($h * $r);
+    imagecopyresampled($out, $im, (int)(($W - $nw) / 2), (int)(($H - $nh) / 2), 0, 0, $nw, $nh, $w, $h);
+    $name = 'story_' . date('Ymd') . '_' . bin2hex(random_bytes(8)) . '.jpg';
+    imagejpeg($out, $socialDir . '/' . $name, 88); imagedestroy($out); imagedestroy($im); imagedestroy($small);
+    return Seo::origin() . asset('assets/uploads/social/' . $name);
+};
+$stepLabels = ['site' => 'News sur le site', 'fb_post' => 'Facebook : publication', 'ig_post' => 'Instagram : publication', 'fb_story' => 'Facebook : story',
+    'ig_story' => 'Instagram : story', 'fb_reel' => 'Facebook : reel', 'ig_reel' => 'Instagram : reel'];
+$jobSteps = function (int $jid) use ($stepLabels): array {
+    return array_map(fn($r) => ['step' => $r['step'], 'label' => $stepLabels[$r['step']] ?? $r['step'], 'state' => $r['state'], 'msg' => (string)$r['msg']],
+        Database::all("SELECT step, state, msg FROM cc_social_job_steps WHERE job_id=? ORDER BY FIELD(step,'site','fb_post','ig_post','fb_reel','ig_reel','fb_story','ig_story')", [$jid]));
+};
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['job_create'])) {
+    $formats = array_values(array_intersect((array)($_POST['formats'] ?? []), ['post', 'story', 'reel']));
+    $wanted  = (array)($_POST['targets'] ?? []);
+    $nets    = Meta::connected() ? array_values(array_intersect($wanted, ['fb', 'ig'])) : [];
+    if (!Meta::igId()) $nets = array_values(array_diff($nets, ['ig']));
+    $toSite  = in_array('site', $wanted, true) && array_intersect($formats, ['post', 'reel']);
+    $text = trim(mb_substr((string)($_POST['text'] ?? ''), 0, 2200));
+    $link = ''; $images = []; $video = ''; $story = '';
+    if (($aid = (int)($_POST['article_id'] ?? 0)) && ($art = Database::one("SELECT slug, cover FROM cc_articles WHERE id=? AND published=1", [$aid]))) {
+        $link = Seo::origin() . u('/actualites/' . $art['slug']);
+        if (empty($_FILES['photos']['name'][0]) && $art['cover'] && preg_match('~^assets/uploads/[\w/.\-]+$~', $art['cover']) && ($j = $toJpeg(CC_ROOT . '/' . $art['cover']))) $images[] = $j;
+    }
+    if (!empty($_FILES['photos']['name'][0])) {
+        foreach ($_FILES['photos']['tmp_name'] as $i => $tmp) {
+            if (($_FILES['photos']['error'][$i] ?? 4) !== UPLOAD_ERR_OK || count($images) >= 10) continue;
+            $up = Helpers::uploadImage(['name' => $_FILES['photos']['name'][$i] ?: 'photo.jpg', 'type' => $_FILES['photos']['type'][$i], 'tmp_name' => $tmp, 'error' => 0, 'size' => $_FILES['photos']['size'][$i]], $socialDir, 15);
+            if ($up['success'] && ($j = $toJpeg($socialDir . '/' . $up['filename']))) { $images[] = $j; @unlink($socialDir . '/' . $up['filename']); }
+        }
+    }
+    if (!empty($_FILES['story_photo']['tmp_name']) && ($_FILES['story_photo']['error'] ?? 4) === UPLOAD_ERR_OK) {
+        $up = Helpers::uploadImage(['name' => 'story.jpg', 'type' => $_FILES['story_photo']['type'], 'tmp_name' => $_FILES['story_photo']['tmp_name'], 'error' => 0, 'size' => $_FILES['story_photo']['size']], $socialDir, 15);
+        if ($up['success'] && ($j = $toJpeg($socialDir . '/' . $up['filename'], 1920))) { $story = $j; @unlink($socialDir . '/' . $up['filename']); }
+    }
+    if (!empty($_FILES['video']['tmp_name']) && ($_FILES['video']['error'] ?? 4) === UPLOAD_ERR_OK) {
+        $fi = finfo_open(FILEINFO_MIME_TYPE); $mime = finfo_file($fi, $_FILES['video']['tmp_name']); finfo_close($fi);
+        if (in_array($mime, ['video/mp4', 'video/quicktime'], true) && $_FILES['video']['size'] <= 300 * 1048576) {
+            @mkdir($socialDir, 0755, true); Helpers::protectUploadDir($socialDir);
+            $vn = 'video_' . date('Ymd') . '_' . bin2hex(random_bytes(8)) . ($mime === 'video/mp4' ? '.mp4' : '.mov');
+            if (move_uploaded_file($_FILES['video']['tmp_name'], $socialDir . '/' . $vn)) $video = Seo::origin() . asset('assets/uploads/social/' . $vn);
+        }
+    } elseif (!empty($_FILES['video']['name']) && ($_FILES['video']['error'] ?? 0) !== UPLOAD_ERR_OK) {
+        Helpers::json(['ok' => false, 'error' => 'La vidéo est trop lourde pour le serveur (' . ini_get('upload_max_filesize') . ' maximum). Raccourcissez-la ou réduisez sa qualité.']);
+    }
+    if (in_array('story', $formats, true) && $story === '' && $video === '' && $images && ($loc = CC_ROOT . '/assets/uploads/social/' . basename((string)parse_url($images[0], PHP_URL_PATH))) && is_file($loc)) $story = (string)$toStory($loc);
+
+    if (!$formats) Helpers::json(['ok' => false, 'error' => 'Choisissez au moins : publication, story ou reel.']);
+    if (!$nets && !$toSite) Helpers::json(['ok' => false, 'error' => 'Choisissez au moins un endroit : Facebook, Instagram ou le site.']);
+    if ($text === '' && !$images && $video === '') Helpers::json(['ok' => false, 'error' => 'Écrivez un texte ou ajoutez une photo.']);
+
+    // Étapes (une étape impossible est marquée tout de suite, avec son explication)
+    $steps = [];
+    if ($toSite) $steps['site'] = ['wait', ''];
+    foreach ($nets as $n) {
+        if (in_array('post', $formats, true)) $steps[$n . '_post'] = ($n === 'ig' && !$images && $video === '') ? ['ko', 'Sur Instagram, une publication a toujours une photo ou une vidéo.'] : ['wait', ''];
+        if (in_array('reel', $formats, true)) $steps[$n . '_reel'] = $video === '' ? ['ko', 'Un reel a besoin d\'une vidéo.'] : ['wait', ''];
+        if (in_array('story', $formats, true)) $steps[$n . '_story'] = ($story === '' && $video === '') ? ['ko', 'Une story a besoin d\'une photo ou d\'une vidéo.'] : ['wait', ''];
+    }
+    Database::run("DELETE s FROM cc_social_job_steps s JOIN cc_social_jobs j ON j.id=s.job_id WHERE j.created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
+    Database::run("DELETE FROM cc_social_jobs WHERE created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
+    $jid = (int)Database::insert("INSERT INTO cc_social_jobs (user_id, payload, created_at) VALUES (?,?,NOW())",
+        [(int)(Auth::user()['id'] ?? 0), json_encode(['text' => $text, 'link' => $link, 'images' => $images, 'video' => $video, 'story' => $story, 'formats' => $formats], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+    foreach ($steps as $st => [$state, $msg]) Database::run("INSERT INTO cc_social_job_steps (job_id, step, state, msg, updated_at) VALUES (?,?,?,?,NOW())", [$jid, $st, $state, $msg ?: null]);
+    if (class_exists('ActivityLog')) ActivityLog::log('social_publish', 'social', $jid, ['formats' => implode(',', $formats), 'targets' => implode(',', $nets) . ($toSite ? ',site' : '')]);
+    Helpers::json(['ok' => true, 'id' => $jid, 'steps' => $jobSteps($jid)]);
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['job_run'], $_POST['step'])) {
+    $jid = (int)$_POST['job_run']; $step = (string)$_POST['step'];
+    $job = Database::one("SELECT * FROM cc_social_jobs WHERE id=?", [$jid]);
+    if (!$job || !isset($stepLabels[$step])) Helpers::json(['ok' => false, 'error' => 'Publication introuvable.'], 404);
+    // Une seule exécution par étape, même si la page est ouverte deux fois
+    if (!Database::run("UPDATE cc_social_job_steps SET state='run', updated_at=NOW() WHERE job_id=? AND step=? AND state='wait'", [$jid, $step])) {
+        $cur = Database::one("SELECT state, msg FROM cc_social_job_steps WHERE job_id=? AND step=?", [$jid, $step]);
+        Helpers::json(['ok' => true, 'state' => $cur['state'] ?? 'ko', 'msg' => (string)($cur['msg'] ?? '')]);
+    }
+    @session_write_close(); @ignore_user_abort(true); @set_time_limit(300);
+    $P = json_decode($job['payload'], true) ?: [];
+    $localPath = fn(?string $url) => ($url && preg_match('~/(assets/uploads/social/[\w.\-]+)$~', $url, $mm)) ? $mm[1] : null;
+    [$net, $kind] = $step === 'site' ? ['site', 'post'] : explode('_', $step);
+    $media = $kind === 'story' ? ($P['video'] !== '' ? [] : array_filter([$P['story']])) : ($kind === 'reel' ? [] : $P['images']);
+    $vid = ($kind === 'reel' || $kind === 'story' || !$P['images']) ? $P['video'] : '';
+    try {
+        if ($net === 'site') {
+            $nid = News::create($P['text'], $P['images'] ? $localPath($P['images'][0]) : null, $P['video'] !== '' ? $localPath($P['video']) : null, $P['link'] ?: null, []);
+            $r = ['ok' => true, 'msg' => 'Publié en news sur l\'accueil', 'id' => (string)$nid];
+        } else {
+            $r = $net === 'fb' ? Meta::publishFb($kind, $P['text'], array_values($media), $vid, $P['link'])
+                               : Meta::publishIg($kind, $P['text'], array_values($media), $vid, $P['link']);
+        }
+    } catch (Throwable $e) { $r = ['ok' => false, 'msg' => mb_substr($e->getMessage(), 0, 300)]; }
+    Database::run("UPDATE cc_social_job_steps SET state=?, msg=?, result_id=?, updated_at=NOW() WHERE job_id=? AND step=?", [$r['ok'] ? 'ok' : 'ko', mb_substr((string)$r['msg'], 0, 500), (string)($r['id'] ?? ''), $jid, $step]);
+    // La news du site reçoit les liens « Voir sur Facebook / Instagram » dès que la publication y est faite
+    if ($r['ok'] && $net !== 'site' && $kind !== 'story' && !empty($r['id'])) {
+        $site = Database::one("SELECT result_id FROM cc_social_job_steps WHERE job_id=? AND step='site' AND state='ok'", [$jid]);
+        if (!$site) { usleep(400000); $site = Database::one("SELECT result_id FROM cc_social_job_steps WHERE job_id=? AND step='site' AND state='ok'", [$jid]); }
+        if ($site && (int)$site['result_id']) {
+            try {
+                $col = $net === 'fb' ? 'fb' : 'ig';
+                $url = $net === 'fb' ? 'https://www.facebook.com/' . rawurlencode((string)$r['id']) : Meta::igPermalink((string)$r['id']);
+                if ($url !== null && $net === 'ig' && !preg_match('~^https://(www\.)?instagram\.com/~', $url)) $url = null;
+                Database::run("DELETE FROM cc_news WHERE {$col}_id=? AND id<>?", [(string)$r['id'], (int)$site['result_id']]); // déjà importée entre-temps : on garde la nôtre
+                Database::run("UPDATE cc_news SET {$col}_id=?, {$col}_url=? WHERE id=?", [(string)$r['id'], $url, (int)$site['result_id']]);
+            } catch (Throwable $e) { error_log('News liens : ' . $e->getMessage()); }
+        }
+    }
+    Helpers::json(['ok' => true, 'state' => $r['ok'] ? 'ok' : 'ko', 'msg' => (string)$r['msg']]);
+}
+if (isset($_GET['job_status'])) Helpers::json(['ok' => true, 'steps' => $jobSteps((int)$_GET['job_status'])]);
+
 // ── Commentaires / messages (appels AJAX) ──────────────────────
 // Appels en arrière-plan : on libère la session tout de suite, pour ne pas bloquer les autres pages pendant qu'on attend Facebook
-if (array_intersect(['comments', 'pics', 'thread', 'reach', 'unread'], array_keys($_GET)) && $_SERVER['REQUEST_METHOD'] === 'GET') @session_write_close();
+if (array_intersect(['comments', 'pics', 'thread', 'reach', 'unread', 'convs', 'job_status'], array_keys($_GET)) && $_SERVER['REQUEST_METHOD'] === 'GET') @session_write_close();
+// Liste des conversations (chargée par la page, en cache 1 minute)
+if (isset($_GET['convs']) && Meta::connected()) {
+    $plat = $_GET['convs'] === 'instagram' ? 'instagram' : 'messenger';
+    $ck = 'meta_conv_cache_' . $plat;
+    $c = json_decode((string)Config::get($ck, ''), true);
+    if (empty($_GET['fresh']) && is_array($c) && ($c['t'] ?? 0) > time() - 60) Helpers::json(['ok' => true, 'items' => $c['items']]);
+    try {
+        $items = array_map(fn($x) => $x + ['date' => Helpers::dateTimeFormat(date('Y-m-d H:i:s', $x['time']))], Meta::conversations($plat));
+        Config::set($ck, json_encode(['t' => time(), 'items' => $items], JSON_UNESCAPED_UNICODE), 'social');
+        Helpers::json(['ok' => true, 'items' => $items]);
+    } catch (Throwable $e) { Helpers::json(['ok' => false, 'error' => Meta::human($e->getMessage())]); }
+}
 if (isset($_GET['unread'])) {
     if (Meta::connected()) Config::set('meta_unread_cache', json_encode(['n' => Meta::unread(), 't' => time()]), 'social'); // une seule actualisation à la fois
     Helpers::json(['ok' => true, 'n' => Meta::connected() ? Meta::refreshUnread() : 0]);
@@ -212,42 +357,65 @@ ob_start(); ?>
 <div class="so-card so-empty"><?=Theme::icon('share', 34)?><p>Connectez d'abord la page Facebook du club (et son compte Instagram) dans l'onglet « Connexion ».</p><a href="<?=u('/admin/social?tab=reglages')?>" class="btn btn-primary">Connecter</a></div>
 
 <?php elseif ($tab === 'publier'):
-  $arts = Database::all("SELECT id, title, excerpt FROM cc_articles WHERE type='article' AND published=1 ORDER BY created_at DESC LIMIT 20"); ?>
-<form method="post" enctype="multipart/form-data" class="so-card so-comp" id="so-comp">
+  $arts = Database::all("SELECT id, title, excerpt FROM cc_articles WHERE type='article' AND published=1 ORDER BY created_at DESC LIMIT 20");
+  $jobs = Database::all("SELECT j.id, j.created_at, j.payload, SUM(s.state='ok') ok, SUM(s.state='ko') ko, SUM(s.state IN ('wait','run')) todo FROM cc_social_jobs j JOIN cc_social_job_steps s ON s.job_id=j.id GROUP BY j.id ORDER BY j.id DESC LIMIT 5");
+  $cfg = ['csrf' => Auth::csrfToken(), 'base' => u('/admin/social?tab=publier'), 'pubs' => u('/admin/social?tab=publications'),
+          'accent' => Config::get('primary_color', '#d32f2f'), 'fontHeading' => Config::get('font_heading', 'Bebas Neue'), 'fontBody' => Config::get('font_body', 'DM Sans')]; ?>
+<div id="st-studio" data-cfg="<?=Helpers::e(json_encode($cfg, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))?>"></div>
+<div id="st-live" hidden></div>
+<form method="post" enctype="multipart/form-data" class="so-card so-comp st-comp" id="so-comp">
   <?=Auth::csrfField()?>
-  <input type="hidden" name="publish" value="1"><?php /* le bouton est grisé pendant l'envoi : un bouton grisé n'est pas envoyé par le navigateur */ ?>
-  <div class="so-kinds">
-    <?php foreach (['post' => ['Publication', 'Texte, photo ou plusieurs photos'], 'story' => ['Story', 'Photo ou vidéo verticale, visible 24 h'], 'reel' => ['Reel / vidéo', 'Vidéo verticale, jusqu\'à 90 s']] as $kk => [$kt, $kd]): ?>
-    <label class="so-kind"><input type="radio" name="kind" value="<?=$kk?>" <?=$kk === 'post' ? 'checked' : ''?>><b><?=$kt?></b><span><?=$kd?></span></label>
-    <?php endforeach; ?>
-  </div>
-  <div class="so-grid">
-    <div>
-      <label class="so-lbl">Partager un article du site (facultatif)</label>
-      <select name="article_id" id="so-art"><option value="">Aucun</option><?php foreach ($arts as $a): ?><option value="<?=(int)$a['id']?>" <?=(int)($_GET['article'] ?? 0) === (int)$a['id'] ? 'selected' : ''?> data-t="<?=Helpers::e($a['title'] . ($a['excerpt'] ? "\n\n" . strip_tags($a['excerpt']) : ''))?>"><?=Helpers::e($a['title'])?></option><?php endforeach; ?></select>
-      <label class="so-lbl so-txt">Texte</label>
-      <textarea name="text" id="so-text" rows="6" maxlength="2200" placeholder="Écrivez votre message…"></textarea>
-      <div class="so-count"><span id="so-n">0</span> / 2200</div>
+  <input type="hidden" name="publish" value="1">
+  <div class="st-sec">
+    <h3>1. Quoi publier ?</h3>
+    <div class="st-pick">
+      <label><input type="checkbox" name="formats[]" value="post" checked><span><b>Publication</b><small>Dans le fil, reste en ligne</small></span></label>
+      <label><input type="checkbox" name="formats[]" value="story"><span><b>Story</b><small>Plein écran, visible 24 h</small></span></label>
+      <label><input type="checkbox" name="formats[]" value="reel"><span><b>Reel</b><small>Vidéo verticale, 3 à 90 s</small></span></label>
     </div>
-    <div>
-      <label class="so-lbl so-ph">Photos (jusqu'à 10)</label>
-      <label class="so-drop so-ph"><input type="file" name="photos[]" accept="image/jpeg,image/png,image/webp" multiple id="so-photos"><?=Theme::icon('image', 26)?><b>Choisir des photos</b><span>JPG, PNG ou WEBP</span></label>
-      <div class="so-thumbs" id="so-thumbs"></div>
-      <label class="so-lbl so-vd">Vidéo</label>
-      <label class="so-drop so-vd"><input type="file" name="video" accept="video/mp4,video/quicktime" id="so-video"><?=Theme::icon('video', 26)?><b>Choisir une vidéo</b><span>MP4 ou MOV, format vertical conseillé</span></label>
-    </div>
+    <p class="st-note">Cochez-en plusieurs pour tout créer en une fois (par exemple publication + story).</p>
   </div>
-  <div class="so-foot">
+  <div class="st-sec">
+    <h3>2. Où ?</h3>
     <div class="so-where">
       <label class="so-chk <?=Meta::connected() ? '' : 'dis'?>"><input type="checkbox" name="targets[]" value="fb" <?=Meta::connected() ? 'checked' : 'disabled'?>><?=OAuth::logo('facebook', 16)?> Facebook</label>
-      <label class="so-chk <?=Meta::igId() ? '' : 'dis'?>"><input type="checkbox" name="targets[]" value="ig" <?=Meta::igId() ? 'checked' : 'disabled'?>><span class="so-ig so-ig-s"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="#fff" stroke="none"/></svg></span> Instagram</label>
-      <label class="so-chk so-site"><input type="checkbox" name="targets[]" value="site" checked><?=Theme::icon('home', 16)?> Le site (news de l'accueil)</label>
+      <label class="so-chk <?=Meta::connected() && Meta::igId() ? '' : 'dis'?>"><input type="checkbox" name="targets[]" value="ig" <?=Meta::connected() && Meta::igId() ? 'checked' : 'disabled'?>><span class="so-ig so-ig-s"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="#fff" stroke="none"/></svg></span> Instagram</label>
+      <label class="so-chk so-site"><input type="checkbox" name="targets[]" value="site" checked><?=Theme::icon('home', 16)?> Le site (news)</label>
     </div>
-    <button type="submit" name="publish" value="1" class="btn btn-primary so-go" id="so-go"><?=Theme::icon('send', 18)?> Publier maintenant</button>
+    <?php if (!Meta::connected()): ?><p class="st-note">Facebook et Instagram ne sont pas encore reliés (onglet « Connexion ») : vous pouvez déjà publier des news sur le site.</p><?php endif; ?>
   </div>
-  <?php if (!Meta::connected()): ?><p class="so-hint"><?=Theme::icon('info', 15)?> Facebook et Instagram ne sont pas encore reliés (onglet « Connexion ») : vous pouvez déjà publier des news sur le site.</p><?php endif; ?>
-  <p class="so-hint"><?=Theme::icon('info', 15)?> Instagram exige au moins une photo ou une vidéo. Les fichiers sont envoyés depuis le site : il doit être en ligne (pas sur un ordinateur).</p>
+  <div class="st-sec">
+    <h3>3. Photos et vidéo</h3>
+    <div class="st-thumbs" id="st-thumbs"></div>
+    <div id="st-story"></div>
+    <div id="st-vid"></div>
+    <noscript><input type="file" name="photos[]" accept="image/jpeg,image/png,image/webp" multiple> <input type="file" name="video" accept="video/mp4,video/quicktime"></noscript>
+  </div>
+  <div class="st-sec">
+    <h3>4. Texte</h3>
+    <select name="article_id" id="so-art"><option value="">Partager un article du site (facultatif)</option><?php foreach ($arts as $a): ?><option value="<?=(int)$a['id']?>" <?=(int)($_GET['article'] ?? 0) === (int)$a['id'] ? 'selected' : ''?> data-t="<?=Helpers::e($a['title'] . ($a['excerpt'] ? "\n\n" . strip_tags($a['excerpt']) : ''))?>"><?=Helpers::e($a['title'])?></option><?php endforeach; ?></select>
+    <textarea name="text" id="so-text" rows="5" maxlength="2200" placeholder="Écrivez votre message… (sur Instagram il devient la légende)"></textarea>
+    <div class="so-count"><span id="so-n">0</span> / 2200</div>
+  </div>
+  <div class="st-go">
+    <p id="st-sum" class="st-sum"></p>
+    <p id="st-err" class="so-err" hidden></p>
+    <div class="st-up" id="st-up" hidden><i></i></div>
+    <button type="submit" class="btn btn-primary so-go" id="so-go"><?=Theme::icon('send', 18)?> Publier</button>
+  </div>
 </form>
+<?php if ($jobs): ?>
+<div class="so-card st-recent">
+  <h2>Derniers envois</h2>
+  <?php foreach ($jobs as $jb): $pl = json_decode($jb['payload'], true) ?: []; ?>
+  <button type="button" class="st-job" data-job="<?=(int)$jb['id']?>">
+    <span><b><?=Helpers::e(mb_strimwidth((string)($pl['text'] ?? '') ?: 'Sans texte', 0, 60, '…'))?></b><small><?=Helpers::e(Helpers::dateTimeFormat($jb['created_at']))?></small></span>
+    <em class="<?=$jb['todo'] ? 'run' : ($jb['ko'] ? 'ko' : 'ok')?>"><?=$jb['todo'] ? 'En cours' : ($jb['ko'] ? ((int)$jb['ok'] ? 'Erreurs' : 'Échec') : 'Publié')?></em>
+  </button>
+  <?php endforeach; ?>
+</div>
+<?php endif; ?>
+<script src="<?=asset('assets/js/social-studio.js')?>?v=<?=filemtime(CC_ROOT . '/assets/js/social-studio.js')?>" defer></script>
 
 <?php elseif ($tab === 'news'):
   $news = Database::all("SELECT * FROM cc_news WHERE hidden<2 ORDER BY published_at DESC LIMIT 60");
@@ -320,23 +488,12 @@ ob_start(); ?>
 </div>
 
 <?php elseif ($tab === 'messages'):
-  $plat = ($_GET['p'] ?? '') === 'instagram' ? 'instagram' : 'messenger';
-  $convs = []; $err = '';
-  try { $convs = Meta::conversations($plat); } catch (Throwable $e) { $err = Meta::human($e->getMessage()); }
-  $nNew = count(array_filter($convs, fn($c) => $c['unread'] > 0)); ?>
+  $plat = ($_GET['p'] ?? '') === 'instagram' ? 'instagram' : 'messenger'; ?>
 <div class="so-card">
-  <div class="so-plat"><a href="<?=u('/admin/social?tab=messages')?>" class="<?=$plat === 'messenger' ? 'on' : ''?>">Messenger<?=$plat === 'messenger' && $nNew ? ' <i class="so-cnt">' . $nNew . '</i>' : ''?></a><a href="<?=u('/admin/social?tab=messages&p=instagram')?>" class="<?=$plat === 'instagram' ? 'on' : ''?>">Instagram<?=$plat === 'instagram' && $nNew ? ' <i class="so-cnt">' . $nNew . '</i>' : ''?></a>
+  <div class="so-plat" id="so-plat"><button type="button" data-p="messenger" class="<?=$plat === 'messenger' ? 'on' : ''?>">Messenger <i class="so-cnt" hidden></i></button><button type="button" data-p="instagram" class="<?=$plat === 'instagram' ? 'on' : ''?>">Instagram <i class="so-cnt" hidden></i></button>
     <a class="so-ext" href="https://business.facebook.com/latest/inbox" target="_blank" rel="noopener"><?=Theme::icon('external', 15)?> Boîte de réception Meta</a></div>
-  <?php if ($err): ?><p class="so-err"><?=Helpers::e($err)?></p><?php endif; ?>
   <div class="so-inbox">
-    <div class="so-list">
-      <?php if (!$convs && !$err): ?><p style="color:#94a3b8;padding:1rem">Aucune conversation.</p><?php endif; ?>
-      <?php foreach ($convs as $c): ?>
-      <button type="button" class="so-conv<?=$c['unread'] ? ' new' : ''?>" data-id="<?=Helpers::e($c['id'])?>" data-uid="<?=Helpers::e($c['uid'])?>" data-who="<?=Helpers::e($c['who'])?>">
-        <span class="so-av" data-pic="<?=Helpers::e($c['uid'])?>"><?=Helpers::e(mb_strtoupper(mb_substr($c['who'], 0, 1)))?></span>
-        <span class="so-cb"><b><?=Helpers::e($c['who'])?><?php if ($c['unread']): ?><i class="so-new">Nouveau</i><?php endif; ?></b><span><?=$c['mine'] ? 'Vous : ' : ''?><?=Helpers::e(mb_strimwidth($c['last'], 0, 70, '…'))?></span><small><?=Helpers::e(Helpers::dateTimeFormat(date('Y-m-d H:i:s', $c['time'])))?></small></span></button>
-      <?php endforeach; ?>
-    </div>
+    <div class="so-list" id="so-list" data-p="<?=$plat?>"><div class="so-skel"></div><div class="so-skel"></div><div class="so-skel"></div></div>
     <div class="so-thread" id="so-thread"><p class="so-pick">Choisissez une conversation.</p></div>
   </div>
   <p class="so-hint"><?=Theme::icon('info', 15)?> Meta autorise une réponse jusqu'à 24 h après le dernier message reçu. Pour voir les messages de tout le monde (et pas seulement des administrateurs de l'appli), l'appli Meta doit être validée par Meta (onglet Connexion, étape 5).</p>
@@ -432,6 +589,102 @@ ob_start(); ?>
 .so-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.8rem;margin:.8rem 0}
 .so-f{display:flex;flex-direction:column;gap:.3rem;font-size:.85rem;font-weight:600;color:#334155}.so-f input,.so-f select{padding:.6rem .7rem;border:1px solid #d6dde8;border-radius:10px;font:inherit;font-weight:400}
 .so-reach i{font-style:normal;font-weight:700;color:#0f172a}.so-stats{flex-wrap:wrap}
+/* ── Studio de publication ── */
+.st-comp{display:flex;flex-direction:column;gap:0;padding:0!important;overflow:hidden}
+.st-sec{padding:1.1rem 1.25rem;border-bottom:1px solid #eef1f6}
+.st-sec h3{margin:0 0 .7rem;font-size:.82rem;letter-spacing:.08em;text-transform:uppercase;color:#64748b;font-weight:800}
+.st-note{color:#64748b;font-size:.85rem;margin:.5rem 0 0}
+.st-pick{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem}
+.st-pick label{position:relative;margin:0;cursor:pointer;text-transform:none;letter-spacing:normal;font-weight:400}
+.st-pick input{position:absolute;opacity:0;pointer-events:none}
+.st-pick span{display:flex;flex-direction:column;gap:.15rem;height:100%;border:2px solid #e2e8f0;border-radius:14px;padding:.8rem .9rem .8rem 2.4rem;transition:border-color .15s,background .15s,transform .1s;position:relative}
+.st-pick span::before{content:"";position:absolute;left:.85rem;top:.95rem;width:18px;height:18px;border-radius:6px;border:2px solid #cbd5e1;background:#fff;transition:all .15s}
+.st-pick input:checked+span{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,#fff)}
+.st-pick input:checked+span::before{background:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 0 3px #fff}
+.st-pick label:active span{transform:scale(.98)}
+.st-pick b{font-size:1rem;color:#0f172a}.st-pick small{font-size:.8rem;color:#64748b}
+.st-comp .so-where{margin:0}
+.st-comp .so-chk.dis{opacity:.45}
+.st-thumbs{display:flex;flex-wrap:wrap;gap:.6rem}
+.st-th{position:relative;width:104px;height:130px;border-radius:12px;overflow:hidden;background:#0f172a}
+.st-th img{width:100%;height:100%;object-fit:contain}
+.st-th i{position:absolute;left:.35rem;top:.35rem;font-style:normal;font-size:.62rem;font-weight:800;background:#16a34a;color:#fff;border-radius:999px;padding:.1rem .4rem}
+.st-th-ed{position:absolute;left:0;right:0;bottom:0;border:0;background:rgba(15,23,42,.78);color:#fff;font:inherit;font-size:.78rem;font-weight:700;padding:.45rem 0;cursor:pointer}
+.st-th-rm{position:absolute;right:.3rem;top:.3rem;width:26px;height:26px;border-radius:50%;border:0;background:rgba(15,23,42,.7);color:#fff;font-size:1.1rem;line-height:1;cursor:pointer}
+.st-add-ph,.st-add-vid{width:104px;height:130px;border:2px dashed #cbd5e1;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.2rem;cursor:pointer;color:#475569;text-align:center;margin:0;text-transform:none;letter-spacing:normal;font-weight:600;font-size:.8rem;padding:.3rem}
+.st-add-ph:hover,.st-add-vid:hover{border-color:var(--accent);color:var(--accent)}
+.st-add-ph b,.st-add-vid b{font-size:1.8rem;line-height:1;font-weight:400}
+.st-add-ph input,.st-add-vid input{display:none}
+.st-add-vid{width:100%;height:auto;flex-direction:row;padding:.9rem;gap:.6rem;margin-top:.7rem;justify-content:flex-start}
+.st-add-vid small{color:#94a3b8;font-weight:400;margin-left:auto}
+.st-vid-on{display:flex;align-items:center;gap:.8rem;margin-top:.7rem;border:1.5px solid #e2e8f0;border-radius:12px;padding:.55rem}
+.st-vid-on video{width:56px;height:80px;object-fit:cover;border-radius:8px;background:#000}
+.st-vid-on span{flex:1;font-weight:600;font-size:.88rem;word-break:break-all}.st-vid-on small{display:block;color:#64748b;font-weight:400}
+.st-vid-on button,.st-del{border:0;background:#fee2e2;color:#dc2626;font:inherit;font-weight:700;font-size:.82rem;border-radius:10px;padding:.5rem .8rem;cursor:pointer}
+#st-story:empty{display:none}
+.st-story{display:flex;gap:1rem;align-items:center;margin-top:.9rem;background:#f8fafc;border-radius:14px;padding:.75rem}
+.st-story img{width:90px;height:160px;object-fit:cover;border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.18);background:#000}
+.st-story div{display:flex;flex-direction:column;gap:.35rem;align-items:flex-start}
+.st-story span{color:#64748b;font-size:.85rem}
+.st-mini{font-size:.8rem;color:#475569;font-weight:600;text-transform:none;letter-spacing:normal;margin:0}
+.st-mini select{width:auto;padding:.3rem .5rem;font-size:.85rem;border-radius:8px;margin-left:.3rem}
+.st-comp select{margin-bottom:.6rem}
+.st-go{padding:1rem 1.25rem;display:flex;flex-direction:column;gap:.6rem;background:#fff}
+.st-sum{margin:0;font-weight:600;color:#334155;font-size:.92rem}
+.st-up{height:6px;background:#eef1f6;border-radius:999px;overflow:hidden}.st-up i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+.st-go .so-go{align-self:flex-end;min-width:220px;justify-content:center}
+.st-live h2{margin:0 0 .2rem}
+.st-steps{list-style:none;margin:1rem 0;padding:0;display:flex;flex-direction:column;gap:.55rem}
+.st-steps li{display:flex;gap:.8rem;align-items:center;border:1.5px solid #e2e8f0;border-radius:14px;padding:.75rem .9rem}
+.st-steps li i{width:26px;height:26px;border-radius:50%;flex:none;border:3px solid #e2e8f0;position:relative}
+.st-steps li.st-run i{border-color:#e2e8f0;border-top-color:var(--accent);animation:stSpin .8s linear infinite}
+.st-steps li.st-ok i{background:#16a34a;border-color:#16a34a}.st-steps li.st-ok i::after{content:"";position:absolute;left:6px;top:2px;width:6px;height:11px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
+.st-steps li.st-ko{border-color:#fecaca;background:#fff5f5}.st-steps li.st-ko i{background:#dc2626;border-color:#dc2626}.st-steps li.st-ko i::after{content:"!";position:absolute;inset:0;color:#fff;font-weight:900;font-size:.85rem;display:grid;place-items:center;font-style:normal}
+.st-steps li div{display:flex;flex-direction:column}.st-steps li span{font-size:.85rem;color:#64748b}.st-steps li.st-ko span{color:#b91c1c}
+@keyframes stSpin{to{transform:rotate(360deg)}}
+.st-live-end{display:flex;gap:.6rem;flex-wrap:wrap}
+.st-recent h2{font-size:1rem;margin:0 0 .6rem}
+.st-job{display:flex;width:100%;align-items:center;gap:.8rem;border:0;border-bottom:1px solid #eef1f6;background:none;padding:.65rem 0;font:inherit;text-align:left;cursor:pointer}
+.st-job span{flex:1;display:flex;flex-direction:column}.st-job small{color:#94a3b8;font-size:.78rem}
+.st-job em{font-style:normal;font-size:.75rem;font-weight:800;border-radius:999px;padding:.2rem .6rem}.st-job em.ok{background:#dcfce7;color:#166534}.st-job em.ko{background:#fee2e2;color:#991b1b}.st-job em.run{background:#e0f2fe;color:#075985}
+/* ── Éditeur plein écran ── */
+html.st-noscroll,html.st-noscroll body{overflow:hidden;overscroll-behavior:none}
+.st-ed{position:fixed;inset:0;z-index:10000;background:#0b0f17;color:#fff;display:flex;flex-direction:column;height:100dvh;font-family:var(--font-body,system-ui)}
+.st-ed-top{display:flex;align-items:center;justify-content:space-between;padding:calc(.6rem + env(safe-area-inset-top)) .8rem .6rem;gap:.5rem}
+.st-ed-top b{font-size:1rem}
+.st-ed-top button{border:0;background:none;color:#cbd5e1;font:inherit;font-weight:700;font-size:1rem;padding:.5rem .6rem;cursor:pointer}
+.st-ed-top .st-ed-ok{background:var(--accent);color:var(--accent-ink,#fff);border-radius:999px;padding:.5rem 1.1rem}
+.st-ed-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+.st-ed-stage canvas{touch-action:none;border-radius:6px;box-shadow:0 10px 40px rgba(0,0,0,.6);cursor:grab}
+.st-ed-tip{position:absolute;bottom:.8rem;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.6);padding:.4rem .8rem;border-radius:999px;font-size:.8rem;pointer-events:none;white-space:nowrap}
+.st-ed-panel{padding:.7rem .9rem 0;max-height:38dvh;overflow-y:auto}
+.st-ed-tools{display:flex;justify-content:center;gap:.4rem;padding:.6rem .6rem calc(.6rem + env(safe-area-inset-bottom))}
+.st-ed-tools button{flex:1;max-width:160px;border:0;background:#1e2533;color:#cbd5e1;font:inherit;font-weight:700;font-size:.95rem;padding:.75rem .5rem;border-radius:12px;cursor:pointer}
+.st-ed-tools button.on{background:#fff;color:#0b0f17}
+.st-chips{display:flex;gap:.4rem;overflow-x:auto;padding-bottom:.5rem;scrollbar-width:none}.st-chips::-webkit-scrollbar{display:none}
+.st-chips button{flex:none;border:1.5px solid #334155;background:none;color:#e2e8f0;font:inherit;font-size:.85rem;font-weight:600;padding:.45rem .8rem;border-radius:999px;cursor:pointer}
+.st-chips button.on{background:#fff;color:#0b0f17;border-color:#fff}
+.st-sw button{width:34px;height:34px;padding:0;border-radius:50%;background:var(--c);border:3px solid #0b0f17;box-shadow:0 0 0 2px #334155}
+.st-sw button.on{background:var(--c);border-color:#0b0f17;box-shadow:0 0 0 3px #fff}
+.st-row{display:flex;align-items:center;gap:.8rem;padding:.35rem 0 .6rem;font-size:.85rem;color:#94a3b8;font-weight:600}
+.st-row input[type=range]{flex:1;accent-color:var(--accent)}
+.st-center{justify-content:center;flex-wrap:wrap}
+.st-big{border:0;background:#fff;color:#0b0f17;font:inherit;font-weight:800;font-size:1rem;padding:.75rem 1.4rem;border-radius:999px;cursor:pointer}
+.st-ed .st-note{color:#94a3b8;text-align:center}
+.st-ta{width:100%;background:#1e2533;border:1.5px solid #334155;color:#fff;font:inherit;font-size:1.05rem;border-radius:12px;padding:.6rem .8rem;margin-bottom:.6rem;resize:none}
+.st-filters{display:flex;gap:.6rem;overflow-x:auto;padding-bottom:.6rem;scrollbar-width:none}.st-filters::-webkit-scrollbar{display:none}
+.st-filters button{flex:none;border:0;background:none;color:#cbd5e1;font:inherit;font-size:.78rem;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:.3rem;cursor:pointer;padding:0}
+.st-filters canvas{width:64px;height:64px;border-radius:12px;border:3px solid transparent}
+.st-filters button.on canvas{border-color:#fff}.st-filters button.on{color:#fff}
+@media (max-width:640px){
+  .st-sec{padding:1rem}.st-pick{grid-template-columns:1fr}.st-pick span{padding:.7rem .8rem .7rem 2.4rem;flex-direction:row;align-items:baseline;gap:.5rem}
+  .st-th,.st-add-ph{width:calc(33.33% - .4rem);height:auto;aspect-ratio:4/5}
+  .st-go{position:sticky;bottom:0;box-shadow:0 -6px 20px rgba(15,23,42,.08);z-index:5}
+  .st-go .so-go{width:100%;align-self:stretch}
+  .st-add-vid small{display:none}
+}
+.so-skel{height:64px;margin:.5rem;border-radius:12px;background:linear-gradient(90deg,#f1f5f9 25%,#e2e8f0 50%,#f1f5f9 75%);background-size:200% 100%;animation:soSk 1.1s infinite linear}@keyframes soSk{to{background-position:-200% 0}}
+.so-plat button{font:inherit;cursor:pointer}
 .so-hint{display:flex;gap:.45rem;align-items:flex-start;font-size:.82rem;color:#64748b;margin:.8rem 0 0}
 .so-hint svg{flex:none;color:#3b82f6;margin-top:.1rem}
 .so-err{background:#fef2f2;color:#991b1b;border-radius:10px;padding:.6rem .8rem;font-size:.88rem}
@@ -448,7 +701,7 @@ ob_start(); ?>
 .so-cm .rp{margin:.3rem 0 0 1rem;color:#475569;font-size:.84rem}
 .so-cm form{display:flex;gap:.4rem;margin-top:.35rem}.so-cm input{flex:1;font:inherit;font-size:.85rem;padding:.4rem .6rem;border:1.5px solid #e2e8f0;border-radius:9px}
 .so-plat{display:flex;gap:.4rem;align-items:center;margin-bottom:.8rem}
-.so-plat a{padding:.45rem .9rem;border-radius:999px;border:1.5px solid #e2e8f0;font-weight:600;font-size:.88rem;color:#334155;text-decoration:none}.so-plat a.on{border-color:var(--accent);color:var(--accent-hi,var(--accent))}
+.so-plat a,.so-plat button{background:#fff;padding:.45rem .9rem;border-radius:999px;border:1.5px solid #e2e8f0;font-weight:600;font-size:.88rem;color:#334155;text-decoration:none}.so-plat a.on,.so-plat button.on{border-color:var(--accent);color:var(--accent-hi,var(--accent))}
 .so-plat .so-ext{margin-left:auto;border:0;display:inline-flex;gap:.3rem;align-items:center}
 .so-inbox{display:grid;grid-template-columns:300px 1fr;border:1px solid #e5e9f0;border-radius:14px;min-height:380px;overflow:hidden}
 .so-list{border-right:1px solid #e5e9f0;overflow:auto;max-height:520px}
@@ -499,18 +752,8 @@ ob_start(); ?>
   var base=location.href.split('#')[0];
   function warn(el,msg){var e=el.parentNode.querySelector('.so-err-inline');if(!e){e=document.createElement('p');e.className='so-err so-err-inline';el.after(e)}e.textContent=msg}
   function post(data){var fd=new FormData();for(var k in data)fd.append(k,data[k]);return fetch(base,{method:'POST',body:fd,headers:{'X-Requested-With':'XMLHttpRequest'}}).then(function(r){return r.json()})}
-  // Composer
-  var txt=document.getElementById('so-text'),n=document.getElementById('so-n'),art=document.getElementById('so-art');
-  if(txt){txt.addEventListener('input',function(){n.textContent=txt.value.length});
-    function fillArt(){var o=art.selectedOptions[0];if(o&&o.dataset.t&&!txt.value.trim()){txt.value=o.dataset.t;n.textContent=txt.value.length}}
-    art.addEventListener('change',fillArt);fillArt();
-    var ph=document.getElementById('so-photos'),th=document.getElementById('so-thumbs');
-    ph.addEventListener('change',function(){th.innerHTML='';[].slice.call(ph.files,0,10).forEach(function(f){var i=document.createElement('img');i.src=URL.createObjectURL(f);th.appendChild(i)});ph.closest('label').querySelector('b').textContent=ph.files.length+' photo'+(ph.files.length>1?'s':'')});
-    var vd=document.getElementById('so-video');vd.addEventListener('change',function(){vd.closest('label').querySelector('b').textContent=vd.files[0]?vd.files[0].name:'Choisir une vidéo'});
-    document.getElementById('so-comp').addEventListener('submit',function(){var b=document.getElementById('so-go');b.disabled=true;b.lastChild.textContent=' Publication en cours… (jusqu\'à 1 minute)'});
-  }
   // Commentaires
-  document.querySelectorAll('.so-cbtn').forEach(function(b){b.addEventListener('click',function(){
+  document.querySelectorAll('.so-cbtn[data-c]').forEach(function(b){b.addEventListener('click',function(){
     var box=b.closest('.so-pb').querySelector('.so-comments');
     if(!box.hidden){box.hidden=true;return}
     box.hidden=false;box.textContent='Chargement…';
@@ -523,18 +766,34 @@ ob_start(); ?>
         post({reply_comment:f.dataset.id,net:net,text:i.value}).then(function(j){if(j.ok){var d=document.createElement('div');d.className='rp';d.innerHTML='<b>Vous</b>'+esc(i.value);f.before(d);i.value=''}else warn(f,j.error)})})});
     });
   })});
-  // Photos de profil
-  var avs=[].slice.call(document.querySelectorAll('.so-av[data-pic]')).filter(function(a){return a.dataset.pic});
-  if(avs.length){fetch(base+(base.indexOf('?')<0?'?':'&')+'pics='+encodeURIComponent(avs.map(function(a){return a.dataset.pic}).join(','))).then(function(r){return r.json()}).then(function(j){
-    avs.forEach(function(a){var u=j.items&&j.items[a.dataset.pic];if(u&&/^https:\/\//.test(u)){a.style.backgroundImage='url("'+u.replace(/["\\]/g,'')+'")';a.textContent=''}});
-  }).catch(function(){})}
   function media(list){return (list||[]).map(function(m){
     if(m.type==='image')return '<a href="'+esc(m.url)+'" target="_blank" rel="noopener noreferrer"><img src="'+esc(m.preview||m.url)+'" alt="" loading="lazy" referrerpolicy="no-referrer"'+(m.sticker?' class="stk"':'')+'></a>';
     if(m.type==='video')return '<video src="'+esc(m.url)+'"'+(m.preview?' poster="'+esc(m.preview)+'"':'')+' controls preload="metadata" playsinline></video>';
     return '<a class="so-file" href="'+esc(m.url)+'" target="_blank" rel="noopener noreferrer">'+esc(m.name||'Ouvrir le fichier')+'</a>'}).join('')}
-  // Messages
-  var thread=document.getElementById('so-thread');
-  document.querySelectorAll('.so-conv').forEach(function(c){c.addEventListener('click',function(){
+  // Messages : les deux listes se chargent en même temps, on passe de l'une à l'autre sans recharger la page
+  var thread=document.getElementById('so-thread'), list=document.getElementById('so-list'), plats={};
+  function q(k,v){return base+(base.indexOf('?')<0?'?':'&')+k+'='+encodeURIComponent(v)}
+  function convHtml(c){return '<button type="button" class="so-conv'+(c.unread?' new':'')+'" data-id="'+esc(c.id)+'" data-uid="'+esc(c.uid)+'" data-who="'+esc(c.who)+'"><span class="so-av" data-pic="'+esc(c.uid)+'">'+esc((c.who||'?').charAt(0).toUpperCase())+'</span><span class="so-cb"><b>'+esc(c.who)+(c.unread?'<i class="so-new">Nouveau</i>':'')+'</b><span>'+(c.mine?'Vous : ':'')+esc((c.last||'').length>70?c.last.slice(0,69)+'…':c.last)+'</span><small>'+esc(c.date)+'</small></span></button>'}
+  function showPlat(p){
+    if(!list)return; list.dataset.p=p;
+    document.querySelectorAll('#so-plat button').forEach(function(b){b.classList.toggle('on',b.dataset.p===p)});
+    try{history.replaceState(null,'',location.href.replace(/&p=\w+/,'')+(p==='instagram'?'&p=instagram':''))}catch(e){}
+    var d=plats[p];
+    if(!d){list.innerHTML='<div class="so-skel"></div><div class="so-skel"></div><div class="so-skel"></div>';return}
+    if(!d.ok){list.innerHTML='<p class="so-err">'+esc(d.error||'Erreur')+'</p>';return}
+    list.innerHTML=d.items.length?d.items.map(convHtml).join(''):'<p style="color:#94a3b8;padding:1rem">Aucune conversation.</p>';
+    bindConvs(); loadPics();
+  }
+  function loadPlat(p,fresh){return fetch(q('convs',p)+(fresh?'&fresh=1':'')).then(function(r){return r.json()}).catch(function(){return {ok:false,error:'Connexion impossible'}}).then(function(j){
+    plats[p]=j; var n=j.ok?j.items.filter(function(c){return c.unread}).length:0, b=document.querySelector('#so-plat button[data-p="'+p+'"] .so-cnt');
+    if(b){b.hidden=!n;b.textContent=n} if(list&&list.dataset.p===p)showPlat(p);})}
+  if(list){loadPlat(list.dataset.p);loadPlat(list.dataset.p==='messenger'?'instagram':'messenger');
+    document.querySelectorAll('#so-plat button').forEach(function(b){b.addEventListener('click',function(){thread.innerHTML='<p class="so-pick">Choisissez une conversation.</p>';showPlat(b.dataset.p)})});}
+  function loadPics(){var avs=[].slice.call(document.querySelectorAll('.so-av[data-pic]')).filter(function(a){return a.dataset.pic&&!a.dataset.done});
+    if(!avs.length)return; avs.forEach(function(a){a.dataset.done=1});
+    fetch(q('pics',avs.map(function(a){return a.dataset.pic}).join(','))).then(function(r){return r.json()}).then(function(j){
+      avs.forEach(function(a){var u=j.items&&j.items[a.dataset.pic];if(u&&/^https:\/\//.test(u)){a.style.backgroundImage='url("'+u.replace(/["\\]/g,'')+'")';a.textContent=''}});}).catch(function(){})}
+  function bindConvs(){document.querySelectorAll('.so-conv').forEach(function(c){c.addEventListener('click',function(){
     document.querySelectorAll('.so-conv').forEach(function(x){x.classList.remove('on')});c.classList.add('on');
     thread.innerHTML='<p class="so-pick">Chargement…</p>';
     var seen=c.classList.contains('new')?'&seen='+encodeURIComponent(c.dataset.uid):'';
@@ -546,7 +805,7 @@ ob_start(); ?>
       thread.querySelector('form').addEventListener('submit',function(e){e.preventDefault();var i=this.querySelector('input');if(!i.value.trim())return;var t=i.value;
         post({send_dm:c.dataset.uid,text:t}).then(function(j){if(j.ok){var d=document.createElement('div');d.className='so-m me';d.textContent=t;ms.appendChild(d);ms.scrollTop=ms.scrollHeight;i.value=''}else warn(thread.querySelector('form'),j.error)})});
     });
-  })});
+  })})}
   // Personnes touchées
   var rs=[].slice.call(document.querySelectorAll('[data-reach]'));
   if(rs.length){var ks=rs.map(function(r){return r.dataset.reach});

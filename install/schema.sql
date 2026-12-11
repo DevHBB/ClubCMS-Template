@@ -780,3 +780,23 @@ CREATE TABLE IF NOT EXISTS `cc_news` (
   UNIQUE KEY `uq_ig` (`ig_id`),
   KEY `idx_pub` (`published_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Publications en cours vers Facebook / Instagram / le site (une ligne par étape, suivie en direct)
+CREATE TABLE IF NOT EXISTS `cc_social_jobs` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT UNSIGNED NOT NULL DEFAULT 0,
+  `payload` MEDIUMTEXT NOT NULL,
+  `created_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_created` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cc_social_job_steps` (
+  `job_id` INT UNSIGNED NOT NULL,
+  `step` VARCHAR(20) NOT NULL,
+  `state` VARCHAR(10) NOT NULL DEFAULT 'wait',
+  `msg` VARCHAR(500) DEFAULT NULL,
+  `result_id` VARCHAR(80) DEFAULT NULL,
+  `updated_at` DATETIME NOT NULL,
+  PRIMARY KEY (`job_id`, `step`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
