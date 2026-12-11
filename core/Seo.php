@@ -34,8 +34,26 @@ class Seo
         if (preg_match('~^https?://[a-z0-9.-]+(:\d+)?(/[^\s?#]*)?$~i', $cfg)) return $cfg;
         $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
         if (!preg_match('/^[a-z0-9.-]+(:\d+)?$/', $host)) $host = 'localhost';
-        return (Security::isHttps() ? 'https://' : 'http://') . $host . (defined('CC_BASE') ? CC_BASE : '');
+        $cur = (Security::isHttps() ? 'https://' : 'http://') . $host . (defined('CC_BASE') ? CC_BASE : '');
+        // Adresse « officielle » apprise lors des visites d'un administrateur : un visiteur qui envoie un faux
+        // en-tête Host ne peut pas détourner les liens des emails (mot de passe oublié, validation...)
+        try {
+            $canon = (string)Config::get('canonical_url', '');
+            if (class_exists('Auth') && Auth::check() && Auth::isAdmin()) {
+                if ($canon !== $cur) Config::set('canonical_url', $cur, 'system');
+                return $cur;
+            }
+            if (preg_match('~^https?://[a-z0-9.-]+(:\d+)?(/[^\s?#]*)?$~i', $canon)) return $canon;
+        } catch (Throwable $e) {}
+        return $cur;
     }
+    /** Origine du site (https://domaine) sans le sous-dossier : à coller devant u('...') */
+    public static function origin(): string
+    {
+        $p = parse_url(self::baseUrl());
+        return ($p['scheme'] ?? 'https') . '://' . ($p['host'] ?? 'localhost') . (isset($p['port']) ? ':' . $p['port'] : '');
+    }
+
     public static function abs(string $pathOrUrl): string
     {
         if ($pathOrUrl === '' || preg_match('~^https?://~i', $pathOrUrl)) return $pathOrUrl;

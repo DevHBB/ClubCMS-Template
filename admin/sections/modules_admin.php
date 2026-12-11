@@ -358,7 +358,7 @@ if ($section === 'config') {
       <div style="display:flex;justify-content:flex-end"><button type="submit" name="save_config" class="btn btn-primary">Sauvegarder</button></div>
     </div></form>
     <?php elseif($tab==='automation'): ?>
-    <?php $cronUrl = Seo::baseUrl() . u('/taches-auto?cle=' . Scheduler::cronKey()); $lastRun = Config::get('sched_last_run'); ?>
+    <?php $cronUrl = Seo::origin() . u('/taches-auto?cle=' . Scheduler::cronKey()); $lastRun = Config::get('sched_last_run'); ?>
     <form method="post" class="ac"><div class="ac-body"><?=Auth::csrfField()?><input type="hidden" name="_auto_form" value="1"><input type="hidden" name="save_config" value="1">
       <h3 style="margin:0 0 .35rem;font-size:.98rem;font-weight:700">Rappels par email</h3>
       <p style="font-size:.82rem;color:#64748b;margin:0 0 .9rem">Envoyés automatiquement, une seule fois par personne et par rappel.</p>

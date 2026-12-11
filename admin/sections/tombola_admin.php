@@ -278,7 +278,7 @@ ob_start();
       <div class="form-row">
         <div class="fg"><label>Date de clôture des inscriptions (optionnel)</label>
           <input type="datetime-local" name="close_at" class="input-std"
-            value="<?=$editTombola['close_at']?date('Y-m-d\TH:i',strtotime($editTombola['close_at'])):'';?>"></div>
+            value="<?=!empty($editTombola['close_at'])?date('Y-m-d\TH:i',strtotime($editTombola['close_at'])):'';?>"></div>
         <div class="fg"><label>Message affiché aux visiteurs</label>
           <input type="text" name="msg_waiting" class="input-std"
             value="<?=Helpers::e($editTombola['msg_waiting']??'Le tirage aura lieu prochainement !')?>"

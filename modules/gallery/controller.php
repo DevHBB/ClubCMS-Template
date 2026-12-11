@@ -43,7 +43,7 @@ if ($action === 'proposer') {
                 if (($files['error'][$i] ?? 4) !== UPLOAD_ERR_OK) { $errs++; continue; }
                 $f = ['name' => $files['name'][$i], 'type' => $files['type'][$i], 'tmp_name' => $files['tmp_name'][$i], 'error' => $files['error'][$i], 'size' => $files['size'][$i]];
                 $up = Helpers::uploadImage($f, $pend, 20);
-                if ($up['success']) $saved[] = [$up['filename'], mb_substr(pathinfo((string)$files['name'][$i], PATHINFO_FILENAME), 0, 200)];
+                if ($up['success']) $saved[] = [$up['filename'], mb_substr(trim(Helpers::sanitize(str_replace(['_', '-'], ' ', pathinfo(basename((string)$files['name'][$i]), PATHINFO_FILENAME)))), 0, 200)];
                 else $errs++;
             }
             if (!$saved) {
@@ -56,12 +56,11 @@ if ($action === 'proposer') {
                 ]);
                 foreach ($saved as [$fn, $orig]) Database::run("INSERT INTO cc_gallery_submission_photos (submission_id, filename, original_name) VALUES (?,?,?)", [$sid, $fn, $orig]);
                 try {
-                    $adm = (string)Config::get('club_email', '');
                     $u = Auth::user();
-                    if ($adm) Mailer::send($adm, 'Admin', 'Galerie : nouvelle proposition de photos', Mailer::template('Nouvelle proposition de photos',
-                        '<p><strong>' . htmlspecialchars(trim(($u['firstname'] ?? '') . ' ' . ($u['lastname'] ?? ''))) . '</strong> propose ' . count($saved) . ' photo(s) '
-                        . ($folderOk ? 'pour un album existant.' : 'pour un nouvel album « ' . htmlspecialchars($albumName) . ' ».') . '</p>'
-                        . '<p><a href="' . htmlspecialchars(Seo::baseUrl() . u('/admin/gallery?tab=proposals')) . '">Voir et valider</a></p>'));
+                    Notify::admins('admin_gallery', 'Galerie : nouvelle proposition de photos',
+                        '<p><strong>' . Notify::e(trim(($u['firstname'] ?? '') . ' ' . ($u['lastname'] ?? ''))) . '</strong> propose ' . count($saved) . ' photo(s) '
+                        . ($folderOk ? 'pour un album existant.' : 'pour un nouvel album « ' . Notify::e($albumName) . ' ».') . '</p>',
+                        '/admin/gallery?tab=proposals');
                 } catch (Throwable $e) {}
                 $propOk = true;
                 if ($errs) $propErr = $errs . ' fichier(s) ignoré(s) (format non accepté ou trop lourd).';

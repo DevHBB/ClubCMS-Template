@@ -31,7 +31,7 @@ class Security
         . "  Require all denied\n"
         . "</IfModule>\n";
 
-    private const HARDEN_VERSION = '4';
+    private const HARDEN_VERSION = '5';
 
     // ── En-têtes HTTP ─────────────────────────────────────────────
     public static function headers(): void
@@ -140,6 +140,22 @@ class Security
                         try { Database::run("UPDATE cc_backups SET filename=? WHERE filename=?", [$nb, $b]); } catch (Throwable $e) {}
                     }
                 }
+            }
+        }
+        // .htaccess principal (jamais remplacé par la mise à jour) : ajout des nouvelles protections, une seule fois
+        $ht = CC_ROOT . '/.htaccess';
+        $oldRule = 'RewriteRule ^(config|core|pdf)/.*$ - [F,L]';
+        if (is_file($ht) && is_writable($ht)) {
+            $c = (string)file_get_contents($ht);
+            if (substr_count($c, $oldRule) === 1 && strpos($c, 'admin/sections|admin/partials') === false) {
+                $new = "RewriteRule ^(config|core|pdf|install|templates)/.*$ - [F,L]\n"
+                     . "RewriteRule ^(modules|admin/sections|admin/partials)/.*\\.php$ - [F,L]\n"
+                     . "# Fichiers cachés (.git, .env...) et fichiers de sauvegarde / journaux\n"
+                     . "RewriteRule (^|/)\\.(?!well-known/) - [F,L]\n"
+                     . "RewriteRule \\.(sql|log|bak|old|orig|swp|ini|sh|env|lock)$ - [F,L,NC]\n"
+                     . "RewriteRule (^|/)[^/]*\\.avant-[^/]*$ - [F,L]";
+                @copy($ht, CC_ROOT . '/uploads/backups/htaccess.avant-1.7.txt');
+                @file_put_contents($ht, str_replace($oldRule, $new, $c), LOCK_EX);
             }
         }
         // Fichiers inutiles laissés par d'anciennes versions (journal de débogage public, test d'installation)

@@ -103,6 +103,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'profil' && isset($_POS
     Helpers::redirect(u('/membre/profil'));
 }
 
+// ── Comptes Google / Facebook / Discord reliés ─────────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'profil' && isset($_POST['oauth_unlink'])) {
+    $prov = (string)$_POST['oauth_unlink'];
+    if (class_exists('OAuth') && isset(OAuth::PROVIDERS[$prov])) {
+        Database::run("DELETE FROM cc_user_identities WHERE user_id=? AND provider=?", [$user['id'], $prov]);
+        $_SESSION['flash'] = ['type' => 'success', 'msg' => 'Compte ' . OAuth::PROVIDERS[$prov]['label'] . ' détaché. Pour vous connecter, utilisez votre email et votre mot de passe (« Mot de passe oublié » si vous n\'en avez pas).'];
+    }
+    Helpers::redirect(u('/membre/profil'));
+}
+
 // ── Double authentification (facultative) ──────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'profil' && isset($_POST['twofa_action'])) {
     $row = Database::one("SELECT password, twofa_enabled FROM cc_users WHERE id=?", [$user['id']]);
@@ -148,7 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'profil') {
         if ($upload['success']) {
             $fields['avatar'] = 'assets/uploads/avatars/' . $upload['filename'];
             // Supprime l'ancien avatar
-            if ($user['avatar'] && file_exists(CC_ROOT . '/' . $user['avatar'])) {
+            if ($user['avatar'] && preg_match('~^assets/uploads/avatars/[\w.-]+$~', $user['avatar']) && is_file(CC_ROOT . '/' . $user['avatar'])) {
                 @unlink(CC_ROOT . '/' . $user['avatar']);
             }
         }
@@ -431,6 +441,28 @@ ob_start();
           </div>
         </form>
       </div>
+
+      <!-- Comptes reliés (Google, Facebook, Discord...) -->
+      <?php if (class_exists('OAuth') && OAuth::active()):
+        $linked = array_column(Database::all("SELECT provider, email FROM cc_user_identities WHERE user_id=?", [$user['id']]), 'email', 'provider'); ?>
+      <div class="card" style="margin-top:1.25rem">
+        <h3 class="form-section-title" style="margin:0 0 .25rem">Se connecter avec un autre compte</h3>
+        <p style="margin:0 0 .9rem;color:var(--color-muted);font-size:.88rem">Reliez un compte pour vous connecter en un clic, sans mot de passe.</p>
+        <div style="display:grid;gap:.5rem">
+        <?php foreach (OAuth::active() as $pv): $pc = OAuth::PROVIDERS[$pv]; ?>
+          <div style="display:flex;align-items:center;gap:.75rem;padding:.65rem .8rem;border:1px solid var(--color-border,#e2e8f0);border-radius:12px">
+            <span style="display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:<?= $pc['color'] ?>;border:1px solid rgba(15,23,42,.1)"><?= OAuth::logo($pv, 18) ?></span>
+            <span style="flex:1"><strong><?= Helpers::e($pc['label']) ?></strong><?php if (isset($linked[$pv])): ?><br><small style="color:var(--color-muted)">Relié<?= $linked[$pv] ? ' - ' . Helpers::e($linked[$pv]) : '' ?></small><?php endif; ?></span>
+            <?php if (isset($linked[$pv])): ?>
+              <form method="post" style="margin:0"><?= Auth::csrfField() ?><button type="submit" name="oauth_unlink" value="<?= Helpers::e($pv) ?>" class="btn btn-ghost btn-sm">Détacher</button></form>
+            <?php else: ?>
+              <a href="<?= u('/connexion/' . $pv) ?>" class="btn btn-primary btn-sm">Relier</a>
+            <?php endif; ?>
+          </div>
+        <?php endforeach; ?>
+        </div>
+      </div>
+      <?php endif; ?>
 
       <!-- Sécurité : double authentification -->
       <?php $tfOn = !empty($user['twofa_enabled']); $tdCount = (int)Database::scalar("SELECT COUNT(*) FROM cc_trusted_devices WHERE user_id=? AND expires_at>NOW()", [$user['id']]); ?>

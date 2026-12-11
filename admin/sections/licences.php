@@ -190,7 +190,7 @@ function qrShowResult(ok, msg, memberUrl) {
   el.style.background = ok ? "#f0fdf4" : "#fff5f5";
   el.style.border     = "1.5px solid " + (ok ? "#bbf7d0" : "#fecaca");
   el.style.color      = ok ? "#166534" : "#991b1b";
-  var html = "<div style='font-size:1rem;margin-bottom:.35rem'>" + (ok ? "✓ " : "✕ ") + msg + "</div>";
+  var html = "<div style='font-size:1rem;margin-bottom:.35rem'>" + (ok ? "✓ " : "✕ ") + String(msg).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}) + "</div>";
   if (ok && memberUrl) {
     html += "<a href='" + memberUrl + "' class='btn btn-primary btn-sm' style='margin-top:.35rem'>Voir la fiche du membre →</a>";
   }
@@ -243,7 +243,7 @@ function qrStart() {
             .then(function(r){ return r.json(); })
             .then(function(data) {
               if (data.valid) {
-                qrShowResult(true, '✓ Membre reconnu : <strong>' + data.name + '</strong>');
+                qrShowResult(true, '✓ Membre reconnu : ' + data.name);
                 setTimeout(function() {
                   window.location.href = '<?=u('/admin/users')?>&edit=' + userId;
                 }, 1800);
@@ -282,7 +282,7 @@ function qrShowResult(ok, msg) {
   el.style.background = ok ? '#f0fdf4' : '#fff5f5';
   el.style.border     = '1.5px solid ' + (ok ? '#bbf7d0' : '#fecaca');
   el.style.color      = ok ? '#166534' : '#991b1b';
-  el.innerHTML        = msg;
+  el.textContent      = msg; // texte brut (nom du membre)
 }
 </script>
 

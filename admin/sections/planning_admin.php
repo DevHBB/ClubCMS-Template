@@ -109,7 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_booking_status
             $body = "<h2>✅ Inscription confirmée</h2>
                 <p>Bonjour <strong>{$emailName}</strong>,</p>
                 <p>Votre inscription pour <strong>{$slotTitle}</strong> ({$slotDate}) a été <strong>confirmée</strong> par un administrateur.</p>";
-            Mailer::send($emailTo, $emailName, "Inscription confirmée — {$slotTitle}", $body);
+            if (!class_exists('Notify') || Notify::on('member_booking')) Mailer::send($emailTo, $emailName, "Inscription confirmée — {$slotTitle}", $body);
 
             // Promouvoir automatiquement depuis la liste d'attente si besoin
         } elseif ($emailTo && $status === 'cancelled') {
@@ -117,7 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_booking_status
                 <p>Bonjour <strong>{$emailName}</strong>,</p>
                 <p>Votre inscription pour <strong>{$slotTitle}</strong> ({$slotDate}) a été <strong>annulée</strong>.</p>
                 <p>Si vous pensez qu'il s'agit d'une erreur, contactez le club.</p>";
-            Mailer::send($emailTo, $emailName, "Inscription annulée — {$slotTitle}", $body);
+            if (!class_exists('Notify') || Notify::on('member_booking')) Mailer::send($emailTo, $emailName, "Inscription annulée — {$slotTitle}", $body);
 
             // Si une place se libère, promouvoir le premier en liste d'attente
             if ($oldBooking && $status === 'cancelled') {

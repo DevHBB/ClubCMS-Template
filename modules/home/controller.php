@@ -2,6 +2,7 @@
 /**
  * ClubCMS — Page d'accueil
  */
+if (class_exists('News')) News::tick();
 $activeSlugs = array_column(Database::all("SELECT slug FROM cc_modules WHERE enabled=1"), 'slug');
 $heroTitle   = Config::get('hero_title', Config::get('club_name',''));
 $heroSub     = Config::get('hero_subtitle','');
@@ -99,6 +100,8 @@ if($statsEnabled && Theme::on()):
 </div>
 <?php endif; ?>
 
+<?php if (class_exists('News') && Config::get('home_news_pos', 'top') === 'top') echo News::homeSection(); ?>
+
 <!-- ══ BLOCS CONFIGURABLES ══ -->
 <?php if (!empty($homepageBlocks)):
   // Charger BlockRenderer si pas encore chargé
@@ -179,7 +182,7 @@ if($statsEnabled && Theme::on()):
 </div>
 <?php endif; ?>
 
-
+<?php if (class_exists('News') && Config::get('home_news_pos', 'top') === 'bottom') echo News::homeSection(); ?>
 
 <?php
 $content = ob_get_clean();

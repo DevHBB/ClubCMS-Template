@@ -64,20 +64,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_contact']) && Au
             );
         } catch(Exception $e) {}
 
-        // Envoyer email à l'admin
+        // Prévenir les responsables (si activé dans L'essentiel)
         try {
-            $clubEmail = Config::get('club_email', '');
-            if ($clubEmail) {
-                Mailer::send(
-                    $clubEmail,
-                    Config::get('club_name', 'Admin'),
-                    '📬 Nouveau message de contact — ' . $subject,
-                    '<p><strong>De :</strong> ' . htmlspecialchars($name) . ' &lt;' . htmlspecialchars($email) . '&gt;</p>'
-                    . '<p><strong>Sujet :</strong> ' . htmlspecialchars($subject) . '</p>'
-                    . '<p><strong>Message :</strong></p>'
-                    . '<div style="background:#f8fafc;padding:1rem;border-radius:8px;white-space:pre-wrap">' . htmlspecialchars($message) . '</div>'
-                );
-            }
+            Notify::admins('admin_contact', 'Nouveau message : ' . $subject,
+                '<p><strong>De :</strong> ' . Notify::e($name) . ' &lt;' . Notify::e($email) . '&gt;</p>'
+                . '<p><strong>Sujet :</strong> ' . Notify::e($subject) . '</p>'
+                . '<div style="background:#f8fafc;padding:1rem;border-radius:8px;white-space:pre-wrap">' . Notify::e($message) . '</div>',
+                '/admin/contact');
         } catch(Exception $e) {}
 
         $sent = true;

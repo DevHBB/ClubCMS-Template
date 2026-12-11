@@ -71,7 +71,7 @@ class Payments
                 ]);
                 if (empty($res['id']) || empty($res['redirectUrl'])) throw new RuntimeException('Réponse HelloAsso inattendue');
                 Database::run("UPDATE cc_shop_orders SET payment_id=? WHERE id=?", [(string)$res['id'], $orderId]);
-                return (string)$res['redirectUrl'];
+                return self::safeProviderUrl((string)$res['redirectUrl'], ['helloasso.com', 'helloasso-sandbox.com']);
             }
             if ($o['payment_method'] === 'stripe' && self::stripeReady()) {
                 $res = self::stripe('POST', '/checkout/sessions', [
@@ -88,7 +88,7 @@ class Payments
                 ]);
                 if (empty($res['id']) || empty($res['url'])) throw new RuntimeException('Réponse Stripe inattendue');
                 Database::run("UPDATE cc_shop_orders SET payment_id=? WHERE id=?", [(string)$res['id'], $orderId]);
-                return (string)$res['url'];
+                return self::safeProviderUrl((string)$res['url'], ['stripe.com']);
             }
             if ($o['payment_method'] === 'paypal' && self::paypalReady()) {
                 $res = self::pp('POST', '/v2/checkout/orders', [
@@ -111,7 +111,7 @@ class Payments
                 foreach ($res['links'] ?? [] as $l) if (in_array($l['rel'] ?? '', ['approve', 'payer-action'], true)) $url = (string)$l['href'];
                 if (empty($res['id']) || !$url) throw new RuntimeException('Réponse PayPal inattendue');
                 Database::run("UPDATE cc_shop_orders SET payment_id=? WHERE id=?", [(string)$res['id'], $orderId]);
-                return $url;
+                return self::safeProviderUrl($url, ['paypal.com']);
             }
         } catch (Throwable $e) {
             error_log('Paiement en ligne (commande ' . $orderId . ') : ' . $e->getMessage());
@@ -187,13 +187,16 @@ class Payments
         Helpers::tombolaFromOrder($orderId);
         try {
             $o = Database::one("SELECT o.total, u.email, u.firstname FROM cc_shop_orders o JOIN cc_users u ON u.id=o.user_id WHERE o.id=?", [$orderId]);
-            if ($o && class_exists('Mailer')) {
+            if ($o && class_exists('Mailer') && (!class_exists('Notify') || Notify::on('member_order'))) {
                 $club = (string)Config::get('club_name', 'Club');
                 Mailer::send($o['email'], $o['firstname'], "Paiement reçu - commande #{$orderId}",
                     Mailer::template('Paiement reçu', '<p>Bonjour ' . htmlspecialchars((string)$o['firstname']) . ',</p><p>Nous avons bien reçu votre paiement de <strong>'
                         . Helpers::price((float)$o['total']) . '</strong> pour la commande <strong>#' . $orderId . '</strong>. Merci !</p><p style="color:#94a3b8;font-size:.8rem">' . htmlspecialchars($club) . '</p>'));
             }
             if (class_exists('ActivityLog')) ActivityLog::log('order_paid_online', 'order', $orderId, []);
+            if (class_exists('Notify') && $o) Notify::admins('admin_paid', 'Commande #' . $orderId . ' payée en ligne',
+                '<p>Le paiement de la commande <strong>#' . $orderId . '</strong> (' . Helpers::price((float)$o['total']) . ') a été vérifié et encaissé. La commande est passée en « payée ».</p>',
+                '/admin/shop?tab=orders');
         } catch (Throwable $e) {}
     }
 
@@ -326,14 +329,18 @@ class Payments
 
     private static function abs(string $path): string
     {
-        $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-        if (!preg_match('/^[a-z0-9.\-]+(:\d+)?$/i', $host)) $host = 'localhost';
-        $site = rtrim((string)Config::get('site_url', ''), '/');
-        if ($site !== '' && preg_match('~^https?://~', $site)) {
-            $p = parse_url($site);
-            return ($p['scheme'] ?? 'https') . '://' . ($p['host'] ?? $host) . (isset($p['port']) ? ':' . $p['port'] : '') . $path;
-        }
-        return (Security::isHttps() ? 'https' : 'http') . '://' . $host . $path;
+        return Seo::origin() . $path;
+    }
+
+    /** Le client n'est envoyé que vers la page officielle du prestataire (https + domaine attendu) */
+    private static function safeProviderUrl(string $url, array $domains): ?string
+    {
+        $p = parse_url($url);
+        if (($p['scheme'] ?? '') !== 'https' || empty($p['host']) || isset($p['user']) || isset($p['pass'])) return null;
+        $h = strtolower($p['host']);
+        foreach ($domains as $d) if ($h === $d || str_ends_with($h, '.' . $d)) return $url;
+        error_log('Paiement : adresse de redirection refusée (' . $h . ')');
+        return null;
     }
 
     private static function clean(?string $s): string

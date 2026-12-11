@@ -71,7 +71,7 @@ class Scheduler
     {
         $sent = 0;
         $club = (string)Config::get('club_name', 'Le club');
-        $base = Seo::baseUrl();
+        $base = Seo::origin();
 
         // 1) Licence : J-30 (réglable), J-7, puis le lendemain de l'expiration
         if (Config::get('rem_licence_on', '1') === '1') {

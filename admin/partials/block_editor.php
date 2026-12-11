@@ -41,6 +41,7 @@ $blockCatalog = [
   'countdown'      => ['label'=>"Compte à rebours",        'icon'=>'CDT', 'color'=>'#7c3aed','desc'=>'Compte à rebours vers une date importante',          'cat'=>'Interactif'],
   'latest_articles'=> ['label'=>'Derniers articles',       'icon'=>'ART', 'color'=>'#be185d','desc'=>'Affiche les derniers articles publiés',               'cat'=>'Interactif'],
   'contact_info'   => ['label'=>'Infos de contact',        'icon'=>'TEL', 'color'=>'#dc2626','desc'=>'Téléphone, email, adresse, réseaux sociaux',          'cat'=>'Interactif'],
+  'social_feed'    => ['label'=>'Publications Facebook / Instagram', 'icon'=>'FIG', 'color'=>'#c13584','desc'=>'Les dernières publications de la page et du compte Instagram du club', 'cat'=>'Interactif'],
   'social_links'   => ['label'=>'Réseaux sociaux',         'icon'=>'SOC', 'color'=>'#1d4ed8','desc'=>'Boutons vers les réseaux du club',                    'cat'=>'Interactif'],
   'newsletter_form'=> ['label'=>'Formulaire newsletter',   'icon'=>'NWS', 'color'=>'#22c55e','desc'=>"Inscription à la newsletter du club",                'cat'=>'Interactif'],
   'weather'        => ['label'=>'Widget météo',            'icon'=>'MTO', 'color'=>'#0369a1','desc'=>'Météo en temps réel pour une ville (wttr.in, RGPD friendly)', 'cat'=>'Widgets'],

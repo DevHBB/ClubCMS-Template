@@ -191,6 +191,7 @@ body.adm{background:#f3f5f8;color:#0f172a}
 .admin-nav-item{position:relative;display:flex;align-items:center;gap:12px;padding:9px 12px;margin:1px 0;border-radius:10px;font-size:.88rem;font-weight:500;color:rgba(255,255,255,.66);text-decoration:none!important;transition:background .18s,color .18s}
 .admin-content .ic{display:inline-block;vertical-align:-3px;flex:none}
 .admin-content [style*="font-size:1.5rem"]>.ic,.admin-content [style*="font-size:2rem"]>.ic,.admin-content [style*="font-size:2.5rem"]>.ic,.admin-content [style*="font-size:3rem"]>.ic,.admin-content [style*="font-size:4rem"]>.ic{width:1em;height:1em;opacity:.8}
+.adm-nb{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#ef4444;color:#fff;font-style:normal;font-size:.7rem;font-weight:800;display:inline-grid;place-items:center;line-height:1}
 .admin-nav-item .ic{opacity:.75;transition:opacity .18s,transform .18s}
 .admin-nav-item:hover{background:rgba(255,255,255,.07);color:#fff!important}
 .admin-nav-item:hover .ic{opacity:1;transform:translateX(1px)}
@@ -242,6 +243,7 @@ $tabNow = $_GET['tab'] ?? '';
 $admMenu = [
   ['Général', true, [
     ['dashboard', '/admin', 'home', 'Tableau de bord', true],
+    ['essentiel', '/admin/essentiel', 'shield', "L'essentiel", Auth::isAdmin()],
     ['users', '/admin/users', 'users', 'Membres', Auth::isAdmin()],
     ['licences', '/admin/licences', 'file', 'Licences', true],
   ]],
@@ -266,6 +268,7 @@ $admMenu = [
     ['tombola', '/admin/tombola', 'ticket', 'Tombola', Auth::isAdmin()],
   ]],
   ['Communication', Auth::isAdmin(), [
+    ['social', '/admin/social', 'share', 'Réseaux sociaux', true],
     ['mails', '/admin/mails', 'template', 'Modèles emails', true],
     ['newsletter', '/admin/newsletter', 'send', 'Newsletter', true],
     ['popup', '/admin/popup', 'megaphone', 'Pop-up annonces', true],
@@ -277,6 +280,18 @@ $admMenu = [
     ['logs', '/admin/logs', 'list', 'Logs & Backups', true],
   ]],
 ];
+// Pastilles « à traiter » dans le menu
+$admBadges = [];
+try {
+    if (Auth::isAdmin()) {
+        $admBadges['users']   = (int)Database::scalar("SELECT COUNT(*) FROM cc_users WHERE status='pending' AND email_verified=1");
+        $admBadges['contact'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_contact_messages WHERE read_at IS NULL");
+        $admBadges['gallery'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_gallery_submissions WHERE status='pending'");
+        $admBadges['shop']    = (int)Database::scalar("SELECT COUNT(*) FROM cc_shop_orders WHERE status='pending'");
+    }
+    $admBadges['licences'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_users WHERE license_status='pending'");
+    $admBadges['planning'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_planning_bookings b JOIN cc_planning_slots s ON s.id=b.slot_id WHERE b.status='pending' AND s.date_end >= NOW()");
+} catch (Throwable $e) {}
 $isActive = function ($key) use ($section, $tabNow) {
     if ($key === 'pages:home') return $section === 'pages' && ($tabNow === '' || $tabNow === 'homepage');
     if ($key === 'pages:list') return ($section === 'pages' && $tabNow === 'pages') || $section === 'pageheaders';
@@ -296,8 +311,8 @@ $admLogo = Theme::navLogoUrl();
     <?php foreach ($admMenu as [$grp, $show, $items]): if (!$show) continue;
       $vis = array_filter($items, fn($i) => $i[4]); if (!$vis) continue; ?>
     <div class="admin-nav-group"><?=$grp?></div>
-    <?php foreach ($vis as [$key, $url, $ic, $label]): ?>
-    <a href="<?=u($url)?>" class="admin-nav-item<?=$isActive($key) ? ' active' : ''?>"><?=Theme::icon($ic, 18)?><span><?=$label?></span></a>
+    <?php foreach ($vis as [$key, $url, $ic, $label]): $nb = (int)($admBadges[$key] ?? 0); ?>
+    <a href="<?=u($url)?>" class="admin-nav-item<?=$isActive($key) ? ' active' : ''?>"><?=Theme::icon($ic, 18)?><span><?=$label?></span><?php if ($nb): ?><i class="adm-nb" aria-label="<?=$nb?> à traiter"><?=$nb > 99 ? '99+' : $nb?></i><?php endif; ?></a>
     <?php endforeach; endforeach; ?>
   </nav>
   <div class="admin-side-foot">

@@ -1,7 +1,7 @@
 <?php defined('CC_ROOT') || exit; // accès direct interdit
 Auth::require('superadmin');
 
-define('CC_LATEST_VERSION', '1.7.0');
+define('CC_LATEST_VERSION', '1.8.0');
 define('CC_GITHUB_REPO',    'DevHBB/CMS_Club');
 define('CC_GITHUB_API',     'https://api.github.com/repos/'.CC_GITHUB_REPO.'/releases/latest');
 define('CC_GITHUB_ZIP',     'https://github.com/'.CC_GITHUB_REPO.'/archive/refs/heads/main.zip');
@@ -27,6 +27,8 @@ function ccHttpGet(string $url, int $timeout=10): array {
             CURLOPT_TIMEOUT        => $timeout,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_MAXREDIRS      => 5,
+            CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS=> CURLPROTO_HTTPS,
             CURLOPT_USERAGENT      => 'ClubCMS-Updater/1.0',
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
@@ -63,6 +65,8 @@ function ccDownloadZip(string $url, string $dest, int $timeout=60): array {
             CURLOPT_TIMEOUT        => $timeout,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_MAXREDIRS      => 5,
+            CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS=> CURLPROTO_HTTPS,
             CURLOPT_USERAGENT      => 'ClubCMS-Updater/1.0',
             CURLOPT_SSL_VERIFYPEER => true,
         ]);
@@ -162,7 +166,13 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && Auth::verifyCsrf() && isset($_POST['r
         // Vérif prérequis
         if (!class_exists('ZipArchive')) throw new Exception("ZipArchive non disponible. Activez l'extension zip dans php.ini (extension=zip).");
 
-        $zipUrl = $_POST['zip_url'] ?? CC_GITHUB_ZIP;
+        $zipUrl = (string)($_POST['zip_url'] ?? CC_GITHUB_ZIP);
+        // Seule l'archive du dépôt officiel sur GitHub est acceptée (pas d'adresse interne ni d'autre site)
+        $zp = parse_url($zipUrl);
+        $repoOk = ($zp['scheme'] ?? '') === 'https' && empty($zp['user']) && empty($zp['port'])
+            && in_array(strtolower($zp['host'] ?? ''), ['github.com', 'api.github.com', 'codeload.github.com'], true)
+            && stripos((string)($zp['path'] ?? ''), '/' . CC_GITHUB_REPO . '/') !== false;
+        if (!$repoOk) $zipUrl = CC_GITHUB_ZIP;
         $tmpZip = sys_get_temp_dir().DIRECTORY_SEPARATOR.'clubcms_update_'.time().'.zip';
         $tmpDir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'clubcms_upd_'.time();
 

@@ -36,6 +36,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 if (isset($_GET['cancel2fa'])) unset($_SESSION['twofa']);
+// Messages de la connexion avec Google / Facebook / Discord
+if (!empty($_SESSION['oauth_error'])) { $error = (string)$_SESSION['oauth_error']; unset($_SESSION['oauth_error']); }
+$info = $info ?? '';
+if (!empty($_SESSION['oauth_msg'])) { $info = (string)$_SESSION['oauth_msg']; unset($_SESSION['oauth_msg']); }
+// Retour depuis une connexion Google... avec double authentification : le code a déjà été envoyé
+if (!$twofa && Auth::twoFaPending() && isset($_GET['return'])) $twofa = true;
 
 $club          = Config::get('club_name', 'Mon Club');
 $recaptchaSite = Config::get('recaptcha_site', '');
@@ -63,8 +69,8 @@ ob_start();
       <div class="alert alert-success">Mot de passe réinitialisé. Connectez-vous.</div>
     <?php endif; ?>
 
-    <?php if ($twofa && Auth::twoFaPending()): ?>
     <?php if ($info): ?><div class="alert alert-success"><?= Helpers::e($info) ?></div><?php endif; ?>
+    <?php if ($twofa && Auth::twoFaPending()): ?>
     <div style="text-align:center;margin-bottom:1rem">
       <div style="display:inline-grid;place-items:center;width:58px;height:58px;border-radius:16px;background:color-mix(in srgb,var(--color-primary,#e3122d) 12%,transparent);color:var(--color-primary,#e3122d);margin-bottom:.6rem"><?= Theme::icon('shield', 28) ?></div>
       <p style="margin:0;color:var(--color-muted)">Un code à 6 chiffres vient d'être envoyé à votre adresse email. Saisissez-le pour terminer la connexion.</p>
@@ -122,6 +128,7 @@ ob_start();
 
       <button type="submit" class="btn-submit">Se connecter</button>
     </form>
+    <?= class_exists('OAuth') ? OAuth::buttons($return) : '' ?>
     <?php endif; ?>
 
     <?php if (Config::get('allow_register', '1')): ?>

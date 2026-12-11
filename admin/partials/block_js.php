@@ -430,6 +430,13 @@ var beTemplates = {
       + '<div class="be-field"><label class="be-label">Nom evenement</label><input type="text" name="' + p + '[event_name]" class="be-input"></div>';
   },
 
+  social_feed: function(p) {
+    return '<div class="be-row"><div class="be-field"><label class="be-label">Titre de section</label><input type="text" name="' + p + '[title]" class="be-input" value="Suivez-nous"></div>'
+      + '<div class="be-field"><label class="be-label">Nombre de publications</label><input type="number" name="' + p + '[count]" class="be-input" value="6" min="2" max="12" style="max-width:80px"></div></div>'
+      + '<div class="be-field"><label class="be-label">Afficher</label><select name="' + p + '[network]" class="be-select"><option value="all">Facebook et Instagram</option><option value="fb">Facebook seulement</option><option value="ig">Instagram seulement</option></select></div>'
+      + '<p style="font-size:.78rem;color:#64748b;margin:.25rem 0 0">Les publications viennent de la page reliée dans Réseaux sociaux. Elles se mettent à jour toutes seules (toutes les 30 minutes).</p>';
+  },
+
   latest_articles: function(p) {
     return '<div class="be-row"><div class="be-field"><label class="be-label">Titre de section</label><input type="text" name="' + p + '[title]" class="be-input" value="Dernières actualités"></div>'
       + '<div class="be-field"><label class="be-label">Nombre d\'articles</label><input type="number" name="' + p + '[count]" class="be-input" value="3" min="1" max="9" style="max-width:80px"></div></div>'

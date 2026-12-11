@@ -1,0 +1,508 @@
+<?php defined('CC_ROOT') || exit; // accès direct interdit
+/**
+ * ClubCMS — Réseaux sociaux : publier sur Facebook / Instagram (posts, stories, reels),
+ * suivre les publications et commentaires, messages privés et réponses automatiques
+ */
+Auth::require('admin');
+
+$tab = in_array($_GET['tab'] ?? '', ['publier', 'news', 'publications', 'messages', 'auto', 'reglages'], true) ? $_GET['tab'] : 'publier';
+$socialDir = CC_ROOT . '/assets/uploads/social';
+
+/** Prépare une image pour Instagram (JPEG, 1440 px max) ; renvoie son adresse publique */
+$toJpeg = function (string $src) use ($socialDir): ?string {
+    if (!is_file($src)) return null;
+    @mkdir($socialDir, 0755, true); Helpers::protectUploadDir($socialDir);
+    $info = @getimagesize($src); if (!$info) return null;
+    $im = match ($info[2]) { IMAGETYPE_JPEG => @imagecreatefromjpeg($src), IMAGETYPE_PNG => @imagecreatefrompng($src), IMAGETYPE_WEBP => @imagecreatefromwebp($src), IMAGETYPE_GIF => @imagecreatefromgif($src), default => false };
+    if (!$im) return null;
+    $w = imagesx($im); $h = imagesy($im); $max = 1440;
+    if ($w > $max || $h > $max) { $r = min($max / $w, $max / $h); $nw = (int)($w * $r); $nh = (int)($h * $r); $t = imagecreatetruecolor($nw, $nh); imagecopyresampled($t, $im, 0, 0, 0, 0, $nw, $nh, $w, $h); imagedestroy($im); $im = $t; $w = $nw; $h = $nh; }
+    $bg = imagecreatetruecolor($w, $h); imagefill($bg, 0, 0, imagecolorallocate($bg, 255, 255, 255)); imagecopy($bg, $im, 0, 0, 0, 0, $w, $h);
+    $name = 'post_' . date('Ymd') . '_' . bin2hex(random_bytes(8)) . '.jpg';
+    imagejpeg($bg, $socialDir . '/' . $name, 88); imagedestroy($bg); imagedestroy($im);
+    return Seo::origin() . asset('assets/uploads/social/' . $name);
+};
+
+// ── Réglages de l'appli Meta ───────────────────────────────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['meta_app_save'])) {
+    $id = preg_replace('/[^0-9]/', '', (string)($_POST['meta_app_id'] ?? ''));
+    $sec = preg_replace('/[^A-Za-z0-9]/', '', (string)($_POST['meta_app_secret'] ?? ''));
+    Config::set('meta_app_id', $id, 'social');
+    if ($sec !== '') Config::set('meta_app_secret', $sec, 'social');
+    adminFlash('success', 'Appli Meta enregistrée.');
+    Helpers::redirect(u('/admin/social?tab=reglages'));
+}
+if (isset($_GET['connect']) && Meta::appReady()) { header('Location: ' . Meta::connectUrl()); exit; }
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['meta_disconnect'])) { Meta::disconnect(); adminFlash('success', 'Page déconnectée.'); Helpers::redirect(u('/admin/social?tab=reglages')); }
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['meta_choose']) && !empty($_SESSION['meta_pages'])) {
+    foreach ($_SESSION['meta_pages'] as $pg) if ($pg['id'] === (string)$_POST['meta_choose']) { Meta::choosePage($pg); adminFlash('success', 'Page « ' . $pg['name'] . ' » connectée.'); }
+    unset($_SESSION['meta_pages']);
+    Helpers::redirect(u('/admin/social'));
+}
+
+// ── Publier ────────────────────────────────────────────────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['publish'])) {
+    @set_time_limit(180);
+    $kind = in_array($_POST['kind'] ?? '', ['post', 'story', 'reel'], true) ? $_POST['kind'] : 'post';
+    $wanted  = (array)($_POST['targets'] ?? []);
+    $toSite  = in_array('site', $wanted, true) && $kind !== 'story'; // une story dure 24 h : pas de news
+    $targets = Meta::connected() ? array_values(array_intersect($wanted, ['fb', 'ig'])) : [];
+    $text = trim(mb_substr((string)($_POST['text'] ?? ''), 0, 2200));
+    $link = ''; $images = []; $video = '';
+    // Article du site partagé
+    if (($aid = (int)($_POST['article_id'] ?? 0)) && ($art = Database::one("SELECT slug, cover FROM cc_articles WHERE id=? AND published=1", [$aid]))) {
+        $link = Seo::origin() . u('/actualites/' . $art['slug']);
+        if ($art['cover'] && preg_match('~^assets/uploads/[\w/.\-]+$~', $art['cover']) && ($j = $toJpeg(CC_ROOT . '/' . $art['cover']))) $images[] = $j;
+    }
+    // Photos envoyées
+    if (!empty($_FILES['photos']['name'][0])) {
+        foreach ($_FILES['photos']['tmp_name'] as $i => $tmp) {
+            if (($_FILES['photos']['error'][$i] ?? 4) !== UPLOAD_ERR_OK || count($images) >= 10) continue;
+            $up = Helpers::uploadImage(['name' => $_FILES['photos']['name'][$i], 'type' => $_FILES['photos']['type'][$i], 'tmp_name' => $tmp, 'error' => 0, 'size' => $_FILES['photos']['size'][$i]], $socialDir, 15);
+            if ($up['success'] && ($j = $toJpeg($socialDir . '/' . $up['filename']))) { $images[] = $j; @unlink($socialDir . '/' . $up['filename']); }
+        }
+    }
+    // Vidéo (reel / story vidéo)
+    if (!empty($_FILES['video']['tmp_name']) && ($_FILES['video']['error'] ?? 4) === UPLOAD_ERR_OK) {
+        $fi = finfo_open(FILEINFO_MIME_TYPE); $mime = finfo_file($fi, $_FILES['video']['tmp_name']); finfo_close($fi);
+        if (in_array($mime, ['video/mp4', 'video/quicktime'], true) && $_FILES['video']['size'] <= 300 * 1048576) {
+            @mkdir($socialDir, 0755, true); Helpers::protectUploadDir($socialDir);
+            $vn = 'video_' . date('Ymd') . '_' . bin2hex(random_bytes(8)) . ($mime === 'video/mp4' ? '.mp4' : '.mov');
+            if (move_uploaded_file($_FILES['video']['tmp_name'], $socialDir . '/' . $vn)) $video = Seo::origin() . asset('assets/uploads/social/' . $vn);
+        }
+    }
+    if (!$targets && !$toSite) adminFlash('error', 'Cochez au moins un endroit où publier (Facebook, Instagram ou le site).');
+    elseif ($text === '' && !$images && $video === '') adminFlash('error', 'Écrivez un texte ou ajoutez une photo.');
+    else {
+        $res = $targets ? Meta::publish($targets, $kind, $text, $images, $video, $link) : [];
+        if ($toSite) {
+            // News de l'accueil : mêmes texte et photo, avec les liens vers Facebook / Instagram
+            $local = fn(string $url) => preg_match('~/(assets/uploads/social/[\w.\-]+)$~', $url, $mm) ? $mm[1] : null;
+            $ids = [];
+            if (!empty($res['fb']['ok']) && !empty($res['fb']['id'])) $ids['fb'] = $res['fb']['id'];
+            if (!empty($res['ig']['ok']) && !empty($res['ig']['id'])) { $ids['ig'] = $res['ig']['id']; $ids['ig_url'] = Meta::igPermalink((string)$res['ig']['id']); }
+            News::create($text, $images ? $local($images[0]) : null, $video !== '' ? $local($video) : null, $link ?: null, $ids);
+            $res['site'] = ['ok' => true, 'msg' => 'Publié en news sur l\'accueil du site'];
+        }
+        $okMsgs = array_column(array_filter($res, fn($r) => $r['ok']), 'msg');
+        $koMsgs = array_column(array_filter($res, fn($r) => !$r['ok']), 'msg');
+        if (class_exists('ActivityLog')) ActivityLog::log('social_publish', 'social', 0, ['kind' => $kind, 'targets' => implode(',', $targets) . ($toSite ? ',site' : '')]);
+        adminFlash($koMsgs ? ($okMsgs ? 'warning' : 'error') : 'success', implode(' - ', array_merge($okMsgs, $koMsgs)));
+    }
+    Helpers::redirect(u('/admin/social?tab=publier'));
+}
+
+// ── Commentaires / messages (appels AJAX) ──────────────────────
+if (isset($_GET['comments']) && Meta::connected()) {
+    [$net, $pid] = array_pad(explode(':', (string)$_GET['comments'], 2), 2, '');
+    try { Helpers::json(['ok' => true, 'items' => Meta::comments($net === 'ig' ? 'ig' : 'fb', $pid)]); } catch (Throwable $e) { Helpers::json(['ok' => false, 'error' => Meta::human($e->getMessage())]); }
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reply_comment']) && Meta::connected()) {
+    try { Meta::replyComment(($_POST['net'] ?? '') === 'ig' ? 'ig' : 'fb', (string)$_POST['reply_comment'], trim(mb_substr((string)($_POST['text'] ?? ''), 0, 2000))); Helpers::json(['ok' => true]); }
+    catch (Throwable $e) { Helpers::json(['ok' => false, 'error' => Meta::human($e->getMessage())]); }
+}
+if (isset($_GET['thread']) && Meta::connected()) {
+    try { Helpers::json(['ok' => true, 'me' => [Meta::pageId(), Meta::igId()], 'items' => Meta::thread((string)$_GET['thread'])]); } catch (Throwable $e) { Helpers::json(['ok' => false, 'error' => Meta::human($e->getMessage())]); }
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_dm']) && Meta::connected()) {
+    try { Meta::sendMessage((string)$_POST['send_dm'], trim((string)($_POST['text'] ?? ''))); Helpers::json(['ok' => true]); }
+    catch (Throwable $e) { Helpers::json(['ok' => false, 'error' => Meta::human($e->getMessage())]); }
+}
+
+// ── News du site ───────────────────────────────────────────────
+if (isset($_GET['reach'])) {
+    $keys = array_filter(explode(',', (string)$_GET['reach']), fn($k) => preg_match('/^(fb|ig):[0-9_]{1,60}$/', $k));
+    Helpers::json(['ok' => true, 'items' => Meta::connected() ? Meta::reach(array_values($keys)) : []]);
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['news_act'], $_POST['news_id'])) {
+    $nid = (int)$_POST['news_id'];
+    $row = Database::one("SELECT * FROM cc_news WHERE id=?", [$nid]);
+    if ($row) {
+        if ($_POST['news_act'] === 'hide') Database::run("UPDATE cc_news SET hidden=1 WHERE id=?", [$nid]);
+        elseif ($_POST['news_act'] === 'show') Database::run("UPDATE cc_news SET hidden=0 WHERE id=?", [$nid]);
+        elseif ($_POST['news_act'] === 'delete') {
+            // On garde la ligne (masquée et vidée) si elle vient de Facebook/Instagram : sinon l'import la recréerait
+            foreach (['image', 'video'] as $f) if ($row[$f] && preg_match('~^assets/uploads/(news|social)/[\w.\-]+$~', $row[$f])) @unlink(CC_ROOT . '/' . $row[$f]);
+            if ($row['fb_id'] || $row['ig_id']) Database::run("UPDATE cc_news SET hidden=2, text='', image=NULL, video=NULL WHERE id=?", [$nid]);
+            else Database::run("DELETE FROM cc_news WHERE id=?", [$nid]);
+        }
+    }
+    Helpers::redirect(u('/admin/social?tab=news'));
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['news_settings'])) {
+    Config::set('home_news_on', isset($_POST['home_news_on']) ? '1' : '0', 'social');
+    Config::set('home_news_title', trim(mb_substr(Helpers::sanitize((string)($_POST['home_news_title'] ?? '')), 0, 80)), 'social');
+    Config::set('home_news_count', (string)max(2, min(12, (int)($_POST['home_news_count'] ?? 6))), 'social');
+    Config::set('home_news_pos', ($_POST['home_news_pos'] ?? '') === 'bottom' ? 'bottom' : 'top', 'social');
+    $imp = isset($_POST['news_import_on']);
+    if ($imp && !News::importOn()) Config::set('news_since', (string)(time() - 30 * 86400), 'social');
+    Config::set('news_import_on', $imp ? '1' : '0', 'social');
+    $src = array_values(array_intersect((array)($_POST['news_sources'] ?? []), ['fb', 'ig']));
+    Config::set('news_sources', implode(',', $src ?: ['fb', 'ig']), 'social');
+    adminFlash('success', 'Réglages des news enregistrés.');
+    Helpers::redirect(u('/admin/social?tab=news'));
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['news_sync'])) {
+    try { $n = News::sync(); adminFlash('success', $n ? "$n nouvelle(s) news ajoutée(s)." : 'Aucune nouvelle publication à ajouter.'); }
+    catch (Throwable $e) { adminFlash('error', Meta::human($e->getMessage())); }
+    Helpers::redirect(u('/admin/social?tab=news'));
+}
+
+// ── Réponses automatiques ──────────────────────────────────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_auto'])) {
+    Config::set('meta_auto_on', isset($_POST['meta_auto_on']) ? '1' : '0', 'social');
+    Config::set('meta_auto_welcome', trim(mb_substr(Helpers::sanitize((string)($_POST['welcome'] ?? '')), 0, 1000)), 'social');
+    $rules = [];
+    foreach ((array)($_POST['rule_keys'] ?? []) as $i => $k) {
+        $k = trim(mb_substr(Helpers::sanitize((string)$k), 0, 200)); $r = trim(mb_substr(Helpers::sanitize((string)($_POST['rule_reply'][$i] ?? '')), 0, 1000));
+        if ($k !== '' && $r !== '') $rules[] = ['keys' => $k, 'reply' => $r];
+    }
+    Config::set('meta_auto_rules', json_encode(array_slice($rules, 0, 30), JSON_UNESCAPED_UNICODE), 'social');
+    adminFlash('success', 'Réponses automatiques enregistrées.');
+    Helpers::redirect(u('/admin/social?tab=auto'));
+}
+
+$pageTitle = 'Réseaux sociaux';
+ob_start(); ?>
+<div class="page-head">
+  <div><h1>Réseaux sociaux</h1><p style="margin:.25rem 0 0;color:#64748b">Facebook, Instagram et Messenger sans quitter le site.</p></div>
+</div>
+
+<?php if (!empty($_SESSION['meta_pages'])): ?>
+<div class="so-card"><h2>Quelle page voulez-vous relier au site ?</h2>
+  <form method="post" class="so-pages"><?=Auth::csrfField()?>
+  <?php foreach ($_SESSION['meta_pages'] as $pg): ?><button type="submit" name="meta_choose" value="<?=Helpers::e($pg['id'])?>" class="so-page"><b><?=Helpers::e($pg['name'])?></b><span><?=$pg['ig_user'] ? 'Instagram : @' . Helpers::e($pg['ig_user']) : 'Pas de compte Instagram relié'?></span></button><?php endforeach; ?>
+  </form></div>
+<?php endif; ?>
+
+<div class="so-accounts">
+  <div class="so-acc"><span class="so-lg" style="background:#1877f2"><?=OAuth::logo('facebook', 26)?></span><div><b>Page Facebook</b><span><?=Meta::connected() ? Helpers::e(Meta::pageName()) : 'Non connectée'?></span></div><em class="<?=Meta::connected() ? 'ok' : ''?>"><?=Meta::connected() ? 'Connectée' : 'À connecter'?></em></div>
+  <div class="so-acc"><span class="so-lg so-ig"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="#fff" stroke="none"/></svg></span><div><b>Instagram</b><span><?=Meta::igName() ? '@' . Helpers::e(Meta::igName()) : (Meta::connected() ? 'Aucun compte pro relié à la page' : 'Non connecté')?></span></div><em class="<?=Meta::igId() ? 'ok' : ''?>"><?=Meta::igId() ? 'Connecté' : 'À connecter'?></em></div>
+</div>
+
+<div class="so-tabs">
+  <?php foreach (['publier' => 'Publier', 'news' => 'News du site', 'publications' => 'Publications et commentaires', 'messages' => 'Messages', 'auto' => 'Réponses automatiques', 'reglages' => 'Connexion'] as $tk => $tl): ?>
+  <a href="<?=u('/admin/social?tab=' . $tk)?>" class="<?=$tab === $tk ? 'on' : ''?>"><?=$tl?></a>
+  <?php endforeach; ?>
+</div>
+
+<?php if (!in_array($tab, ['reglages', 'publier', 'news'], true) && !Meta::connected()): ?>
+<div class="so-card so-empty"><?=Theme::icon('share', 34)?><p>Connectez d'abord la page Facebook du club (et son compte Instagram) dans l'onglet « Connexion ».</p><a href="<?=u('/admin/social?tab=reglages')?>" class="btn btn-primary">Connecter</a></div>
+
+<?php elseif ($tab === 'publier'):
+  $arts = Database::all("SELECT id, title, excerpt FROM cc_articles WHERE type='article' AND published=1 ORDER BY created_at DESC LIMIT 20"); ?>
+<form method="post" enctype="multipart/form-data" class="so-card so-comp" id="so-comp">
+  <?=Auth::csrfField()?>
+  <div class="so-kinds">
+    <?php foreach (['post' => ['Publication', 'Texte, photo ou plusieurs photos'], 'story' => ['Story', 'Photo ou vidéo verticale, visible 24 h'], 'reel' => ['Reel / vidéo', 'Vidéo verticale, jusqu\'à 90 s']] as $kk => [$kt, $kd]): ?>
+    <label class="so-kind"><input type="radio" name="kind" value="<?=$kk?>" <?=$kk === 'post' ? 'checked' : ''?>><b><?=$kt?></b><span><?=$kd?></span></label>
+    <?php endforeach; ?>
+  </div>
+  <div class="so-grid">
+    <div>
+      <label class="so-lbl">Partager un article du site (facultatif)</label>
+      <select name="article_id" id="so-art"><option value="">Aucun</option><?php foreach ($arts as $a): ?><option value="<?=(int)$a['id']?>" <?=(int)($_GET['article'] ?? 0) === (int)$a['id'] ? 'selected' : ''?> data-t="<?=Helpers::e($a['title'] . ($a['excerpt'] ? "\n\n" . strip_tags($a['excerpt']) : ''))?>"><?=Helpers::e($a['title'])?></option><?php endforeach; ?></select>
+      <label class="so-lbl so-txt">Texte</label>
+      <textarea name="text" id="so-text" rows="6" maxlength="2200" placeholder="Écrivez votre message…"></textarea>
+      <div class="so-count"><span id="so-n">0</span> / 2200</div>
+    </div>
+    <div>
+      <label class="so-lbl so-ph">Photos (jusqu'à 10)</label>
+      <label class="so-drop so-ph"><input type="file" name="photos[]" accept="image/jpeg,image/png,image/webp" multiple id="so-photos"><?=Theme::icon('image', 26)?><b>Choisir des photos</b><span>JPG, PNG ou WEBP</span></label>
+      <div class="so-thumbs" id="so-thumbs"></div>
+      <label class="so-lbl so-vd">Vidéo</label>
+      <label class="so-drop so-vd"><input type="file" name="video" accept="video/mp4,video/quicktime" id="so-video"><?=Theme::icon('video', 26)?><b>Choisir une vidéo</b><span>MP4 ou MOV, format vertical conseillé</span></label>
+    </div>
+  </div>
+  <div class="so-foot">
+    <div class="so-where">
+      <label class="so-chk <?=Meta::connected() ? '' : 'dis'?>"><input type="checkbox" name="targets[]" value="fb" <?=Meta::connected() ? 'checked' : 'disabled'?>><?=OAuth::logo('facebook', 16)?> Facebook</label>
+      <label class="so-chk <?=Meta::igId() ? '' : 'dis'?>"><input type="checkbox" name="targets[]" value="ig" <?=Meta::igId() ? 'checked' : 'disabled'?>><span class="so-ig so-ig-s"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="#fff" stroke="none"/></svg></span> Instagram</label>
+      <label class="so-chk so-site"><input type="checkbox" name="targets[]" value="site" checked><?=Theme::icon('home', 16)?> Le site (news de l'accueil)</label>
+    </div>
+    <button type="submit" name="publish" value="1" class="btn btn-primary so-go" id="so-go"><?=Theme::icon('send', 18)?> Publier maintenant</button>
+  </div>
+  <?php if (!Meta::connected()): ?><p class="so-hint"><?=Theme::icon('info', 15)?> Facebook et Instagram ne sont pas encore reliés (onglet « Connexion ») : vous pouvez déjà publier des news sur le site.</p><?php endif; ?>
+  <p class="so-hint"><?=Theme::icon('info', 15)?> Instagram exige au moins une photo ou une vidéo. Les fichiers sont envoyés depuis le site : il doit être en ligne (pas sur un ordinateur).</p>
+</form>
+
+<?php elseif ($tab === 'news'):
+  $news = Database::all("SELECT * FROM cc_news WHERE hidden<2 ORDER BY published_at DESC LIMIT 60");
+  $srcs = News::sources(); ?>
+<div class="so-card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.3rem"><h2 style="margin:0">News affichées sur l'accueil</h2>
+    <a href="<?=u('/admin/social?tab=publier')?>" class="btn btn-primary btn-sm"><?=Theme::icon('plus', 15)?> Nouvelle news</a></div>
+  <p class="so-sub">Les petites nouvelles du club, en plus des articles. Cochez « Le site » dans « Publier » pour en ajouter une.</p>
+  <?php if (!$news): ?><p style="color:#94a3b8">Aucune news pour le moment.</p><?php endif; ?>
+  <?php foreach ($news as $nw): ?>
+  <div class="so-post <?=$nw['hidden'] ? 'so-off' : ''?>">
+    <?php if ($nw['image']): ?><img src="<?=Helpers::e(asset($nw['image']))?>" alt="" loading="lazy"><?php else: ?><span class="so-noimg"><?=Theme::icon($nw['video'] ? 'video' : 'news', 22)?></span><?php endif; ?>
+    <div class="so-pb">
+      <span class="so-net site">Site</span><?php if ($nw['fb_id']): ?> <span class="so-net fb">Facebook</span><?php endif; ?><?php if ($nw['ig_id']): ?> <span class="so-net ig">Instagram</span><?php endif; ?>
+      <?php if ($nw['hidden']): ?> <span class="so-net off">Masquée</span><?php endif; ?>
+      <small><?=Helpers::e(Helpers::dateTimeFormat($nw['published_at']))?></small>
+      <p><?=Helpers::e(mb_strimwidth((string)$nw['text'], 0, 220, '…'))?></p>
+      <div class="so-stats">
+        <?php if ($nw['fb_id']): ?><span class="so-reach" data-reach="fb:<?=Helpers::e($nw['fb_id'])?>"><?=Theme::icon('users', 15)?> <i>…</i> sur Facebook</span><?php endif; ?>
+        <?php if ($nw['ig_id']): ?><span class="so-reach" data-reach="ig:<?=Helpers::e($nw['ig_id'])?>"><?=Theme::icon('users', 15)?> <i>…</i> sur Instagram</span><?php endif; ?>
+        <form method="post" style="display:inline"><?=Auth::csrfField()?><input type="hidden" name="news_id" value="<?=(int)$nw['id']?>">
+          <button type="submit" name="news_act" value="<?=$nw['hidden'] ? 'show' : 'hide'?>" class="so-cbtn"><?=Theme::icon($nw['hidden'] ? 'eye' : 'eye-off', 15)?> <?=$nw['hidden'] ? 'Afficher' : 'Masquer'?></button></form>
+        <form method="post" style="display:inline" class="so-del"><?=Auth::csrfField()?><input type="hidden" name="news_id" value="<?=(int)$nw['id']?>">
+          <button type="submit" name="news_act" value="delete" class="so-cbtn so-danger"><?=Theme::icon('trash', 15)?> Supprimer</button></form>
+      </div>
+    </div>
+  </div>
+  <?php endforeach; ?>
+</div>
+
+<form method="post" class="so-card"><?=Auth::csrfField()?>
+  <h2>Réglages</h2>
+  <label class="so-row"><span><b>Afficher les news sur l'accueil</b><small>Une rangée de cartes avec photo, texte et liens vers Facebook / Instagram.</small></span><input type="checkbox" name="home_news_on" class="ess-sw" <?=News::homeOn() ? 'checked' : ''?>></label>
+  <div class="so-grid2">
+    <label class="so-f">Titre de la rangée<input type="text" name="home_news_title" maxlength="80" value="<?=Helpers::e(Config::get('home_news_title', ''))?>" placeholder="Les news du club"></label>
+    <label class="so-f">Nombre de news affichées<select name="home_news_count"><?php foreach ([3, 4, 6, 8, 9, 12] as $c): ?><option value="<?=$c?>" <?=(int)Config::get('home_news_count', 6) === $c ? 'selected' : ''?>><?=$c?></option><?php endforeach; ?></select></label>
+    <label class="so-f">Place sur l'accueil<select name="home_news_pos"><option value="top">En haut (sous la bannière)</option><option value="bottom" <?=Config::get('home_news_pos', 'top') === 'bottom' ? 'selected' : ''?>>En bas de la page</option></select></label>
+  </div>
+  <label class="so-row"><span><b>Ajouter aussi les publications faites directement sur Facebook / Instagram</b><small>Ce que vous publiez depuis l'appli Facebook ou Instagram apparaît tout seul sur le site (une seule news si c'est publié sur les deux).<?=Meta::connected() ? '' : ' Nécessite de connecter la page (onglet « Connexion »).'?></small></span><input type="checkbox" name="news_import_on" class="ess-sw" <?=News::importOn() ? 'checked' : ''?> <?=Meta::connected() ? '' : 'disabled'?>></label>
+  <div class="so-where" style="margin:.2rem 0 .4rem">
+    <label class="so-chk"><input type="checkbox" name="news_sources[]" value="fb" <?=in_array('fb', $srcs, true) ? 'checked' : ''?>><?=OAuth::logo('facebook', 16)?> Depuis Facebook</label>
+    <label class="so-chk"><input type="checkbox" name="news_sources[]" value="ig" <?=in_array('ig', $srcs, true) ? 'checked' : ''?>><span class="so-ig so-ig-s"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="#fff" stroke="none"/></svg></span> Depuis Instagram</label>
+  </div>
+  <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.8rem">
+    <button type="submit" name="news_settings" value="1" class="btn btn-primary">Enregistrer</button>
+    <?php if (News::importOn() && Meta::connected()): ?><button type="submit" name="news_sync" value="1" class="btn btn-ghost"><?=Theme::icon('refresh', 15)?> Récupérer maintenant</button><?php endif; ?>
+  </div>
+</form>
+
+<?php elseif ($tab === 'publications'):
+  $posts = []; $err = '';
+  try { $posts = Meta::recent(20, !isset($_GET['refresh'])); } catch (Throwable $e) { $err = Meta::human($e->getMessage()); } ?>
+<div class="so-card">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem"><h2 style="margin:0">Dernières publications</h2><a href="<?=u('/admin/social?tab=publications&refresh=1')?>" class="btn btn-ghost btn-sm"><?=Theme::icon('refresh', 15)?> Actualiser</a></div>
+  <?php if ($err): ?><p class="so-err"><?=Helpers::e($err)?></p><?php endif; ?>
+  <?php if (!$posts): ?><p style="color:#94a3b8">Aucune publication pour le moment.</p><?php endif; ?>
+  <?php foreach ($posts as $p): ?>
+  <div class="so-post">
+    <?php if ($p['img']): ?><img src="<?=Helpers::e($p['img'])?>" alt="" loading="lazy" referrerpolicy="no-referrer"><?php else: ?><span class="so-noimg"><?=Theme::icon('news', 22)?></span><?php endif; ?>
+    <div class="so-pb">
+      <span class="so-net <?=$p['net']?>"><?=$p['net'] === 'ig' ? 'Instagram' : 'Facebook'?></span> <small><?=Helpers::e(Helpers::dateTimeFormat(date('Y-m-d H:i:s', $p['time'])))?></small>
+      <p><?=Helpers::e(mb_strimwidth($p['text'], 0, 220, '…'))?></p>
+      <div class="so-stats"><span class="so-reach" data-reach="<?=Helpers::e($p['net'] . ':' . $p['id'])?>"><?=Theme::icon('users', 15)?> <i>…</i> personnes touchées</span><span><?=Theme::icon('heart', 15)?> <?=$p['likes']?></span>
+        <button type="button" class="so-cbtn" data-c="<?=Helpers::e($p['net'] . ':' . $p['id'])?>"><?=Theme::icon('chat', 15)?> <?=$p['comments']?> commentaire<?=$p['comments'] > 1 ? 's' : ''?></button>
+        <?php if ($p['url']): ?><a href="<?=Helpers::e($p['url'])?>" target="_blank" rel="noopener"><?=Theme::icon('external', 15)?> Voir</a><?php endif; ?></div>
+      <div class="so-comments" hidden></div>
+    </div>
+  </div>
+  <?php endforeach; ?>
+</div>
+
+<?php elseif ($tab === 'messages'):
+  $plat = ($_GET['p'] ?? '') === 'instagram' ? 'instagram' : 'messenger';
+  $convs = []; $err = '';
+  try { $convs = Meta::conversations($plat); } catch (Throwable $e) { $err = Meta::human($e->getMessage()); } ?>
+<div class="so-card">
+  <div class="so-plat"><a href="<?=u('/admin/social?tab=messages')?>" class="<?=$plat === 'messenger' ? 'on' : ''?>">Messenger</a><a href="<?=u('/admin/social?tab=messages&p=instagram')?>" class="<?=$plat === 'instagram' ? 'on' : ''?>">Instagram</a>
+    <a class="so-ext" href="https://business.facebook.com/latest/inbox" target="_blank" rel="noopener"><?=Theme::icon('external', 15)?> Boîte de réception Meta</a></div>
+  <?php if ($err): ?><p class="so-err"><?=Helpers::e($err)?></p><?php endif; ?>
+  <div class="so-inbox">
+    <div class="so-list">
+      <?php if (!$convs && !$err): ?><p style="color:#94a3b8;padding:1rem">Aucune conversation.</p><?php endif; ?>
+      <?php foreach ($convs as $c): ?>
+      <button type="button" class="so-conv" data-id="<?=Helpers::e($c['id'])?>" data-uid="<?=Helpers::e($c['uid'])?>" data-who="<?=Helpers::e($c['who'])?>"><b><?=Helpers::e($c['who'])?></b><span><?=$c['mine'] ? 'Vous : ' : ''?><?=Helpers::e(mb_strimwidth($c['last'], 0, 70, '…'))?></span><small><?=Helpers::e(Helpers::dateTimeFormat(date('Y-m-d H:i:s', $c['time'])))?></small></button>
+      <?php endforeach; ?>
+    </div>
+    <div class="so-thread" id="so-thread"><p class="so-pick">Choisissez une conversation.</p></div>
+  </div>
+  <p class="so-hint"><?=Theme::icon('info', 15)?> Meta autorise une réponse jusqu'à 24 h après le dernier message reçu. Pour voir les messages de tout le monde (et pas seulement des administrateurs de l'appli), l'appli Meta doit être validée par Meta (onglet Connexion, étape 5).</p>
+</div>
+
+<?php elseif ($tab === 'auto'):
+  $rules = json_decode((string)Config::get('meta_auto_rules', '[]'), true) ?: []; ?>
+<form method="post" class="so-card">
+  <?=Auth::csrfField()?>
+  <h2>Réponses automatiques (Messenger et Instagram)</h2>
+  <label class="so-row"><span><b>Répondre automatiquement aux messages</b><small>Le site répond tout seul, même la nuit.</small></span><input type="checkbox" name="meta_auto_on" class="ess-sw" <?=Config::get('meta_auto_on', '0') === '1' ? 'checked' : ''?>></label>
+  <label class="so-lbl">Message d'accueil (envoyé une fois par jour à chaque personne qui écrit)</label>
+  <textarea name="welcome" rows="3" maxlength="1000" placeholder="Bonjour et merci pour votre message ! Un membre du bureau vous répond très vite. Horaires et réservations : motoclubcabannais.fr"><?=Helpers::e(Config::get('meta_auto_welcome', ''))?></textarea>
+  <label class="so-lbl" style="margin-top:1rem">Réponses selon les mots du message</label>
+  <div id="so-rules">
+    <?php foreach (array_merge($rules, [['keys' => '', 'reply' => '']]) as $r): ?>
+    <div class="so-rule"><input type="text" name="rule_keys[]" value="<?=Helpers::e($r['keys'])?>" placeholder="Mots-clés : horaires, ouvert, roulage"><textarea name="rule_reply[]" rows="2" placeholder="Réponse envoyée"><?=Helpers::e($r['reply'])?></textarea></div>
+    <?php endforeach; ?>
+  </div>
+  <button type="button" class="btn btn-ghost btn-sm" id="so-add-rule">+ Ajouter une réponse</button>
+  <div style="display:flex;justify-content:flex-end;margin-top:1rem"><button type="submit" name="save_auto" value="1" class="btn btn-primary">Enregistrer</button></div>
+  <p class="so-hint"><?=Theme::icon('info', 15)?> Nécessite l'adresse de notification réglée dans l'onglet Connexion (étape 4).</p>
+</form>
+
+<?php else: /* Connexion */ ?>
+<div class="so-card">
+  <h2>Relier Facebook et Instagram au site</h2>
+  <p style="color:#64748b;margin-top:0">À faire une seule fois, avec le compte Facebook qui gère la page du club (environ 15 minutes).</p>
+  <ol class="ess-steps so-steps">
+    <li><b>Instagram en compte professionnel</b> : dans l'appli Instagram, Paramètres › Type de compte › <b>Passer à un compte professionnel</b>, puis reliez-le à la page Facebook du club.</li>
+    <li><b>Créer l'appli Meta</b> sur <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener">developers.facebook.com</a> : Créer une appli › type <b>Entreprise</b>. Ajoutez les produits <b>Facebook Login for Business</b>, <b>Instagram</b> et <b>Messenger</b>. Si vous avez déjà créé une appli pour « Se connecter avec Facebook », vous pouvez réutiliser la même.</li>
+    <li>Dans <b>Facebook Login › Paramètres</b>, ajoutez cette adresse aux <b>URI de redirection OAuth valides</b> : <code class="ess-copy"><?=Helpers::e(Meta::redirectUri())?></code><br>Puis copiez l'<b>ID</b> et la <b>clé secrète</b> (Paramètres › Général) ici :
+      <form method="post" class="ess-oform" style="margin-top:.6rem" autocomplete="off"><?=Auth::csrfField()?>
+        <label>ID de l'appli<input type="text" name="meta_app_id" value="<?=Helpers::e(Config::get('meta_app_id', ''))?>" placeholder="<?=Helpers::e(Config::get('oauth_facebook_id', ''))?>"></label>
+        <label>Clé secrète<input type="password" name="meta_app_secret" autocomplete="new-password" placeholder="<?=Meta::appReady() ? '•••••••• (inchangé si vide)' : ''?>"></label>
+        <div class="ess-oact"><span></span><button type="submit" name="meta_app_save" value="1" class="btn btn-primary">Enregistrer</button></div>
+      </form></li>
+    <li><b>Messages et réponses automatiques</b> (facultatif) : dans <b>Messenger › Paramètres › Webhooks</b>, et dans <b>Instagram › Webhooks</b>, indiquez l'adresse <code class="ess-copy"><?=Helpers::e(Meta::webhookUrl())?></code> et le code de vérification <code class="ess-copy"><?=Helpers::e(Meta::verifyToken())?></code>, puis cochez <b>messages</b>.</li>
+    <li><b>Validation par Meta</b> : tant que l'appli est « en développement », tout fonctionne pour les administrateurs de l'appli (publier, commentaires). Pour lire et répondre aux messages de <b>tout le monde</b>, demandez dans <b>Examen de l'appli</b> l'accès avancé à <em>pages_messaging</em> et <em>instagram_manage_messages</em> (Meta demande la vérification de l'association).</li>
+  </ol>
+  <div class="so-connect">
+    <?php if (!Meta::appReady()): ?>
+      <span class="so-err" style="margin:0">Enregistrez d'abord l'ID et la clé secrète (étape 3).</span>
+    <?php else: ?>
+      <a href="<?=u('/admin/social?connect=1')?>" class="btn btn-primary so-go"><?=OAuth::logo('facebook', 18)?> <?=Meta::connected() ? 'Reconnecter la page' : 'Connecter ma page Facebook'?></a>
+      <?php if (Meta::connected()): ?><form method="post" style="margin:0" onsubmit="return confirm('Déconnecter la page du site ?')"><?=Auth::csrfField()?><button type="submit" name="meta_disconnect" value="1" class="btn btn-ghost">Déconnecter</button></form><?php endif; ?>
+    <?php endif; ?>
+  </div>
+</div>
+<?php endif; ?>
+
+<style>
+.so-card{background:#fff;border:1px solid #e5e9f0;border-radius:20px;padding:1.3rem 1.4rem;margin-bottom:1.1rem}
+.so-card h2{font-size:1.15rem;margin:0 0 .8rem}
+.so-accounts{display:grid;grid-template-columns:1fr 1fr;gap:.9rem;margin:0 0 1rem}
+.so-acc{display:flex;align-items:center;gap:.8rem;background:#fff;border:1px solid #e5e9f0;border-radius:18px;padding:.9rem 1rem}
+.so-acc b{display:block}.so-acc span{color:#64748b;font-size:.88rem}
+.so-acc em{margin-left:auto;font-style:normal;font-size:.75rem;font-weight:700;border-radius:999px;padding:.25rem .65rem;background:#f1f5f9;color:#64748b}.so-acc em.ok{background:#dcfce7;color:#166534}
+.so-lg{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;flex:none;color:#fff;font-weight:900}
+.so-ig{background:linear-gradient(45deg,#f09433,#dc2743,#bc1888);color:#fff;font-weight:900;display:inline-grid;place-items:center}
+.so-ig-s{width:18px;height:18px;border-radius:5px;font-size:.55rem}
+.so-tabs{display:flex;gap:.35rem;flex-wrap:wrap;margin-bottom:1rem}
+.so-tabs a{padding:.55rem 1rem;border-radius:999px;border:1.5px solid #e2e8f0;background:#fff;font-weight:600;font-size:.9rem;color:#334155;text-decoration:none}
+.so-tabs a.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink,#fff)}
+.so-empty{text-align:center;color:#64748b}.so-empty svg{color:var(--accent)}
+.so-pages{display:grid;gap:.5rem}.so-page{display:flex;flex-direction:column;align-items:flex-start;gap:.15rem;border:1.5px solid #e2e8f0;border-radius:14px;background:#fff;padding:.8rem 1rem;cursor:pointer;font:inherit;text-align:left}
+.so-page:hover{border-color:var(--accent)}.so-page span{color:#64748b;font-size:.85rem}
+.so-kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;margin-bottom:1rem}
+.so-kind{position:relative;border:2px solid #e2e8f0;border-radius:14px;padding:.75rem .9rem;cursor:pointer;display:flex;flex-direction:column;text-transform:none;letter-spacing:normal;font-weight:400;margin:0}
+.so-kind input{position:absolute;opacity:0}.so-kind b{font-size:.98rem}.so-kind span{font-size:.82rem;color:#64748b}
+.so-kind:has(input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,#fff)}
+.so-grid{display:grid;grid-template-columns:1.3fr 1fr;gap:1.2rem}
+.so-lbl{display:block;font-size:.85rem;font-weight:700;color:#334155;margin:0 0 .35rem;text-transform:none;letter-spacing:normal}
+.so-txt{margin-top:.8rem}
+.so-comp select,.so-comp textarea,.so-card textarea,.so-rule input{width:100%;font:inherit;font-size:.98rem;padding:.7rem .8rem;border:1.5px solid #e2e8f0;border-radius:12px;resize:vertical}
+.so-count{text-align:right;font-size:.75rem;color:#94a3b8}
+.so-drop{display:flex;flex-direction:column;align-items:center;gap:.2rem;padding:1rem;border:2px dashed #cbd5e1;border-radius:14px;cursor:pointer;color:#64748b;text-transform:none;letter-spacing:normal;font-weight:400;margin-bottom:.6rem}
+.so-drop:hover{border-color:var(--accent)}.so-drop svg{color:var(--accent)}.so-drop b{color:#0f172a}.so-drop span{font-size:.78rem}
+.so-drop input{position:absolute;width:1px;height:1px;opacity:0}
+.so-thumbs{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-bottom:.6rem}.so-thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+#so-comp:has(input[value=reel]:checked) .so-ph{display:none}
+#so-comp:has(input[value=post]:checked) .so-vd{display:none}
+.so-foot{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-top:1rem;padding-top:1rem;border-top:1px solid #f1f4f8}
+.so-where{display:flex;gap:.6rem}
+.so-chk{display:flex;align-items:center;gap:.45rem;border:2px solid #e2e8f0;border-radius:12px;padding:.55rem .85rem;font-weight:700;cursor:pointer;text-transform:none;letter-spacing:normal;margin:0}
+.so-chk svg{background:#1877f2;border-radius:4px}.so-site svg{background:none;color:var(--accent)}.so-where{flex-wrap:wrap}
+.so-chk:has(input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,#fff)}.so-chk.dis{opacity:.5}
+.so-go{font-size:1rem;padding:.75rem 1.4rem;display:inline-flex;align-items:center;gap:.5rem}
+.so-net.site{background:#eef2ff;color:#4338ca}.so-net.off{background:#f1f5f9;color:#64748b}.so-off{opacity:.55}
+.so-sure{background:#fee2e2!important;border-radius:8px;padding:.2rem .5rem}.so-sub{color:#64748b;font-size:.88rem;margin:0 0 .6rem}.so-danger{color:#dc2626!important}
+.so-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.8rem;margin:.8rem 0}
+.so-f{display:flex;flex-direction:column;gap:.3rem;font-size:.85rem;font-weight:600;color:#334155}.so-f input,.so-f select{padding:.6rem .7rem;border:1px solid #d6dde8;border-radius:10px;font:inherit;font-weight:400}
+.so-reach i{font-style:normal;font-weight:700;color:#0f172a}.so-stats{flex-wrap:wrap}
+.so-hint{display:flex;gap:.45rem;align-items:flex-start;font-size:.82rem;color:#64748b;margin:.8rem 0 0}
+.so-hint svg{flex:none;color:#3b82f6;margin-top:.1rem}
+.so-err{background:#fef2f2;color:#991b1b;border-radius:10px;padding:.6rem .8rem;font-size:.88rem}
+.so-post{display:flex;gap:.9rem;padding:.9rem 0;border-top:1px solid #f1f4f8}
+.so-post img,.so-noimg{width:84px;height:84px;border-radius:12px;object-fit:cover;flex:none;background:#f1f5f9;display:grid;place-items:center;color:#94a3b8}
+.so-pb{flex:1;min-width:0}.so-pb p{margin:.3rem 0;font-size:.92rem;color:#334155;white-space:pre-line}
+.so-net{font-size:.72rem;font-weight:800;border-radius:999px;padding:.15rem .55rem;color:#fff;background:#1877f2}.so-net.ig{background:linear-gradient(45deg,#f09433,#dc2743,#bc1888)}
+.so-pb small{color:#94a3b8;font-size:.78rem}
+.so-stats{display:flex;gap:1rem;align-items:center;font-size:.85rem;color:#64748b}
+.so-stats span,.so-stats a,.so-cbtn{display:inline-flex;align-items:center;gap:.3rem}.so-stats a{color:#64748b;text-decoration:none}
+.so-cbtn{background:none;border:0;font:inherit;color:var(--accent-hi,var(--accent));font-weight:700;cursor:pointer;padding:0}
+.so-comments{margin-top:.6rem;background:#f8fafc;border-radius:12px;padding:.6rem .8rem}
+.so-cm{padding:.45rem 0;border-bottom:1px solid #eef1f5;font-size:.88rem}.so-cm b{margin-right:.35rem}
+.so-cm .rp{margin:.3rem 0 0 1rem;color:#475569;font-size:.84rem}
+.so-cm form{display:flex;gap:.4rem;margin-top:.35rem}.so-cm input{flex:1;font:inherit;font-size:.85rem;padding:.4rem .6rem;border:1.5px solid #e2e8f0;border-radius:9px}
+.so-plat{display:flex;gap:.4rem;align-items:center;margin-bottom:.8rem}
+.so-plat a{padding:.45rem .9rem;border-radius:999px;border:1.5px solid #e2e8f0;font-weight:600;font-size:.88rem;color:#334155;text-decoration:none}.so-plat a.on{border-color:var(--accent);color:var(--accent-hi,var(--accent))}
+.so-plat .so-ext{margin-left:auto;border:0;display:inline-flex;gap:.3rem;align-items:center}
+.so-inbox{display:grid;grid-template-columns:300px 1fr;border:1px solid #e5e9f0;border-radius:14px;min-height:380px;overflow:hidden}
+.so-list{border-right:1px solid #e5e9f0;overflow:auto;max-height:520px}
+.so-conv{display:flex;flex-direction:column;gap:.1rem;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid #f1f4f8;padding:.75rem .9rem;font:inherit;cursor:pointer}
+.so-conv.on,.so-conv:hover{background:color-mix(in srgb,var(--accent) 6%,#fff)}.so-conv span{font-size:.85rem;color:#475569}.so-conv small{font-size:.72rem;color:#94a3b8}
+.so-thread{display:flex;flex-direction:column;background:#f8fafc}.so-pick{margin:auto;color:#94a3b8}
+.so-msgs{flex:1;overflow:auto;padding:1rem;display:flex;flex-direction:column;gap:.45rem;max-height:440px}
+.so-m{max-width:75%;padding:.5rem .8rem;border-radius:14px;background:#fff;border:1px solid #e5e9f0;font-size:.9rem;white-space:pre-wrap}.so-m.me{align-self:flex-end;background:var(--accent);color:var(--accent-ink,#fff);border:0}
+.so-reply{display:flex;gap:.5rem;padding:.7rem;border-top:1px solid #e5e9f0;background:#fff}.so-reply input{flex:1;font:inherit;padding:.6rem .8rem;border:1.5px solid #e2e8f0;border-radius:10px}
+.so-row{display:flex;align-items:center;gap:1rem;padding:.4rem 0 1rem;text-transform:none;letter-spacing:normal;font-weight:400;cursor:pointer}
+.so-row span{flex:1;display:flex;flex-direction:column}.so-row small{color:#64748b}
+.so-rule{display:grid;grid-template-columns:1fr 2fr;gap:.5rem;margin-bottom:.5rem}
+.so-steps li{margin-bottom:.8rem}
+.so-connect{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin-top:.6rem}
+.ess-steps{padding-left:1.2rem;font-size:.92rem;line-height:1.6;color:#334155}
+.ess-copy{display:inline-block;background:#fff;border:1px dashed #cbd5e1;border-radius:8px;padding:.15rem .45rem;font-size:.8rem;word-break:break-all;cursor:copy}
+.ess-oform{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
+.ess-oform>label{display:flex;flex-direction:column;gap:.25rem;font-size:.82rem;font-weight:600;color:#475569;text-transform:none;letter-spacing:normal}
+.ess-oform input{font:inherit;font-size:.95rem;padding:.6rem .7rem;border:1.5px solid #e2e8f0;border-radius:10px}
+.ess-oact{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
+.ess-sw{appearance:none;-webkit-appearance:none;width:58px;height:32px;border-radius:999px;background:#cbd5e1;position:relative;flex:none;cursor:pointer;transition:background .2s;margin:0}
+.ess-sw:after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .2s}
+.ess-sw:checked{background:#16a34a}.ess-sw:checked:after{left:30px}
+@media (max-width:900px){.so-accounts,.so-grid,.so-kinds,.so-inbox,.ess-oform,.so-rule{grid-template-columns:1fr}.so-list{border-right:0;border-bottom:1px solid #e5e9f0;max-height:260px}}
+</style>
+<script>
+(function(){
+  var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
+  var base=location.href.split('#')[0];
+  function warn(el,msg){var e=el.parentNode.querySelector('.so-err-inline');if(!e){e=document.createElement('p');e.className='so-err so-err-inline';el.after(e)}e.textContent=msg}
+  function post(data){var fd=new FormData();for(var k in data)fd.append(k,data[k]);return fetch(base,{method:'POST',body:fd,headers:{'X-Requested-With':'XMLHttpRequest'}}).then(function(r){return r.json()})}
+  // Composer
+  var txt=document.getElementById('so-text'),n=document.getElementById('so-n'),art=document.getElementById('so-art');
+  if(txt){txt.addEventListener('input',function(){n.textContent=txt.value.length});
+    function fillArt(){var o=art.selectedOptions[0];if(o&&o.dataset.t&&!txt.value.trim()){txt.value=o.dataset.t;n.textContent=txt.value.length}}
+    art.addEventListener('change',fillArt);fillArt();
+    var ph=document.getElementById('so-photos'),th=document.getElementById('so-thumbs');
+    ph.addEventListener('change',function(){th.innerHTML='';[].slice.call(ph.files,0,10).forEach(function(f){var i=document.createElement('img');i.src=URL.createObjectURL(f);th.appendChild(i)});ph.closest('label').querySelector('b').textContent=ph.files.length+' photo'+(ph.files.length>1?'s':'')});
+    var vd=document.getElementById('so-video');vd.addEventListener('change',function(){vd.closest('label').querySelector('b').textContent=vd.files[0]?vd.files[0].name:'Choisir une vidéo'});
+    document.getElementById('so-comp').addEventListener('submit',function(){var b=document.getElementById('so-go');b.disabled=true;b.lastChild.textContent=' Publication en cours… (jusqu\'à 1 minute)'});
+  }
+  // Commentaires
+  document.querySelectorAll('.so-cbtn').forEach(function(b){b.addEventListener('click',function(){
+    var box=b.closest('.so-pb').querySelector('.so-comments');
+    if(!box.hidden){box.hidden=true;return}
+    box.hidden=false;box.textContent='Chargement…';
+    var net=b.dataset.c.split(':')[0];
+    fetch(base+(base.indexOf('?')<0?'?':'&')+'comments='+encodeURIComponent(b.dataset.c)).then(function(r){return r.json()}).then(function(j){
+      if(!j.ok){box.textContent=j.error;return}
+      if(!j.items.length){box.textContent='Aucun commentaire.';return}
+      box.innerHTML=j.items.map(function(c){return '<div class="so-cm"><b>'+esc(c.who)+'</b>'+esc(c.text)+(c.replies||[]).map(function(r){return '<div class="rp"><b>'+esc(r.who)+'</b>'+esc(r.text)+'</div>'}).join('')+'<form data-id="'+esc(c.id)+'"><input placeholder="Répondre…" maxlength="2000"><button class="btn btn-primary btn-sm">Répondre</button></form></div>'}).join('');
+      box.querySelectorAll('form').forEach(function(f){f.addEventListener('submit',function(e){e.preventDefault();var i=f.querySelector('input');if(!i.value.trim())return;
+        post({reply_comment:f.dataset.id,net:net,text:i.value}).then(function(j){if(j.ok){var d=document.createElement('div');d.className='rp';d.innerHTML='<b>Vous</b>'+esc(i.value);f.before(d);i.value=''}else warn(f,j.error)})})});
+    });
+  })});
+  // Messages
+  var thread=document.getElementById('so-thread');
+  document.querySelectorAll('.so-conv').forEach(function(c){c.addEventListener('click',function(){
+    document.querySelectorAll('.so-conv').forEach(function(x){x.classList.remove('on')});c.classList.add('on');
+    thread.innerHTML='<p class="so-pick">Chargement…</p>';
+    fetch(base+(base.indexOf('?')<0?'?':'&')+'thread='+encodeURIComponent(c.dataset.id)).then(function(r){return r.json()}).then(function(j){
+      if(!j.ok){thread.innerHTML='<p class="so-pick">'+esc(j.error)+'</p>';return}
+      thread.innerHTML='<div class="so-msgs">'+j.items.map(function(m){return '<div class="so-m'+(j.me.indexOf(m.from)>=0?' me':'')+'">'+esc(m.text)+'</div>'}).join('')+'</div><form class="so-reply"><input placeholder="Écrire à '+esc(c.dataset.who)+'…" maxlength="1900"><button class="btn btn-primary">Envoyer</button></form>';
+      var ms=thread.querySelector('.so-msgs');ms.scrollTop=ms.scrollHeight;
+      thread.querySelector('form').addEventListener('submit',function(e){e.preventDefault();var i=this.querySelector('input');if(!i.value.trim())return;var t=i.value;
+        post({send_dm:c.dataset.uid,text:t}).then(function(j){if(j.ok){var d=document.createElement('div');d.className='so-m me';d.textContent=t;ms.appendChild(d);ms.scrollTop=ms.scrollHeight;i.value=''}else warn(thread.querySelector('form'),j.error)})});
+    });
+  })});
+  // Personnes touchées
+  var rs=[].slice.call(document.querySelectorAll('[data-reach]'));
+  if(rs.length){var ks=rs.map(function(r){return r.dataset.reach});
+    fetch(base+(base.indexOf('?')<0?'?':'&')+'reach='+encodeURIComponent(ks.join(','))).then(function(r){return r.json()}).then(function(j){
+      rs.forEach(function(r){var v=j.items&&j.items[r.dataset.reach];if(v===null||v===undefined){r.hidden=true}else{r.querySelector('i').textContent=Number(v).toLocaleString('fr-FR')}});
+    }).catch(function(){rs.forEach(function(r){r.hidden=true})});}
+  // Suppression d'une news : confirmation dans la page
+  document.querySelectorAll('.so-del').forEach(function(f){f.addEventListener('submit',function(e){if(f.dataset.ok)return;e.preventDefault();var b=f.querySelector('button');f.dataset.ok='1';b.lastChild.textContent=' Confirmer la suppression';b.classList.add('so-sure')})});
+  // Règles
+  var add=document.getElementById('so-add-rule');
+  if(add)add.addEventListener('click',function(){var r=document.querySelector('.so-rule').cloneNode(true);r.querySelectorAll('input,textarea').forEach(function(x){x.value=''});document.getElementById('so-rules').appendChild(r)});
+  document.querySelectorAll('.ess-copy').forEach(function(c){c.addEventListener('click',function(){navigator.clipboard&&navigator.clipboard.writeText(c.textContent)})});
+})();
+</script>
+<?php
+$content = ob_get_clean();
+include CC_ROOT . '/admin/layout.php';

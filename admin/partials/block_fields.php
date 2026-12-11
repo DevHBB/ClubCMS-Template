@@ -587,6 +587,15 @@ $b = $block; // alias court
     <input type="text" name="<?=$p?>[event_name]" class="be-input" value="<?=Helpers::e($b['event_name']??'')?>" placeholder="Championnat régional 2026">
   </div>
 
+<?php elseif ($type === 'social_feed'): ?>
+  <div class="be-row">
+    <div class="be-field"><label class="be-label">Titre de section</label><input type="text" name="<?=$p?>[title]" class="be-input" value="<?=Helpers::e($b['title']??'Suivez-nous')?>"></div>
+    <div class="be-field"><label class="be-label">Nombre de publications</label><input type="number" name="<?=$p?>[count]" class="be-input" value="<?=Helpers::e($b['count']??'6')?>" min="2" max="12" style="max-width:80px"></div>
+  </div>
+  <div class="be-field"><label class="be-label">Afficher</label><?php $sn = $b['network'] ?? 'all'; ?>
+    <select name="<?=$p?>[network]" class="be-select"><option value="all" <?=$sn==='all'?'selected':''?>>Facebook et Instagram</option><option value="fb" <?=$sn==='fb'?'selected':''?>>Facebook seulement</option><option value="ig" <?=$sn==='ig'?'selected':''?>>Instagram seulement</option></select></div>
+  <p style="font-size:.78rem;color:#64748b;margin:.25rem 0 0">Les publications viennent de la page reliée dans Réseaux sociaux. Elles se mettent à jour toutes seules (toutes les 30 minutes).</p>
+
 <?php elseif ($type === 'latest_articles'): ?>
   <div class="be-row">
     <div class="be-field">

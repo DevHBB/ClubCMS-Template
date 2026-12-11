@@ -194,6 +194,7 @@ ob_start();
         <td style="font-size:.78rem"><?=Helpers::dateFormat($a['created_at'])?></td>
         <td style="display:flex;gap:.35rem">
           <a href="<?=u('/admin/articles?edit='.$a['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?> Modifier</a>
+          <?php if (!empty($a['published']) && class_exists('Meta') && Meta::connected()): ?><a href="<?=u('/admin/social?tab=publier&article='.$a['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('share',16)?> Partager</a><?php endif; ?>
           <a href="<?=u('/'.$a['slug'])?>" target="_blank" class="btn btn-ghost btn-sm"><?=Theme::icon('eye',16)?></a>
           <form method="post" onsubmit="return confirm('Supprimer cet article ?')" style="display:inline">
             <?=Auth::csrfField()?>

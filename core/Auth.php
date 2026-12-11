@@ -172,9 +172,15 @@ class Auth {
             return ['success' => false, 'error' => 'Email ou mot de passe incorrect.'];
         }
         if (class_exists('Security')) Security::clearAttempts('login', $email);
+        return self::loginWith($user);
+    }
 
+    /** Ouvre la session d'un utilisateur déjà identifié (mot de passe ou compte Google/Facebook...) : statut + double authentification */
+    public static function loginWith(array $user): array {
         if ($user['status'] === 'pending') {
-            return ['success' => false, 'error' => 'Votre compte est en attente de validation. Vérifiez votre email.'];
+            return ['success' => false, 'error' => empty($user['email_verified'])
+                ? "Votre compte n'est pas encore activé : cliquez sur le lien reçu par email pour confirmer votre adresse."
+                : "Votre compte attend la validation du club. Vous recevrez un email dès qu'il sera activé."];
         }
 
         if (in_array($user['status'], ['suspended', 'banned'])) {
@@ -301,6 +307,8 @@ class Auth {
 
     // ── Inscription ──────────────────────────────────────────────
     public static function register(array $data): array {
+        // Inscriptions fermées : aucun compte ne peut être créé, quel que soit le chemin utilisé
+        if (!Config::get('allow_register', '1')) return ['success' => false, 'error' => 'Les inscriptions sont actuellement fermées.'];
         $email = strtolower(trim($data['email'] ?? ''));
         $pass  = $data['password'] ?? '';
         $pass2 = $data['password2'] ?? '';
@@ -330,8 +338,9 @@ class Auth {
         $hash  = password_hash($pass, PASSWORD_BCRYPT, ['cost' => 12]);
         $token = bin2hex(random_bytes(32));
 
-        $needsVerif = (bool) Config::get('email_verification', 1);
-        $status     = $needsVerif ? 'pending' : 'active';
+        $mode       = self::registerMode();
+        $needsVerif = $mode === 'email';
+        $status     = $mode === 'instant' ? 'active' : 'pending';
 
         $id = Database::insert(
             "INSERT INTO cc_users (email, password, firstname, lastname, phone, status, email_verified, email_token, created_at)
@@ -347,14 +356,46 @@ class Auth {
             ]
         );
 
-        // Mail de bienvenue
-        Mailer::sendWelcome((int)$id, $email, $data['firstname'] ?? '', $token, $needsVerif);
+        self::afterRegister((int)$id, $email, (string)($data['firstname'] ?? ''), (string)($data['lastname'] ?? ''), $token, $mode);
 
         return [
             'success'        => true,
             'id'             => $id,
             'needs_verif'    => $needsVerif,
+            'mode'           => $mode,
         ];
+    }
+
+    /** Activation des nouveaux comptes : instant (tout de suite), email (après confirmation), admin (validé par le club) */
+    public static function registerMode(): string {
+        $m = (string)Config::get('register_mode', '');
+        if (in_array($m, ['instant', 'email', 'admin'], true)) return $m;
+        return Config::get('email_verification', 1) ? 'email' : 'instant';
+    }
+
+    /** Emails envoyés après une inscription (membre + responsables, selon les réglages) */
+    public static function afterRegister(int $id, string $email, string $firstname, string $lastname, string $token, string $mode, string $via = ''): void {
+        // Le lien de confirmation est indispensable : il part toujours en mode « email »
+        if ($mode === 'email' || (class_exists('Notify') && Notify::on('member_welcome'))) {
+            try { Mailer::sendWelcome($id, $email, $firstname, $token, $mode === 'email', $mode); } catch (Throwable $e) {}
+        }
+        if (class_exists('Notify')) {
+            $txt = ['instant' => 'Le compte est déjà actif.', 'email' => "Le compte sera actif dès que la personne aura confirmé son email.", 'admin' => '<strong>Ce compte attend votre validation</strong> (Membres, statut « En attente »).'][$mode] ?? '';
+            Notify::admins('admin_register', 'Nouvelle inscription : ' . trim($firstname . ' ' . $lastname),
+                '<p><strong>' . Notify::e(trim($firstname . ' ' . $lastname)) . '</strong> (' . Notify::e($email) . ') vient de créer un compte' . ($via ? ' avec ' . Notify::e($via) : '') . '.</p><p>' . $txt . '</p>',
+                '/admin/users/edit/' . $id);
+        }
+    }
+
+    /** Un responsable vient d'activer un compte en attente : le membre est prévenu */
+    public static function onStatusChange(int $uid, string $old, string $new): void {
+        if ($old === 'pending' && $new === 'active') {
+            try { Database::run("UPDATE cc_users SET email_verified=1, email_token=NULL WHERE id=?", [$uid]); } catch (Throwable $e) {}
+            $u = Database::one("SELECT email, firstname FROM cc_users WHERE id=?", [$uid]);
+            if ($u && (!class_exists('Notify') || Notify::on('member_welcome'))) {
+                try { Mailer::sendActivated((string)$u['email'], (string)$u['firstname']); } catch (Throwable $e) {}
+            }
+        }
     }
 
     // ── Vérification email ───────────────────────────────────────
@@ -367,7 +408,7 @@ class Auth {
         if (!$user) return false;
 
         Database::run(
-            "UPDATE cc_users SET email_verified = 1, status = 'active', email_token = NULL WHERE id = ?",
+            "UPDATE cc_users SET email_verified = 1, status = IF(status='pending','active',status), email_token = NULL WHERE id = ?",
             [$user['id']]
         );
         return true;

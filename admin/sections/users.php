@@ -80,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($subact === 'save' || isset($_POST
         $fields['password'] = password_hash($_POST['new_password'], PASSWORD_BCRYPT, ['cost'=>12]);
     }
     if (!empty($_POST['twofa_off'])) $fields['twofa_enabled'] = 0;
-    $oldUser = Database::one("SELECT role FROM cc_users WHERE id=?", [$uid]);
+    $oldUser = Database::one("SELECT role, status FROM cc_users WHERE id=?", [$uid]);
     if (!$oldUser) { adminFlash('error', 'Utilisateur introuvable.'); Helpers::redirect(u('/admin/users')); }
     // Seul un super-administrateur peut modifier un compte administrateur ou donner un rôle d'administration
     if (!Auth::isSuperAdmin()) {
@@ -96,11 +96,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($subact === 'save' || isset($_POST
     if (isset($fields['password']) || isset($fields['twofa_enabled'])) Auth::forgetDevices($uid);
     $sets = implode(', ', array_map(fn($k) => "`$k`=?", array_keys($fields)));
     Database::run("UPDATE cc_users SET $sets, updated_at=NOW() WHERE id=?", [...array_values($fields), $uid]);
+    Auth::onStatusChange($uid, (string)$oldUser['status'], (string)$fields['status']);
     // Si rôle changé : invalider toutes les sessions de cet utilisateur
     // (simple : on ne peut pas invalider les autres sessions en PHP natif,
     //  mais on met à jour la BDD et le user devra se reconnecter)
     adminFlash('success', "Profil sauvegardé.");
     Helpers::redirect(u('/admin/users/edit/'.$uid));
+}
+
+// ── POST : accepter / refuser une demande de compte ──────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['accept_user']) || isset($_POST['refuse_user']))) {
+    $uid = (int)($_POST['user_id'] ?? 0);
+    $pu = $uid ? Database::one("SELECT id, email, firstname, status FROM cc_users WHERE id=? AND status='pending'", [$uid]) : null;
+    if ($pu && isset($_POST['accept_user'])) {
+        Database::run("UPDATE cc_users SET status='active' WHERE id=? AND status='pending'", [$uid]);
+        Auth::onStatusChange($uid, 'pending', 'active');
+        adminFlash('success', 'Compte de ' . $pu['firstname'] . ' activé' . (Notify::on('member_welcome') ? ' : un email l\'a prévenu(e).' : '.'));
+    } elseif ($pu) {
+        // Demande refusée : le compte jamais utilisé est supprimé
+        Database::run("DELETE FROM cc_user_identities WHERE user_id=?", [$uid]);
+        Database::run("DELETE FROM cc_users WHERE id=? AND status='pending' AND last_login IS NULL", [$uid]);
+        adminFlash('success', 'Demande de ' . $pu['firstname'] . ' refusée.');
+    }
+    Helpers::redirect(u('/admin/users' . (($_POST['back'] ?? '') === 'pending' ? '?status=pending' : '')));
 }
 
 // ── POST : Changement rapide role/status via AJAX ─────────────
@@ -111,7 +129,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Helpers::isAjax()) {
     if ($uid && $field) {
         $err = Auth::canChangeUser($uid, $field, $val);
         if ($err) Helpers::json(['error' => $err], 403);
+        $oldStatus = (string)Database::scalar("SELECT status FROM cc_users WHERE id=?", [$uid]);
         Database::run("UPDATE cc_users SET `$field`=? WHERE id=?", [$val, $uid]);
+        if ($field === 'status') Auth::onStatusChange($uid, $oldStatus, $val);
         Helpers::json(['success'=>true]);
     }
     Helpers::json(['error'=>'Paramètres invalides'],400);
@@ -271,8 +291,13 @@ if ($subact === 'edit' && $itemId) {
 // ── Vue : liste des membres ────────────────────────────────────
 $pageTitle = 'Gestion des membres';
 $search    = Helpers::sanitize($_GET['q'] ?? '');
-$where     = $search ? "WHERE (firstname LIKE ? OR lastname LIKE ? OR email LIKE ?)" : "";
-$params    = $search ? ["%$search%","%$search%","%$search%"] : [];
+$fStatus   = in_array($_GET['status'] ?? '', ['pending', 'active', 'suspended', 'banned'], true) ? $_GET['status'] : '';
+$conds = []; $params = [];
+if ($search !== '') { $conds[] = "(firstname LIKE ? OR lastname LIKE ? OR email LIKE ?)"; array_push($params, "%$search%", "%$search%", "%$search%"); }
+if ($fStatus !== '') { $conds[] = "status = ?"; $params[] = $fStatus; }
+$where     = $conds ? 'WHERE ' . implode(' AND ', $conds) : '';
+$toValidate = (int)Database::scalar("SELECT COUNT(*) FROM cc_users WHERE status='pending' AND email_verified=1");
+$stLabels  = ['active' => 'Actif', 'pending' => 'En attente', 'suspended' => 'Suspendu', 'banned' => 'Banni'];
 $total     = (int)Database::scalar("SELECT COUNT(*) FROM cc_users $where", $params);
 $pager     = Helpers::paginate($total, 25);
 $users     = Database::all("SELECT * FROM cc_users $where ORDER BY created_at DESC LIMIT ? OFFSET ?",
@@ -287,6 +312,15 @@ ob_start();
     <input type="search" name="q" value="<?=Helpers::e($search)?>" placeholder="Rechercher…" style="padding:.4rem .75rem;border:1.5px solid #e2e8f0;border-radius:8px;font-size:.85rem;width:200px">
     <button type="submit" class="btn btn-ghost btn-sm"><?=Theme::icon('search',16)?></button>
   </form>
+</div>
+<?php if ($toValidate && $fStatus !== 'pending'): ?>
+<a href="<?=u('/admin/users?status=pending')?>" style="display:flex;align-items:center;gap:.6rem;background:#fff7ed;border:1.5px solid #fed7aa;color:#9a3412;border-radius:14px;padding:.8rem 1rem;margin-bottom:1rem;text-decoration:none;font-weight:600">
+  <?=Theme::icon('bell',18)?> <?=$toValidate?> demande<?=$toValidate>1?'s':''?> de compte à valider <span style="margin-left:auto;font-weight:800">Voir <?=Theme::icon('arrow',15)?></span></a>
+<?php endif; ?>
+<div style="display:flex;gap:.35rem;flex-wrap:wrap;margin-bottom:.9rem">
+  <?php foreach (['' => 'Tous', 'pending' => 'En attente', 'active' => 'Actifs', 'suspended' => 'Suspendus', 'banned' => 'Bannis'] as $sk => $sl): ?>
+  <a href="<?=u('/admin/users' . ($sk ? '?status=' . $sk : ''))?>" class="btn btn-sm <?=$fStatus === $sk ? 'btn-primary' : 'btn-ghost'?>"><?=$sl?></a>
+  <?php endforeach; ?>
 </div>
 <div class="ac">
   <div class="at-wrap"><table class="at">
@@ -304,10 +338,17 @@ ob_start();
         </td>
         <td style="font-size:.8rem"><?=Helpers::e($u['email'])?></td>
         <td><span class="role-badge role-<?=Helpers::e($u['role'])?>"><?=Auth::ROLE_LABELS[$u['role']] ?? Helpers::e(ucfirst($u['role']))?></span></td>
-        <td><span class="badge badge-<?=$u['status']==='active'?'success':($u['status']==='pending'?'warning':'error')?>"><?=$u['status']?></span></td>
+        <td><span class="badge badge-<?=$u['status']==='active'?'success':($u['status']==='pending'?'warning':'error')?>"><?=$stLabels[$u['status']] ?? Helpers::e($u['status'])?></span><?php if ($u['status']==='pending' && empty($u['email_verified'])): ?><br><small style="color:#94a3b8">email non confirmé</small><?php endif; ?></td>
         <td><span class="badge badge-<?=match($u['license_status']??'none'){'valid'=>'success','pending'=>'warning','expired','rejected'=>'error',default=>'muted'}?>"><?=match($u['license_status']??'none'){'valid'=>'✓','pending'=>'⏳','expired'=>'Exp.','rejected'=>'✗',default=>'—'}?></span></td>
         <td style="font-size:.78rem"><?=Helpers::dateFormat($u['created_at'])?></td>
         <td style="display:flex;gap:.35rem;flex-wrap:wrap;align-items:center">
+          <?php if ($u['status'] === 'pending'): ?>
+          <form method="post" style="margin:0;display:flex;gap:.35rem">
+            <?=Auth::csrfField()?><input type="hidden" name="user_id" value="<?=(int)$u['id']?>"><input type="hidden" name="back" value="<?=Helpers::e($fStatus)?>">
+            <button type="submit" name="accept_user" value="1" class="btn btn-sm" style="background:#16a34a;color:#fff"><?=Theme::icon('check',16)?> Accepter</button>
+            <button type="submit" name="refuse_user" value="1" class="btn btn-ghost btn-sm" onclick="return confirm('Refuser cette demande ? Le compte sera supprimé.')"><?=Theme::icon('close',16)?> Refuser</button>
+          </form>
+          <?php endif; ?>
           <a href="<?=u('/admin/users/edit/'.$u['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?> Modifier</a>
           <?php if(Auth::isSuperAdmin() && $u['id']!==Auth::id() && $u['role']!=='superadmin'): ?>
           <form method="post" onsubmit="return confirm('Supprimer cet utilisateur ? Irréversible.')" style="margin:0">

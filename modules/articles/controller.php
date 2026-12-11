@@ -110,7 +110,7 @@ ob_start();?>
     <!-- Partage réseaux sociaux -->
     <?php if(isset($article)): ?>
     <?php
-    $shareUrl   = CC_URL.u('/actualites/'.$article['slug']);
+    $shareUrl   = Seo::origin().u('/actualites/'.$article['slug']);
     $shareTitle = urlencode($article['title']);
     $shareUrl_e = urlencode($shareUrl);
     ?>

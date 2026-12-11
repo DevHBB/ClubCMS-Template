@@ -117,7 +117,7 @@ ob_start();
       <td style="font-size:.78rem"><?=$log['entity']?Helpers::e($log['entity']).' #'.$log['entity_id']:''?></td>
       <td style="font-size:.72rem;color:#94a3b8"><?=Helpers::e($log['ip']??'')?></td>
       <td style="font-size:.72rem;color:#64748b;max-width:200px;overflow:hidden;text-overflow:ellipsis">
-        <?php if($log['details']): $d=json_decode($log['details'],true); echo Helpers::e(implode(', ',array_map(fn($k,$v)=>"$k: $v",array_keys($d),array_values($d)))); endif; ?>
+        <?php if($log['details']): $d=json_decode($log['details'],true); if (is_array($d)) echo Helpers::e(implode(', ',array_map(fn($k,$v)=>"$k: ".(is_scalar($v) || $v === null ? (string)$v : json_encode($v, JSON_UNESCAPED_UNICODE)),array_keys($d),array_values($d)))); endif; ?>
       </td>
     </tr>
     <?php endforeach; ?>

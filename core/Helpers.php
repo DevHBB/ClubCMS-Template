@@ -259,6 +259,22 @@ class Helpers {
     }
 
     /** Adresse de retour sûre (même site uniquement) — évite les redirections vers un site externe */
+    /** Inscriptions ouvertes ? (Admin > Paramètres) */
+    public static function registerOpen(): bool {
+        return (bool)Config::get('allow_register', '1');
+    }
+
+    /** Lien vers la page d'inscription ? (masqué partout quand les inscriptions sont fermées) */
+    public static function isRegisterUrl(?string $url): bool {
+        return (bool)preg_match('~(^|/|route=)(register|inscription)/?($|[?&#])~i', trim((string)$url));
+    }
+
+    /** Retire de la page les liens vers l'inscription quand elle est fermée */
+    public static function hideRegisterLinks(string $html): string {
+        if (self::registerOpen() || stripos($html, 'register') === false) return $html;
+        return preg_replace('~<a\b[^>]*\bhref=(["\'])[^"\']*(?:/|route=)register/?(?:[?&#][^"\']*)?\1[^>]*>.*?</a>~is', '', $html) ?? $html;
+    }
+
     public static function safeReturn(?string $url, string $default = '/membre'): string {
         $url = trim((string)$url);
         if ($url === '' || $url[0] !== '/' || str_starts_with($url, '//') || str_contains($url, '\\')

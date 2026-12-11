@@ -124,9 +124,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 // Redirection ou message succès
                 $mailNotice = !Config::get('mail_host')
-                    ? '<div style="margin-top:.5rem;padding:.4rem .75rem;background:#fef3c7;border-radius:6px;font-size:.82rem;color:#92400e">⚠️ Les emails ne sont pas encore configurés par l\'administrateur.</div>'
+                    ? '<div style="margin-top:.5rem;padding:.4rem .75rem;background:#fef3c7;border-radius:6px;font-size:.82rem;color:#92400e">Les emails ne sont pas encore configurés par l\'administrateur.</div>'
                     : '';
-                if ($result['needs_verif']) {
+                if (($result['mode'] ?? '') === 'admin') {
+                    $success = 'Merci ! Votre demande de compte a bien été envoyée. Le club va la vérifier : vous recevrez un email dès que votre compte sera activé.';
+                    $successNotice = '';
+                } elseif ($result['needs_verif']) {
                     $success = 'Inscription réussie ! Vérifiez votre email pour activer votre compte.';
                     $successNotice = $mailNotice;
                 } else {
@@ -163,13 +166,17 @@ $pageTitle = 'Inscription — ' . $club;
     </div>
 
     <?php if ($error): ?>
-      <div class="alert alert-error">⚠️ <?= Helpers::e($error) ?></div>
+      <div class="alert alert-error"><?= Helpers::e($error) ?></div>
     <?php endif; ?>
     <?php if ($success): ?>
-      <div class="alert alert-success">✅ <?= Helpers::e($success) ?></div>
+      <div class="alert alert-success"><?= Helpers::e($success) ?></div>
       <?php if (!empty($successNotice)) echo $successNotice; ?>
     <?php else: ?>
 
+    <?php if (class_exists('OAuth') && OAuth::active()): ?>
+    <div style="margin-bottom:1.25rem"><?= str_replace('<span>ou</span></div>', '<span>Inscription rapide</span></div>', OAuth::buttons()) ?></div>
+    <div style="text-align:center;color:var(--color-muted);font-size:.85rem;margin:-.25rem 0 1rem">ou avec le formulaire :</div>
+    <?php endif; ?>
     <form method="post" id="register-form">
       <?= Auth::csrfField() ?>
       <?php if ($recaptchaSite): ?>

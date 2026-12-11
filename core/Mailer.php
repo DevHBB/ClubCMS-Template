@@ -148,19 +148,40 @@ class Mailer {
 
     // ── URL de base ──────────────────────────────────────────────
     private static function baseUrl(): string {
+        // Adresse du site fiable (réglage « site_url » ou adresse apprise), jamais l'en-tête Host d'un inconnu
+        if (class_exists('Seo')) return Seo::origin();
         if (defined('CC_URL')) return rtrim(CC_URL, '/');
         $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') ? 'https' : 'http';
         return $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost');
     }
 
-    // ── Templates d'emails ───────────────────────────────────────
-    public static function sendWelcome(int $userId, string $email, string $firstname, string $token, bool $needsVerif): void {
-        $club = Config::get('club_name', 'Mon Club');
-        $baseUrl = defined('CC_URL') ? CC_URL : ((isset($_SERVER['HTTPS']) && $_SERVER['HTTPS']==='on' ? 'https' : 'http').'://'.$_SERVER['HTTP_HOST']);
-        $url  = $baseUrl . u("/verify-email?token={$token}");
-        $name = $firstname ?: 'Nouveau membre';
+    /** Compte activé par un responsable du club */
+    public static function sendActivated(string $email, string $firstname): void {
+        $club = htmlspecialchars((string)Config::get('club_name', 'Mon Club'));
+        $name = htmlspecialchars($firstname ?: 'membre');
+        $content = "<h2 style='color:#111827;margin-top:0'>Votre compte est activé</h2>
+<p style='color:#374151'>Bonjour <strong>{$name}</strong>,</p>
+<p style='color:#374151'>Bonne nouvelle : le club a validé votre compte. Vous pouvez maintenant vous connecter.</p>
+<p style='text-align:center;margin:28px 0'><a href='" . self::baseUrl() . u('/login') . "' style='background:#1d4ed8;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:bold'>Me connecter</a></p>";
+        self::send($email, $name, "Votre compte est activé - {$club}", self::template("Compte activé", $content));
+    }
 
-        $content = "<h2 style='color:#111827;margin-top:0'>Bienvenue chez {$club} ! 🎉</h2>
+    // ── Templates d'emails ───────────────────────────────────────
+    public static function sendWelcome(int $userId, string $email, string $firstname, string $token, bool $needsVerif, string $mode = ''): void {
+        $club = htmlspecialchars((string)Config::get('club_name', 'Mon Club'));
+        $url  = self::baseUrl() . u("/verify-email?token={$token}");
+        $name = htmlspecialchars($firstname ?: 'Nouveau membre');
+
+        // Compte validé à la main par le club : accusé de réception de la demande
+        if ($mode === 'admin') {
+            $content = "<h2 style='color:#111827;margin-top:0'>Demande d'inscription reçue</h2>
+<p style='color:#374151'>Bonjour <strong>{$name}</strong>,</p>
+<p style='color:#374151'>Votre demande de compte chez {$club} a bien été reçue. Un responsable du club va la vérifier : vous recevrez un email dès que votre compte sera activé.</p>";
+            self::send($email, $name, "Votre demande d'inscription - {$club}", self::template("Demande reçue", $content));
+            return;
+        }
+
+        $content = "<h2 style='color:#111827;margin-top:0'>Bienvenue chez {$club} !</h2>
 <p style='color:#374151'>Bonjour <strong>{$name}</strong>,</p>
 <p style='color:#374151'>Votre compte a bien été créé.</p>";
 
@@ -168,14 +189,14 @@ class Mailer {
             $content .= "<p style='color:#374151'>Pour activer votre compte, cliquez sur le bouton ci-dessous :</p>
 <p style='text-align:center;margin:28px 0'>
   <a href='{$url}' style='background:#1d4ed8;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:bold'>
-    ✅ Vérifier mon adresse email
+    Confirmer mon adresse email
   </a>
 </p>
 <p style='color:#6b7280;font-size:13px'>Ce lien est valable 24 heures.</p>";
         } else {
             $content .= "<p style='text-align:center;margin:28px 0'>
-  <a href='" . self::baseUrl() . "/login' style='background:#1d4ed8;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:bold'>
-    🔐 Me connecter
+  <a href='" . self::baseUrl() . u('/login') . "' style='background:#1d4ed8;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:bold'>
+    Me connecter
   </a>
 </p>";
         }

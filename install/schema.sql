@@ -749,3 +749,34 @@ CREATE TABLE IF NOT EXISTS `cc_gallery_submission_photos` (
   PRIMARY KEY (`id`),
   KEY `idx_sub` (`submission_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cc_user_identities` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT NOT NULL,
+  `provider` VARCHAR(20) NOT NULL,
+  `provider_uid` VARCHAR(191) NOT NULL,
+  `email` VARCHAR(191) DEFAULT NULL,
+  `created_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_prov` (`provider`,`provider_uid`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `cc_news` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `text` TEXT DEFAULT NULL,
+  `image` VARCHAR(255) DEFAULT NULL,
+  `video` VARCHAR(255) DEFAULT NULL,
+  `link` VARCHAR(500) DEFAULT NULL,
+  `fb_id` VARCHAR(80) DEFAULT NULL,
+  `ig_id` VARCHAR(80) DEFAULT NULL,
+  `fb_url` VARCHAR(500) DEFAULT NULL,
+  `ig_url` VARCHAR(500) DEFAULT NULL,
+  `published_at` DATETIME NOT NULL,
+  `hidden` TINYINT(1) NOT NULL DEFAULT 0,
+  `created_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_fb` (`fb_id`),
+  UNIQUE KEY `uq_ig` (`ig_id`),
+  KEY `idx_pub` (`published_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

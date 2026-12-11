@@ -151,8 +151,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
 " . ($pdfData ? "<p style='color:#64748b;font-size:.875rem'>📎 Votre facture est jointe à cet email.</p>" : '') . "
 <p style='color:#94a3b8;font-size:.8rem;margin-top:1.5rem'>Merci de votre confiance — {$club}</p>";
 
-        // Envoyer avec pièce jointe si PDF disponible
-        if ($pdfData && class_exists('Mailer')) {
+        // Envoyer avec pièce jointe si PDF disponible (si l'email de confirmation est activé)
+        if (class_exists('Notify') && !Notify::on('member_order')) {
+            // email client désactivé dans L'essentiel
+        } elseif ($pdfData && class_exists('Mailer')) {
             Mailer::sendWithAttachment(
                 $user['email'], $user['firstname'],
                 "Commande #{$orderId} confirmée — {$club}",
@@ -167,16 +169,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
             );
         }
 
-        // Notifier l'admin
-        $adminEmail = Config::get('club_email', '');
-        if ($adminEmail) {
-            Mailer::send($adminEmail, 'Admin',
-                "🛒 Nouvelle commande #{$orderId} — " . Helpers::price($total),
-                "<p>Nouvelle commande de <strong>{$user['firstname']} {$user['lastname']}</strong></p>"
-                . "<p>Montant : <strong>" . Helpers::price($total) . "</strong> | Paiement : {$method}</p>"
-                . ($invNumber ? "<p>Facture : {$invNumber}</p>" : '')
-            );
-        }
+        // Prévenir les responsables (si activé dans L'essentiel)
+        $pmLbl = ['helloasso' => 'HelloAsso', 'stripe' => 'Stripe', 'paypal' => 'PayPal', 'offline' => 'sur place / virement'][$method] ?? $method;
+        Notify::admins('admin_order', 'Nouvelle commande #' . $orderId . ' - ' . Helpers::price($total),
+            '<p>Nouvelle commande de <strong>' . Notify::e($user['firstname'] . ' ' . $user['lastname']) . '</strong>.</p>'
+            . '<p>Montant : <strong>' . Helpers::price($total) . '</strong> - Paiement : ' . Notify::e($pmLbl) . (Payments::isOnline($method) ? ' (en attente de confirmation du paiement)' : '') . '</p>'
+            . ($invNumber ? '<p>Facture : ' . Notify::e($invNumber) . '</p>' : ''),
+            '/admin/shop?tab=orders');
     } catch(Exception $e) {
         error_log('Email confirmation error: ' . $e->getMessage());
     }

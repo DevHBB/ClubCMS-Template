@@ -60,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['approve_sub']) || is
     $f = Database::one("SELECT slug, name FROM cc_gallery_folders WHERE id=?", [$folderId]);
     if ($sub['email'] && $n) { try { Mailer::send($sub['email'], (string)$sub['firstname'], 'Vos photos sont en ligne - ' . $club, Mailer::template('Vos photos sont en ligne',
         '<p>Bonjour ' . htmlspecialchars((string)$sub['firstname']) . ',</p><p>Merci ! ' . $n . ' de vos photos ont été publiées dans l\'album <strong>' . htmlspecialchars((string)$f['name']) . '</strong>.</p>'
-        . '<p><a href="' . htmlspecialchars(Seo::baseUrl() . u('/galerie/' . $f['slug'])) . '">Voir l\'album</a></p>')); } catch (Throwable $e) {} }
+        . '<p><a href="' . htmlspecialchars(Seo::origin() . u('/galerie/' . $f['slug'])) . '">Voir l\'album</a></p>')); } catch (Throwable $e) {} }
     if (class_exists('ActivityLog')) ActivityLog::log('gallery_submission_approved', 'gallery', $folderId, ['photos' => $n, 'submission' => $sid]);
     adminFlash('success', "$n photo(s) publiée(s) dans « " . ($f['name'] ?? '') . " ».");
     Helpers::redirect(u('/admin/gallery?tab=proposals'));

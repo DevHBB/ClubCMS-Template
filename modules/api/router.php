@@ -124,7 +124,9 @@ match(true) {
              FROM cc_planning_slots s LEFT JOIN cc_users u ON s.coach_id = u.id WHERE s.id = ?",
             [$id]
         );
-        if (!$slot) Helpers::json(['error' => 'Introuvable'], 404);
+        // Créneau non publié ou réservé aux membres : invisible pour qui n'y a pas droit
+        $staff = Auth::check() && Auth::hasRole('coach');
+        if (!$slot || (!$staff && (!$slot['published'] || (!empty($slot['members_only']) && !Auth::check())))) Helpers::json(['error' => 'Introuvable'], 404);
         $bookings = Auth::isCoach() ? Database::all(
             "SELECT b.*, u.firstname, u.lastname, u.email FROM cc_planning_bookings b LEFT JOIN cc_users u ON b.user_id = u.id WHERE b.slot_id = ? ORDER BY b.created_at",
             [$id]
@@ -206,7 +208,9 @@ match(true) {
         if ($userId && $field) {
             $err = Auth::canChangeUser($userId, $field, $value);
             if ($err) Helpers::json(['error' => $err], 403);
+            $oldStatus = (string)Database::scalar("SELECT status FROM cc_users WHERE id=?", [$userId]);
             Database::run("UPDATE cc_users SET `$field` = ? WHERE id = ?", [$value, $userId]);
+            if ($field === 'status') Auth::onStatusChange($userId, $oldStatus, $value);
             Helpers::json(['success' => true]);
         }
         Helpers::json(['error' => 'Paramètres invalides'], 400);

@@ -74,6 +74,7 @@ class BlockRenderer {
             'testimonials'   => self::p_testimonials($b, $wrap),
             'countdown'      => self::p_countdown($b, $wrap),
             'latest_articles'=> self::p_latest_articles($b, $wrap),
+            'social_feed'    => self::p_social_feed($b, $wrap),
             'contact_info'   => self::p_contact_info($b, $wrap),
             'social_links'   => self::p_social_links($b, $wrap),
             'accordion'      => self::p_accordion($b, $wrap),
@@ -598,6 +599,40 @@ class BlockRenderer {
 
     /** Derniers articles — cartes avec image, mise en page « À la une », grille ou liste */
     private static bool $artCss = false;
+    private static function p_social_feed(array $b, string $wrap): string {
+        if (!class_exists('Meta') || !Meta::connected()) return '';
+        $n = max(2, min(12, (int)($b['count'] ?? 6)));
+        $net = in_array($b['network'] ?? 'all', ['fb', 'ig'], true) ? $b['network'] : 'all';
+        try { $items = Meta::recent(24); } catch (Throwable $e) { $items = []; }
+        $items = array_values(array_filter($items, fn($i) => $i['img'] !== '' && ($net === 'all' || $i['net'] === $net)));
+        $items = array_slice($items, 0, $n);
+        if (!$items) return '';
+        $h = '<section class="sf">';
+        if (!empty($b['title'])) $h .= '<h2 class="sf-t">' . htmlspecialchars($b['title']) . '</h2>';
+        $h .= '<div class="sf-g">';
+        foreach ($items as $i) {
+            $h .= '<a class="sf-i" href="' . htmlspecialchars($i['url'] ?: '#') . '" target="_blank" rel="noopener">'
+                . '<img src="' . htmlspecialchars($i['img']) . '" alt="' . htmlspecialchars(mb_strimwidth($i['text'], 0, 90, '…')) . '" loading="lazy" referrerpolicy="no-referrer">'
+                . '<span class="sf-n ' . $i['net'] . '">' . ($i['net'] === 'ig' ? 'Instagram' : 'Facebook') . '</span>'
+                . '<span class="sf-o"><span class="sf-x">' . htmlspecialchars(mb_strimwidth($i['text'], 0, 140, '…')) . '</span><span class="sf-s">' . Theme::icon('heart', 15) . ' ' . (int)$i['likes'] . ' &nbsp; ' . Theme::icon('chat', 15) . ' ' . (int)$i['comments'] . '</span></span></a>';
+        }
+        $h .= '</div>';
+        $links = '';
+        if ($u = Config::get('social_facebook')) $links .= '<a href="' . htmlspecialchars($u) . '" target="_blank" rel="noopener" class="sf-b fb">Facebook</a>';
+        if ($u = Config::get('social_instagram')) $links .= '<a href="' . htmlspecialchars($u) . '" target="_blank" rel="noopener" class="sf-b ig">Instagram</a>';
+        if ($links) $h .= '<div class="sf-l">' . $links . '</div>';
+        $h .= '</section><style>.sf{margin-bottom:2rem}.sf-t{font-family:var(--font-heading);font-size:clamp(1.6rem,3vw,2.2rem);letter-spacing:.04em;margin:0 0 1rem;text-align:center}'
+            . '.sf-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:.6rem}'
+            . '.sf-i{position:relative;display:block;aspect-ratio:1;border-radius:14px;overflow:hidden;background:#0f172a}'
+            . '.sf-i img{width:100%;height:100%;object-fit:cover;transition:transform .4s}.sf-i:hover img{transform:scale(1.06)}'
+            . '.sf-n{position:absolute;top:.5rem;left:.5rem;font-size:.68rem;font-weight:800;color:#fff;border-radius:999px;padding:.2rem .55rem;background:#1877f2}.sf-n.ig{background:linear-gradient(45deg,#f09433,#dc2743,#bc1888)}'
+            . '.sf-o{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:.4rem;padding:.8rem;color:#fff;background:linear-gradient(transparent 35%,rgba(0,0,0,.8));opacity:0;transition:opacity .25s}'
+            . '.sf-i:hover .sf-o,.sf-i:focus .sf-o{opacity:1}.sf-x{font-size:.85rem;line-height:1.35}.sf-s{display:flex;align-items:center;gap:.25rem;font-size:.8rem;font-weight:700}'
+            . '.sf-l{display:flex;gap:.6rem;justify-content:center;margin-top:1rem}.sf-b{padding:.6rem 1.2rem;border-radius:999px;color:#fff;font-weight:700;text-decoration:none;background:#1877f2}.sf-b.ig{background:linear-gradient(45deg,#f09433,#dc2743,#bc1888)}'
+            . '@media(hover:none){.sf-o{opacity:1;background:linear-gradient(transparent 55%,rgba(0,0,0,.75))}.sf-x{display:none}}</style>';
+        return $h;
+    }
+
     private static function p_latest_articles(array $b, string $wrap): string {
         $count   = max(1, min(9, (int)($b['count'] ?? 3)));
         $layout  = in_array($b['layout'] ?? '', ['featured','grid','list'], true) ? $b['layout'] : 'featured';

@@ -180,11 +180,13 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
         $niAccess = $ni['access_mode'] ?? ($ni['require_login'] ?? 0 ? 'members' : 'public');
         // 'members' = cacher aux non-connectés | 'teaser'/'public' = toujours visible
         if ($niAccess === 'members' && !Auth::check()) continue;
+        if (!Helpers::registerOpen() && Helpers::isRegisterUrl($ni['url'] ?? '')) continue;
         $niUrl     = $ni['url'] ?? '#';
         $niLabel   = $ni['label'] ?? '';
         $niChildren = array_filter($ni['children'] ?? [], function($c) {
           if (!($c['visible']??1)) return false;
           $cAccess = $c['access_mode'] ?? ($c['require_login']??0 ? 'members' : 'public');
+          if (!Helpers::registerOpen() && Helpers::isRegisterUrl($c['url'] ?? '')) return false;
           return $cAccess !== 'members' || Auth::check();
         });
         $hasKids   = !empty($niChildren);
@@ -276,7 +278,7 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
   </nav>
 </header>
 
-<main id="main-content"><?= class_exists('Theme') ? Theme::stripEmoji($content ?? '') : ($content ?? '') ?></main>
+<main id="main-content"><?= Helpers::hideRegisterLinks(class_exists('Theme') ? Theme::stripEmoji($content ?? '') : ($content ?? '')) ?></main>
 
 <!-- ── FOOTER ── -->
 <footer class="site-footer">
@@ -316,6 +318,7 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
         if (!($fi['visible']??1)) continue;
         $fiAccess = $fi['access_mode'] ?? ($fi['require_login']??0 ? 'members' : 'public');
         if ($fiAccess === 'members' && !Auth::check()) continue;
+        if (!Helpers::registerOpen() && Helpers::isRegisterUrl($fi['url'] ?? '')) continue;
       ?>
       <a href="<?= u($fi['url']??'#') ?>" class="footer-nav-link"><?= Helpers::e($fi['label']??'') ?></a>
       <?php endforeach; ?>

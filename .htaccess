@@ -2,7 +2,12 @@ Options -Indexes
 RewriteEngine On
 
 # Sécurité : bloque accès direct aux dossiers sensibles
-RewriteRule ^(config|core|pdf)/.*$ - [F,L]
+RewriteRule ^(config|core|pdf|install|templates)/.*$ - [F,L]
+RewriteRule ^(modules|admin/sections|admin/partials)/.*\.php$ - [F,L]
+# Fichiers cachés (.git, .env...) et fichiers de sauvegarde / journaux
+RewriteRule (^|/)\.(?!well-known/) - [F,L]
+RewriteRule \.(sql|log|bak|old|orig|swp|ini|sh|env|lock)$ - [F,L,NC]
+RewriteRule (^|/)[^/]*\.avant-[^/]*$ - [F,L]
 
 # Ne redirige pas si le fichier existe vraiment
 RewriteCond %{REQUEST_FILENAME} !-f
@@ -17,6 +22,7 @@ RewriteRule ^(.*)$ index.php?route=$1 [QSA,L]
     Header set X-Frame-Options "SAMEORIGIN"
     Header set X-XSS-Protection "1; mode=block"
     Header set Referrer-Policy "same-origin"
+    Header always unset X-Powered-By
 </IfModule>
 
 # Compression Gzip

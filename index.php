@@ -4,7 +4,7 @@
  * Compatible XAMPP : toutes les URLs = index.php?route=xxx
  */
 if (!defined('CC_ROOT'))    define('CC_ROOT', __DIR__);
-if (!defined('CC_VERSION')) define('CC_VERSION', '1.7.0');
+if (!defined('CC_VERSION')) define('CC_VERSION', '1.8.0');
 
 // ── Vérification config + BDD ────────────────────────────────
 if (!file_exists(__DIR__ . '/config/config.php')) {
@@ -33,6 +33,10 @@ require_once __DIR__ . '/core/Payments.php';
 require_once __DIR__ . '/core/Scheduler.php';
 require_once __DIR__ . '/core/Pwa.php';
 require_once __DIR__ . '/core/Ical.php';
+require_once __DIR__ . '/core/Notify.php';
+require_once __DIR__ . '/core/OAuth.php';
+require_once __DIR__ . '/core/Meta.php';
+require_once __DIR__ . '/core/News.php';
 Security::headers();
 // ── Base à niveau automatiquement si schema.sql / migrations.php ont changé (mise à jour GitHub)
 Migrator::autoRun();
@@ -76,6 +80,8 @@ if ($route === 'sw.js')                Pwa::serviceWorker();
 if ($route === 'hors-ligne')           Pwa::offlinePage();
 // Notifications des prestataires de paiement (sans jeton CSRF : rien n'y est cru, la commande est revérifiée auprès du prestataire)
 if ($route === 'paiement-notification' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') Payments::webhook();
+// Facebook / Instagram : vérification et notifications de Meta (signature vérifiée) + retour de connexion de la page
+if ($route === 'meta-webhook') Meta::webhook();
 // Tâches automatiques déclenchées par un cron de l'hébergeur (facultatif)
 if ($route === 'taches-auto') Scheduler::cronEndpoint();
 if (preg_match('/\.(css|js|png|jpg|jpeg|gif|ico|woff|woff2|svg|map|txt)$/i', $route)) {
@@ -96,6 +102,11 @@ Security::csrfGuard($module);
 if (Config::get('maintenance_mode') && !Auth::isSuperAdmin()) {
     http_response_code(503); include CC_ROOT . '/templates/maintenance.php'; exit;
 }
+// Connexion avec Google / Facebook / Discord / Microsoft
+if (preg_match('~^connexion/(google|facebook|discord|microsoft)(/retour)?$~', $route, $om)) {
+    if (!empty($om[2])) OAuth::callback($om[1]); else OAuth::start($om[1]);
+}
+if ($route === 'meta-retour') Meta::handleCallback();
 // Abonnement agenda (lu par Google Agenda / iPhone / Outlook, sans session : clé personnelle dans le lien)
 if ($route === 'planning/abonnement') Ical::feed();
 
@@ -115,7 +126,12 @@ function moduleEnabled(string $slug): bool {
 switch ($module) {
     case 'home':               include CC_ROOT.'/modules/home/controller.php'; break;
     case 'login':              include CC_ROOT.'/modules/auth/login.php'; break;
-    case 'logout':             Auth::logout(); header('Location: '.u('/')); exit;
+    case 'logout':
+        // Déconnexion seulement depuis le site lui-même (un autre site ne peut pas déconnecter un membre à son insu)
+        $sfs = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '';
+        $refHost = parse_url((string)($_SERVER['HTTP_REFERER'] ?? ''), PHP_URL_HOST);
+        if (in_array($sfs, ['same-origin', 'none'], true) || ($sfs === '' && ($refHost === null || $refHost === parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST)))) Auth::logout();
+        header('Location: '.u('/')); exit;
     case 'register':           include CC_ROOT.'/modules/auth/register.php'; break;
     case 'verify-email':       include CC_ROOT.'/modules/auth/verify.php'; break;
     case 'forgot-password':
@@ -228,13 +244,13 @@ require_once CC_ROOT . '/core/CriteriaRenderer.php';
   <?php endif;?>
   <?php if ($showAccessTeaser ?? false): ?>
   <div style="background:#fef3c7;border:2px solid #fde68a;border-radius:14px;padding:2rem 2.5rem;text-align:center;margin:2rem 0">
-    <div style="font-size:2rem;margin-bottom:.75rem">🔒</div>
+    <div style="margin-bottom:.75rem;color:#b45309"><?=Theme::icon('lock',34)?></div>
     <h3 style="font-family:var(--font-heading);font-size:1.4rem;margin-bottom:.5rem;color:#92400e">
       <?=Helpers::e($article['access_message'] ?: 'Contenu réservé aux membres')?>
     </h3>
     <p style="color:#b45309;margin-bottom:1.5rem;font-size:.95rem">Pour accéder à cette partie du site, merci de vous connecter.</p>
-    <a href="<?=u('/login')?>" class="btn btn-primary" style="font-size:1rem;padding:.75rem 2rem">🔑 Se connecter</a>
-    <a href="<?=u('/register')?>" style="display:block;margin-top:.75rem;font-size:.875rem;color:#b45309">Pas encore membre ? S'inscrire →</a>
+    <a href="<?=u('/login?return=' . rawurlencode('/' . ltrim($_GET['route'] ?? '', '/')))?>" class="btn btn-primary" style="font-size:1rem;padding:.75rem 2rem">Se connecter</a>
+    <?php if (Helpers::registerOpen()): ?><a href="<?=u('/register')?>" style="display:block;margin-top:.75rem;font-size:.875rem;color:#b45309">Pas encore membre ? S'inscrire →</a><?php endif; ?>
   </div>
   <?php else: ?>
   <div><?=BlockRenderer::render($article['content'])?></div>

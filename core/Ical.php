@@ -39,7 +39,7 @@ class Ical
     public static function feedUrl(): string
     {
         $q = Auth::check() ? '?k=' . self::userKey((int)Auth::id()) : '';
-        return Seo::baseUrl() . u('/planning/abonnement' . $q);
+        return Seo::origin() . u('/planning/abonnement' . $q);
     }
 
     private static function esc(string $s): string
@@ -71,7 +71,7 @@ class Ical
         $desc = trim((string)($s['description'] ?? ''));
         if (!empty($s['coach'])) $desc = 'Encadrant : ' . $s['coach'] . ($desc !== '' ? "\n\n" . $desc : '');
         if (!empty($extra['note'])) $desc = $extra['note'] . ($desc !== '' ? "\n\n" . $desc : '');
-        $url = Seo::baseUrl() . u('/planning/reserver/' . (int)$s['id']);
+        $url = Seo::origin() . u('/planning/reserver/' . (int)$s['id']);
         $L = [
             'BEGIN:VEVENT',
             'UID:slot-' . (int)$s['id'] . '@' . $host,
@@ -157,7 +157,7 @@ class Ical
             'text'    => $s['title'],
             'dates'   => $f($s['date_start']) . '/' . $f($s['date_end']),
             'ctz'     => self::tz(),
-            'details' => mb_substr(trim((string)($s['description'] ?? '')) . "\n\n" . Seo::baseUrl() . u('/planning/reserver/' . (int)$s['id']), 0, 1200),
+            'details' => mb_substr(trim((string)($s['description'] ?? '')) . "\n\n" . Seo::origin() . u('/planning/reserver/' . (int)$s['id']), 0, 1200),
             'location'=> (string)Config::get('club_address', ''),
         ], '', '&', PHP_QUERY_RFC3986);
     }

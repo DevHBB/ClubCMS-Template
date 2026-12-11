@@ -39,7 +39,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reserver') {
     }
 
     // Lire les paramètres de réservation
-    $bookingMode  = Config::get('booking_mode', 'auto');
+    // Validation à la main si elle est demandée pour tout le site (L'essentiel) ou pour ce créneau
+    $bookingMode  = (Config::get('booking_mode', 'auto') === 'manual' || ($slot['booking_mode'] ?? '') === 'manual') ? 'manual' : 'auto';
     $waitlistOn   = (int)Config::get('booking_waitlist', 0);
     $maxWaitlist  = (int)Config::get('booking_max_waitlist', 0);
 
@@ -170,7 +171,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reserver') {
                 <p>📅 {$slotDate}</p>
                 {$critBlock}";
         }
-        Mailer::send($emailTo, $emailName, $subject, $body);
+        if (!class_exists('Notify') || Notify::on('member_booking')) Mailer::send($emailTo, $emailName, $subject, $body);
+    }
+    if (class_exists('Notify')) {
+        $who = Auth::check() ? trim((Auth::user()['firstname'] ?? '') . ' ' . (Auth::user()['lastname'] ?? '')) : (string)$guestName . ' (invité)';
+        $etat = $isWaitlist ? "en liste d'attente" : ($bookingMode === 'manual' ? '<strong>à valider</strong>' : 'confirmée');
+        Notify::admins('admin_booking', 'Nouvelle réservation : ' . $slot['title'],
+            '<p><strong>' . Notify::e($who) . '</strong> a réservé <strong>' . Notify::e($slot['title']) . '</strong> (' . Notify::e(Helpers::dateTimeFormat($slot['date_start'])) . ').</p><p>Réservation ' . $etat . '.</p>',
+            '/admin/planning?tab=inscriptions&slot=' . $slotId);
     }
 
     Helpers::redirect(u('/planning/reserver/' . $slotId . '?booked=1&waitlist=' . ($isWaitlist ? 1 : 0) . '&mode=' . $bookingMode));

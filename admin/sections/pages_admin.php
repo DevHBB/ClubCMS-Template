@@ -38,6 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_homepage'])) {
                'hero_overlay_opacity','hero_animation','hero_gradient','hero_height'];
     // Seulement les champs présents : la bannière se règle désormais dans « Design du site »
     foreach ($fields as $f) { if (array_key_exists($f, $_POST)) Config::set($f, Helpers::sanitize($_POST[$f]), 'homepage'); }
+    Config::set('home_news_on', isset($_POST['home_news_on']) ? '1' : '0', 'social');
     // Stats bar
     Config::set('stats_bar_enabled', isset($_POST['stats_bar_enabled']) ? '1' : '0', 'homepage');
     $statBoxes = [];
@@ -162,6 +163,17 @@ ob_start();
       include CC_ROOT . '/admin/partials/block_editor.php';
       include_once CC_ROOT . '/admin/partials/block_js.php';
       ?>
+    </div>
+  </div>
+
+  <!-- ── News du club ── -->
+  <div style="border:1.5px solid #e2e8f0;border-radius:12px;overflow:hidden;margin-top:1.5rem">
+    <div style="background:#f8fafc;padding:.875rem 1.25rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap">
+      <div style="font-weight:700;font-size:.9rem"><?=Theme::icon('news',16)?> News du club <a href="<?=u('/admin/social?tab=news')?>" style="font-weight:500;font-size:.8rem;margin-left:.4rem">Gérer les news</a></div>
+      <label style="display:flex;align-items:center;gap:.5rem;font-size:.85rem;cursor:pointer">
+        <input type="checkbox" name="home_news_on" value="1" <?=Config::get('home_news_on','1') === '1' ? 'checked' : ''?> style="accent-color:var(--color-primary);width:16px;height:16px">
+        Afficher les news sur l'accueil
+      </label>
     </div>
   </div>
 

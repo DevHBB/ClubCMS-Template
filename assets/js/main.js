@@ -5,6 +5,11 @@
 
 'use strict';
 
+// Échappe un texte avant de l'insérer dans du HTML (anti-XSS)
+function ccEsc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 // ── Notifications toast ────────────────────────────────────────
 const Toast = {
   container: null,
@@ -17,7 +22,6 @@ const Toast = {
   show(message, type = 'info', duration = 4000) {
     if (!this.container) this.init();
     const colors = { success: '#059669', error: '#dc2626', info: '#1d4ed8', warning: '#d97706' };
-    const icons  = { success: '✅', error: '❌', info: 'ℹ️', warning: '⚠️' };
     const toast  = document.createElement('div');
     toast.style.cssText = `
       background:#fff;border:1px solid #e2e8f0;border-left:3px solid ${colors[type]};
@@ -26,7 +30,10 @@ const Toast = {
       font-size:.875rem;pointer-events:all;
       animation:slideIn .25s ease;
     `;
-    toast.innerHTML = `${icons[type]}<span>${message}</span>`;
+    // Texte inséré tel quel (jamais interprété comme du HTML)
+    const span = document.createElement('span');
+    span.textContent = String(message);
+    toast.appendChild(span);
     this.container.appendChild(toast);
     setTimeout(() => {
       toast.style.animation = 'slideOut .25s ease forwards';
@@ -56,7 +63,7 @@ function confirm_action(message, callback) {
   modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9998;display:flex;align-items:center;justify-content:center;padding:1rem';
   modal.innerHTML = `
     <div style="background:#fff;border-radius:12px;padding:2rem;max-width:400px;width:100%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3)">
-      <p style="font-size:1rem;margin-bottom:1.5rem;color:#1e293b">${message}</p>
+      <p style="font-size:1rem;margin-bottom:1.5rem;color:#1e293b">${ccEsc(message)}</p>
       <div style="display:flex;gap:1rem;justify-content:center">
         <button id="modal-cancel" style="padding:.6rem 1.5rem;border:1.5px solid #e2e8f0;border-radius:6px;background:#fff;cursor:pointer;font-size:.9rem">Annuler</button>
         <button id="modal-confirm" style="padding:.6rem 1.5rem;border:none;border-radius:6px;background:#dc2626;color:#fff;cursor:pointer;font-size:.9rem;font-weight:600">Confirmer</button>
@@ -87,8 +94,8 @@ function initLightbox() {
       ${index > 0 ? `<button onclick="lbNav(-1)" style="position:absolute;left:1rem;background:rgba(255,255,255,.15);border:none;color:#fff;width:44px;height:44px;border-radius:50%;font-size:1.4rem;cursor:pointer">‹</button>` : ''}
       ${index < allSrcs.length-1 ? `<button onclick="lbNav(1)" style="position:absolute;right:1rem;background:rgba(255,255,255,.15);border:none;color:#fff;width:44px;height:44px;border-radius:50%;font-size:1.4rem;cursor:pointer">›</button>` : ''}
       <div style="text-align:center">
-        <img src="${item.src}" style="max-width:90vw;max-height:82vh;border-radius:8px;box-shadow:0 20px 60px rgba(0,0,0,.5)">
-        ${item.caption ? `<p style="color:rgba(255,255,255,.7);margin-top:.75rem;font-size:.9rem">${item.caption}</p>` : ''}
+        <img src="${ccEsc(item.src)}" alt="" style="max-width:90vw;max-height:82vh;border-radius:8px;box-shadow:0 20px 60px rgba(0,0,0,.5)">
+        ${item.caption ? `<p style="color:rgba(255,255,255,.7);margin-top:.75rem;font-size:.9rem">${ccEsc(item.caption)}</p>` : ''}
       </div>`;
     document.body.appendChild(lb);
     lb.onclick = (e) => { if (e.target === lb) lb.remove(); };

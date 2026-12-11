@@ -6,6 +6,8 @@
  */
 if (!Auth::check()) { header('Location: '.u('/login')); exit; }
 if (!Auth::hasRole('coach')) { http_response_code(403); include CC_ROOT.'/templates/403.php'; exit; }
+// Mémorise l'adresse officielle du site (sert aux liens des emails : un faux en-tête Host ne peut pas la changer)
+if (Auth::isAdmin() && class_exists('Seo')) Seo::baseUrl();
 
 $section = $segments[1] ?? 'dashboard';
 $subact  = $segments[2] ?? 'index';
@@ -44,7 +46,9 @@ if (Helpers::isAjax() && $_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCs
         if ($uid && $field) {
             $err = Auth::canChangeUser($uid, $field, $val);
             if ($err) Helpers::json(['error'=>$err],403);
+            $oldStatus = (string)Database::scalar("SELECT status FROM cc_users WHERE id=?", [$uid]);
             Database::run("UPDATE cc_users SET `$field`=? WHERE id=?",[$val,$uid]);
+            if ($field === 'status') Auth::onStatusChange($uid, $oldStatus, $val);
         }
         Helpers::json(['success'=>true]);
     }
@@ -78,6 +82,8 @@ $map = [
     'benevole'   => 'benevole_admin',
     'rteupload'  => 'rte_upload',
     'seo'        => 'seo_admin',
+    'essentiel'  => 'essentiel_admin',
+    'social'     => 'social_admin',
 ];
 
 $file = $map[$section] ?? 'dashboard';

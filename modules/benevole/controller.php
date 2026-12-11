@@ -226,6 +226,17 @@ $canAddTasks    = $isAdmin || $isCoach || ($myProfile['can_add_tasks']    ?? 0);
 $canUpload      = $isAdmin || $isCoach || ($myProfile['can_upload']       ?? 0);
 $canManagePlan  = $isAdmin || $isCoach || ($myProfile['can_manage_planning'] ?? 0);
 $canDeleteNotes = $isAdmin             || ($myProfile['can_delete_notes'] ?? 0);
+// Droits sur les documents, vérifiés côté serveur (pas seulement à l'affichage)
+$benvDocVisible = function(?array $d) use ($isAdmin, $isCoach, $userId): bool {
+    if (!$d) return false;
+    $vis = $d['visibility'] ?? 'all';
+    if ($vis === 'admin') return (bool)$isAdmin;
+    if ($vis === 'coach') return $isAdmin || $isCoach;
+    if ($vis === 'specific') return $isAdmin || $isCoach || in_array($userId, json_decode($d['allowed_users'] ?? '[]', true) ?? []);
+    return true;
+};
+$benvCanUploadDoc = $isAdmin || $isCoach || Config::get('benv_upload_who', 'coach') === 'all'
+    || (Config::get('benv_upload_who', 'coach') === 'specific' && in_array($userId, json_decode(Config::get('benv_upload_specific', '[]'), true) ?? []));
 
 // Rappels J-1
 try {
@@ -440,7 +451,7 @@ if (isset($_POST['save_benv_profile'])) {
 }
 
 // ── Upload fichier ───────────────────────────────────────────
-if (isset($_POST['upload_doc'])) {
+if (isset($_POST['upload_doc']) && $benvCanUploadDoc) {
     $fid      = (int)($_POST['folder_id'] ?? 0) ?: null;
     $vis      = in_array($_POST['visibility']??'',['all','coach','admin'])?$_POST['visibility']:'all';
     $dl       = in_array($_POST['can_download']??'',['all','coach','admin'])?$_POST['can_download']:'all';
@@ -474,7 +485,7 @@ if (isset($_POST['upload_doc'])) {
 if ($action==='documents' && isset($_GET['download'])) {
     $did  = (int)$_GET['download'];
     try { $doc = Database::one("SELECT * FROM cc_benv_docs WHERE id=?", [$did]); } catch(Exception $e) { $doc=null; }
-    if ($doc && $doc['type']==='file' && $doc['filename']) {
+    if ($doc && $doc['type']==='file' && $doc['filename'] && $benvDocVisible($doc) && preg_match('/^[\w.-]+$/', $doc['filename'])) {
         // Vérifier droits téléchargement
         $dlPerm = $doc['can_download'] ?? 'all';
         $allowedUids = json_decode($doc['allowed_users']??'[]',true)??[];
@@ -1265,7 +1276,9 @@ elseif($action==='documents'):
       }
       return true;
   });
-  $editDoc = isset($_GET['edit']) ? Database::one("SELECT * FROM cc_benv_docs WHERE id=?",[(int)$_GET['edit']]) : null;
+  $editDoc = isset($_GET['edit']) ? Database::one("SELECT * FROM cc_benv_docs WHERE id=? AND type='note'",[(int)$_GET['edit']]) : null;
+  // Une note ne s'ouvre en modification que si on peut la voir ET la modifier (auteur, coach, admin)
+  if ($editDoc && (!$benvDocVisible($editDoc) || !($isAdmin || $isCoach || (int)$editDoc['created_by'] === (int)$userId))) $editDoc = null;
 
   // Icônes selon extension
   $docIcons = ['pdf'=>'📄','doc'=>'📝','docx'=>'📝','xls'=>'📊','xlsx'=>'📊',
@@ -1514,7 +1527,7 @@ elseif($action==='annuaire'):
     <div class="bg3">
       <?php foreach($benevoles as $b): $ini=strtoupper(substr($b['firstname'],0,1).substr($b['lastname'],0,1)); ?>
       <div class="bmem" style="<?=($isAdmin&&$b['blacklisted'])?'border-color:#fecaca;background:#fff5f5':''?>">
-        <div class="bav" style="width:42px;height:42px;font-size:.9rem;margin:0 auto .5rem"><?=$ini?></div>
+        <div class="bav" style="width:42px;height:42px;font-size:.9rem;margin:0 auto .5rem"><?=Helpers::e($ini)?></div>
         <div style="font-weight:700;font-size:.875rem"><?=Helpers::e($b['firstname'].' '.$b['lastname'])?></div>
         <?php if($b['email']): ?><div style="font-size:.72rem;color:#94a3b8"><?=Helpers::e($b['email'])?></div><?php endif; ?>
         <?php if($b['skills']): ?><div style="font-size:.75rem;color:#64748b;margin-top:.3rem"><?=Helpers::e($b['skills'])?></div><?php endif; ?>
@@ -1589,7 +1602,7 @@ $benvVerifUrl = u('/benevole/verif');
       el.style.background=ok?"#f0fdf4":"#fff5f5";
       el.style.border="1.5px solid "+(ok?"#bbf7d0":"#fecaca");
       el.style.color=ok?"#166534":"#991b1b";
-      el.innerHTML=(ok?"✅ ":"❌ ")+msg;
+      el.textContent=msg; // texte brut : le nom du membre ne peut pas injecter de code
     }
     </script>
 
