@@ -288,6 +288,7 @@ try {
         $admBadges['contact'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_contact_messages WHERE read_at IS NULL");
         $admBadges['gallery'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_gallery_submissions WHERE status='pending'");
         $admBadges['shop']    = (int)Database::scalar("SELECT COUNT(*) FROM cc_shop_orders WHERE status='pending'");
+        if (class_exists('Meta')) $admBadges['social'] = Meta::unread(); // conversations Messenger / Instagram non lues
     }
     $admBadges['licences'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_users WHERE license_status='pending'");
     $admBadges['planning'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_planning_bookings b JOIN cc_planning_slots s ON s.id=b.slot_id WHERE b.status='pending' AND s.date_end >= NOW()");

@@ -12,6 +12,13 @@ class News
     public static function create(string $text, ?string $image, ?string $video, ?string $link, array $ids = []): int
     {
         $fb = $ids['fb'] ?? null; $ig = $ids['ig'] ?? null;
+        // Déjà importée (ex. : Facebook a prévenu le site avant la fin de la publication) : on complète la même news
+        $ex = ($fb || $ig) ? Database::one("SELECT id FROM cc_news WHERE (fb_id IS NOT NULL AND fb_id=?) OR (ig_id IS NOT NULL AND ig_id=?) LIMIT 1", [(string)$fb, (string)$ig]) : null;
+        if ($ex) {
+            Database::run("UPDATE cc_news SET text=?, image=COALESCE(?, image), video=COALESCE(?, video), link=COALESCE(?, link), hidden=0 WHERE id=?",
+                [mb_substr(trim($text), 0, 5000), $image, $video, $link, $ex['id']]);
+            return (int)$ex['id'];
+        }
         return (int)Database::insert("INSERT INTO cc_news (text, image, video, link, fb_id, ig_id, fb_url, ig_url, published_at, created_at) VALUES (?,?,?,?,?,?,?,?,NOW(),NOW())", [
             mb_substr(trim($text), 0, 5000), $image, $video, $link, $fb ?: null, $ig ?: null,
             $fb ? 'https://www.facebook.com/' . rawurlencode((string)$fb) : null, self::cleanUrl((string)($ids['ig_url'] ?? '')),

@@ -81,12 +81,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['publish'])) {
             $ids = [];
             if (!empty($res['fb']['ok']) && !empty($res['fb']['id'])) $ids['fb'] = $res['fb']['id'];
             if (!empty($res['ig']['ok']) && !empty($res['ig']['id'])) { $ids['ig'] = $res['ig']['id']; $ids['ig_url'] = Meta::igPermalink((string)$res['ig']['id']); }
-            News::create($text, $images ? $local($images[0]) : null, $video !== '' ? $local($video) : null, $link ?: null, $ids);
-            $res['site'] = ['ok' => true, 'msg' => 'Publié en news sur l\'accueil du site'];
+            try {
+                News::create($text, $images ? $local($images[0]) : null, $video !== '' ? $local($video) : null, $link ?: null, $ids);
+                $res['site'] = ['ok' => true, 'msg' => 'Publié en news sur l\'accueil du site'];
+            } catch (Throwable $e) { error_log('News : ' . $e->getMessage()); $res['site'] = ['ok' => false, 'msg' => 'Site : la news n\'a pas pu être enregistrée.']; }
         }
         $okMsgs = array_column(array_filter($res, fn($r) => $r['ok']), 'msg');
         $koMsgs = array_column(array_filter($res, fn($r) => !$r['ok']), 'msg');
-        if (class_exists('ActivityLog')) ActivityLog::log('social_publish', 'social', 0, ['kind' => $kind, 'targets' => implode(',', $targets) . ($toSite ? ',site' : '')]);
+        if (class_exists('ActivityLog')) ActivityLog::log('social_publish', 'social', 0, ['kind' => $kind, 'targets' => implode(',', $targets) . ($toSite ? ',site' : ''), 'resultat' => implode(' | ', array_column($res, 'msg'))]);
         adminFlash($koMsgs ? ($okMsgs ? 'warning' : 'error') : 'success', implode(' - ', array_merge($okMsgs, $koMsgs)));
     }
     Helpers::redirect(u('/admin/social?tab=publier'));
@@ -101,8 +103,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reply_comment']) && M
     try { Meta::replyComment(($_POST['net'] ?? '') === 'ig' ? 'ig' : 'fb', (string)$_POST['reply_comment'], trim(mb_substr((string)($_POST['text'] ?? ''), 0, 2000))); Helpers::json(['ok' => true]); }
     catch (Throwable $e) { Helpers::json(['ok' => false, 'error' => Meta::human($e->getMessage())]); }
 }
+if (isset($_GET['pics']) && Meta::connected()) {
+    Helpers::json(['ok' => true, 'items' => Meta::pics(explode(',', (string)$_GET['pics']))]);
+}
 if (isset($_GET['thread']) && Meta::connected()) {
-    try { Helpers::json(['ok' => true, 'me' => [Meta::pageId(), Meta::igId()], 'items' => Meta::thread((string)$_GET['thread'])]); } catch (Throwable $e) { Helpers::json(['ok' => false, 'error' => Meta::human($e->getMessage())]); }
+    try {
+        $items = Meta::thread((string)$_GET['thread']);
+        if (!empty($_GET['seen'])) { Meta::markSeen((string)$_GET['seen']); Config::set('meta_unread_cache', '', 'social'); }
+        Helpers::json(['ok' => true, 'me' => [Meta::pageId(), Meta::igId()], 'items' => $items]);
+    } catch (Throwable $e) { Helpers::json(['ok' => false, 'error' => Meta::human($e->getMessage())]); }
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_dm']) && Meta::connected()) {
     try { Meta::sendMessage((string)$_POST['send_dm'], trim((string)($_POST['text'] ?? ''))); Helpers::json(['ok' => true]); }
@@ -200,6 +209,7 @@ ob_start(); ?>
   $arts = Database::all("SELECT id, title, excerpt FROM cc_articles WHERE type='article' AND published=1 ORDER BY created_at DESC LIMIT 20"); ?>
 <form method="post" enctype="multipart/form-data" class="so-card so-comp" id="so-comp">
   <?=Auth::csrfField()?>
+  <input type="hidden" name="publish" value="1"><?php /* le bouton est grisé pendant l'envoi : un bouton grisé n'est pas envoyé par le navigateur */ ?>
   <div class="so-kinds">
     <?php foreach (['post' => ['Publication', 'Texte, photo ou plusieurs photos'], 'story' => ['Story', 'Photo ou vidéo verticale, visible 24 h'], 'reel' => ['Reel / vidéo', 'Vidéo verticale, jusqu\'à 90 s']] as $kk => [$kt, $kd]): ?>
     <label class="so-kind"><input type="radio" name="kind" value="<?=$kk?>" <?=$kk === 'post' ? 'checked' : ''?>><b><?=$kt?></b><span><?=$kd?></span></label>
@@ -306,16 +316,19 @@ ob_start(); ?>
 <?php elseif ($tab === 'messages'):
   $plat = ($_GET['p'] ?? '') === 'instagram' ? 'instagram' : 'messenger';
   $convs = []; $err = '';
-  try { $convs = Meta::conversations($plat); } catch (Throwable $e) { $err = Meta::human($e->getMessage()); } ?>
+  try { $convs = Meta::conversations($plat); } catch (Throwable $e) { $err = Meta::human($e->getMessage()); }
+  $nNew = count(array_filter($convs, fn($c) => $c['unread'] > 0)); ?>
 <div class="so-card">
-  <div class="so-plat"><a href="<?=u('/admin/social?tab=messages')?>" class="<?=$plat === 'messenger' ? 'on' : ''?>">Messenger</a><a href="<?=u('/admin/social?tab=messages&p=instagram')?>" class="<?=$plat === 'instagram' ? 'on' : ''?>">Instagram</a>
+  <div class="so-plat"><a href="<?=u('/admin/social?tab=messages')?>" class="<?=$plat === 'messenger' ? 'on' : ''?>">Messenger<?=$plat === 'messenger' && $nNew ? ' <i class="so-cnt">' . $nNew . '</i>' : ''?></a><a href="<?=u('/admin/social?tab=messages&p=instagram')?>" class="<?=$plat === 'instagram' ? 'on' : ''?>">Instagram<?=$plat === 'instagram' && $nNew ? ' <i class="so-cnt">' . $nNew . '</i>' : ''?></a>
     <a class="so-ext" href="https://business.facebook.com/latest/inbox" target="_blank" rel="noopener"><?=Theme::icon('external', 15)?> Boîte de réception Meta</a></div>
   <?php if ($err): ?><p class="so-err"><?=Helpers::e($err)?></p><?php endif; ?>
   <div class="so-inbox">
     <div class="so-list">
       <?php if (!$convs && !$err): ?><p style="color:#94a3b8;padding:1rem">Aucune conversation.</p><?php endif; ?>
       <?php foreach ($convs as $c): ?>
-      <button type="button" class="so-conv" data-id="<?=Helpers::e($c['id'])?>" data-uid="<?=Helpers::e($c['uid'])?>" data-who="<?=Helpers::e($c['who'])?>"><b><?=Helpers::e($c['who'])?></b><span><?=$c['mine'] ? 'Vous : ' : ''?><?=Helpers::e(mb_strimwidth($c['last'], 0, 70, '…'))?></span><small><?=Helpers::e(Helpers::dateTimeFormat(date('Y-m-d H:i:s', $c['time'])))?></small></button>
+      <button type="button" class="so-conv<?=$c['unread'] ? ' new' : ''?>" data-id="<?=Helpers::e($c['id'])?>" data-uid="<?=Helpers::e($c['uid'])?>" data-who="<?=Helpers::e($c['who'])?>">
+        <span class="so-av" data-pic="<?=Helpers::e($c['uid'])?>"><?=Helpers::e(mb_strtoupper(mb_substr($c['who'], 0, 1)))?></span>
+        <span class="so-cb"><b><?=Helpers::e($c['who'])?><?php if ($c['unread']): ?><i class="so-new">Nouveau</i><?php endif; ?></b><span><?=$c['mine'] ? 'Vous : ' : ''?><?=Helpers::e(mb_strimwidth($c['last'], 0, 70, '…'))?></span><small><?=Helpers::e(Helpers::dateTimeFormat(date('Y-m-d H:i:s', $c['time'])))?></small></span></button>
       <?php endforeach; ?>
     </div>
     <div class="so-thread" id="so-thread"><p class="so-pick">Choisissez une conversation.</p></div>
@@ -433,6 +446,17 @@ ob_start(); ?>
 .so-plat .so-ext{margin-left:auto;border:0;display:inline-flex;gap:.3rem;align-items:center}
 .so-inbox{display:grid;grid-template-columns:300px 1fr;border:1px solid #e5e9f0;border-radius:14px;min-height:380px;overflow:hidden}
 .so-list{border-right:1px solid #e5e9f0;overflow:auto;max-height:520px}
+.so-conv{display:flex!important;flex-direction:row!important;align-items:flex-start;gap:.65rem!important;}
+.so-av{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;background:#e2e8f0;color:#475569;font-weight:800;font-size:.95rem;overflow:hidden;background-size:cover;background-position:center}
+.so-cb{display:flex;flex-direction:column;gap:.1rem;min-width:0;flex:1}
+.so-conv.new b{color:#0f172a}.so-conv.new .so-cb>span{color:#0f172a;font-weight:600}
+.so-new{font-style:normal;font-size:.65rem;font-weight:800;background:var(--accent);color:var(--accent-ink,#fff);border-radius:999px;padding:.1rem .45rem;margin-left:.4rem;vertical-align:middle;text-transform:uppercase;letter-spacing:.04em}
+.so-cnt{font-style:normal;font-size:.7rem;font-weight:800;background:#dc2626;color:#fff;border-radius:999px;padding:.05rem .45rem;margin-left:.25rem}
+.so-md{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.3rem}.so-m .so-md:first-child{margin-top:0}
+.so-md img{max-width:220px;max-height:220px;border-radius:10px;display:block;cursor:zoom-in;background:#f1f5f9}.so-md img.stk{max-width:90px;background:none;cursor:default}
+.so-md video{max-width:260px;max-height:260px;border-radius:10px;display:block;background:#000}
+.so-md a.so-file{display:inline-flex;align-items:center;gap:.35rem;padding:.35rem .6rem;border-radius:8px;background:rgba(0,0,0,.06);color:inherit;text-decoration:none;font-size:.85rem}
+.so-m.media-only{background:none;border:0;padding:0}
 .so-conv{display:flex;flex-direction:column;gap:.1rem;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid #f1f4f8;padding:.75rem .9rem;font:inherit;cursor:pointer}
 .so-conv.on,.so-conv:hover{background:color-mix(in srgb,var(--accent) 6%,#fff)}.so-conv span{font-size:.85rem;color:#475569}.so-conv small{font-size:.72rem;color:#94a3b8}
 .so-thread{display:flex;flex-direction:column;background:#f8fafc}.so-pick{margin:auto;color:#94a3b8}
@@ -493,14 +517,25 @@ ob_start(); ?>
         post({reply_comment:f.dataset.id,net:net,text:i.value}).then(function(j){if(j.ok){var d=document.createElement('div');d.className='rp';d.innerHTML='<b>Vous</b>'+esc(i.value);f.before(d);i.value=''}else warn(f,j.error)})})});
     });
   })});
+  // Photos de profil
+  var avs=[].slice.call(document.querySelectorAll('.so-av[data-pic]')).filter(function(a){return a.dataset.pic});
+  if(avs.length){fetch(base+(base.indexOf('?')<0?'?':'&')+'pics='+encodeURIComponent(avs.map(function(a){return a.dataset.pic}).join(','))).then(function(r){return r.json()}).then(function(j){
+    avs.forEach(function(a){var u=j.items&&j.items[a.dataset.pic];if(u&&/^https:\/\//.test(u)){a.style.backgroundImage='url("'+u.replace(/["\\]/g,'')+'")';a.textContent=''}});
+  }).catch(function(){})}
+  function media(list){return (list||[]).map(function(m){
+    if(m.type==='image')return '<a href="'+esc(m.url)+'" target="_blank" rel="noopener noreferrer"><img src="'+esc(m.preview||m.url)+'" alt="" loading="lazy" referrerpolicy="no-referrer"'+(m.sticker?' class="stk"':'')+'></a>';
+    if(m.type==='video')return '<video src="'+esc(m.url)+'"'+(m.preview?' poster="'+esc(m.preview)+'"':'')+' controls preload="metadata" playsinline></video>';
+    return '<a class="so-file" href="'+esc(m.url)+'" target="_blank" rel="noopener noreferrer">'+esc(m.name||'Ouvrir le fichier')+'</a>'}).join('')}
   // Messages
   var thread=document.getElementById('so-thread');
   document.querySelectorAll('.so-conv').forEach(function(c){c.addEventListener('click',function(){
     document.querySelectorAll('.so-conv').forEach(function(x){x.classList.remove('on')});c.classList.add('on');
     thread.innerHTML='<p class="so-pick">Chargement…</p>';
-    fetch(base+(base.indexOf('?')<0?'?':'&')+'thread='+encodeURIComponent(c.dataset.id)).then(function(r){return r.json()}).then(function(j){
+    var seen=c.classList.contains('new')?'&seen='+encodeURIComponent(c.dataset.uid):'';
+    c.classList.remove('new');var nw=c.querySelector('.so-new');if(nw)nw.remove();
+    fetch(base+(base.indexOf('?')<0?'?':'&')+'thread='+encodeURIComponent(c.dataset.id)+seen).then(function(r){return r.json()}).then(function(j){
       if(!j.ok){thread.innerHTML='<p class="so-pick">'+esc(j.error)+'</p>';return}
-      thread.innerHTML='<div class="so-msgs">'+j.items.map(function(m){return '<div class="so-m'+(j.me.indexOf(m.from)>=0?' me':'')+'">'+esc(m.text)+'</div>'}).join('')+'</div><form class="so-reply"><input placeholder="Écrire à '+esc(c.dataset.who)+'…" maxlength="1900"><button class="btn btn-primary">Envoyer</button></form>';
+      thread.innerHTML='<div class="so-msgs">'+j.items.map(function(m){var md=media(m.media);return '<div class="so-m'+(j.me.indexOf(m.from)>=0?' me':'')+(md&&!m.text?' media-only':'')+'">'+esc(m.text)+(md?'<div class="so-md">'+md+'</div>':'')+'</div>'}).join('')+'</div><form class="so-reply"><input placeholder="Écrire à '+esc(c.dataset.who)+'…" maxlength="1900"><button class="btn btn-primary">Envoyer</button></form>';
       var ms=thread.querySelector('.so-msgs');ms.scrollTop=ms.scrollHeight;
       thread.querySelector('form').addEventListener('submit',function(e){e.preventDefault();var i=this.querySelector('input');if(!i.value.trim())return;var t=i.value;
         post({send_dm:c.dataset.uid,text:t}).then(function(j){if(j.ok){var d=document.createElement('div');d.className='so-m me';d.textContent=t;ms.appendChild(d);ms.scrollTop=ms.scrollHeight;i.value=''}else warn(thread.querySelector('form'),j.error)})});

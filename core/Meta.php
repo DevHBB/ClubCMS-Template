@@ -301,25 +301,111 @@ class Meta
     // ── Messages privés ──────────────────────────────────────────
     public static function conversations(string $platform): array
     {
-        $r = self::get('/' . self::pageId() . '/conversations', ['platform' => $platform === 'instagram' ? 'instagram' : 'messenger',
-            'fields' => 'id,updated_time,participants,messages.limit(1){message,from,created_time}', 'limit' => 25]);
+        $plat = $platform === 'instagram' ? 'instagram' : 'messenger';
+        $base = 'id,updated_time,participants,messages.limit(1){message,from,created_time,attachments{mime_type}}';
+        try { $r = self::get('/' . self::pageId() . '/conversations', ['platform' => $plat, 'fields' => $base . ',unread_count', 'limit' => 25]); }
+        catch (Throwable $e) { $r = self::get('/' . self::pageId() . '/conversations', ['platform' => $plat, 'fields' => 'id,updated_time,participants,messages.limit(1){message,from,created_time}', 'limit' => 25]); }
         $out = [];
-        $me = $platform === 'instagram' ? self::igId() : self::pageId();
+        $me = $plat === 'instagram' ? self::igId() : self::pageId();
         foreach ($r['data'] ?? [] as $c) {
             $other = null;
             foreach ($c['participants']['data'] ?? [] as $p) if ((string)($p['id'] ?? '') !== $me) $other = $p;
             $last = $c['messages']['data'][0] ?? [];
+            $txt = (string)($last['message'] ?? '');
+            if ($txt === '' && !empty($last['attachments']['data'])) {
+                $mt = (string)($last['attachments']['data'][0]['mime_type'] ?? '');
+                $txt = str_starts_with($mt, 'video') ? 'Vidéo' : (str_starts_with($mt, 'image') || $mt === '' ? 'Photo' : 'Fichier');
+            }
             $out[] = ['id' => $c['id'], 'who' => (string)($other['name'] ?? $other['username'] ?? 'Contact'), 'uid' => (string)($other['id'] ?? ''),
-                'last' => (string)($last['message'] ?? ''), 'mine' => (string)($last['from']['id'] ?? '') === $me, 'time' => strtotime($c['updated_time'] ?? 'now')];
+                'last' => $txt, 'mine' => (string)($last['from']['id'] ?? '') === $me, 'time' => strtotime($c['updated_time'] ?? 'now'),
+                'unread' => (int)($c['unread_count'] ?? 0)];
         }
         return $out;
+    }
+
+    /** Adresse https sûre venant de Meta (photos, vidéos, fichiers des messages) */
+    private static function mediaUrl($u): string
+    {
+        $u = (string)$u;
+        return preg_match('~^https://[a-z0-9.\-]+\.(fbcdn\.net|fbsbx\.com|facebook\.com|cdninstagram\.com|instagram\.com)/~i', $u) ? $u : '';
     }
 
     public static function thread(string $convId): array
     {
         if (!preg_match('/^[A-Za-z0-9_:\-]+$/', $convId)) return [];
-        $r = self::get("/$convId", ['fields' => 'messages.limit(30){message,from,created_time}']);
-        return array_reverse(array_map(fn($m) => ['text' => (string)($m['message'] ?? ''), 'from' => (string)($m['from']['id'] ?? ''), 'name' => (string)($m['from']['name'] ?? $m['from']['username'] ?? ''), 'time' => strtotime($m['created_time'] ?? 'now')], $r['messages']['data'] ?? []));
+        try {
+            $r = self::get("/$convId", ['fields' => 'messages.limit(30){message,from,created_time,sticker,attachments{mime_type,name,file_url,image_data{url,preview_url},video_data{url,preview_url}},shares{link,name}}']);
+        } catch (Throwable $e) {
+            $r = self::get("/$convId", ['fields' => 'messages.limit(30){message,from,created_time}']);
+        }
+        $out = [];
+        foreach ($r['messages']['data'] ?? [] as $m) {
+            $media = [];
+            foreach ($m['attachments']['data'] ?? [] as $a) {
+                $mt = (string)($a['mime_type'] ?? '');
+                if (!empty($a['image_data']['url'])) $media[] = ['type' => 'image', 'url' => self::mediaUrl($a['image_data']['url']), 'preview' => self::mediaUrl($a['image_data']['preview_url'] ?? $a['image_data']['url'])];
+                elseif (!empty($a['video_data']['url'])) $media[] = ['type' => 'video', 'url' => self::mediaUrl($a['video_data']['url']), 'preview' => self::mediaUrl($a['video_data']['preview_url'] ?? '')];
+                elseif (!empty($a['file_url'])) $media[] = ['type' => str_starts_with($mt, 'image') ? 'image' : (str_starts_with($mt, 'video') ? 'video' : 'file'), 'url' => self::mediaUrl($a['file_url']), 'preview' => str_starts_with($mt, 'image') ? self::mediaUrl($a['file_url']) : '', 'name' => mb_substr((string)($a['name'] ?? 'Fichier'), 0, 80)];
+            }
+            if (!empty($m['sticker'])) $media[] = ['type' => 'image', 'url' => self::mediaUrl($m['sticker']), 'preview' => self::mediaUrl($m['sticker']), 'sticker' => 1];
+            foreach ($m['shares']['data'] ?? [] as $sh) if (!empty($sh['link']) && preg_match('~^https://~', (string)$sh['link'])) $media[] = ['type' => 'link', 'url' => (string)$sh['link'], 'name' => mb_substr((string)($sh['name'] ?? $sh['link']), 0, 120)];
+            $media = array_values(array_filter($media, fn($x) => $x['url'] !== ''));
+            $out[] = ['text' => (string)($m['message'] ?? ''), 'from' => (string)($m['from']['id'] ?? ''), 'name' => (string)($m['from']['name'] ?? $m['from']['username'] ?? ''),
+                'time' => strtotime($m['created_time'] ?? 'now'), 'media' => $media];
+        }
+        return array_reverse($out);
+    }
+
+    /** Photos de profil des personnes qui écrivent (mises en cache 12 h) */
+    public static function pics(array $uids): array
+    {
+        $cache = json_decode((string)Config::get('meta_pics_cache', ''), true);
+        if (!is_array($cache)) $cache = [];
+        $now = time(); $out = []; $dirty = false;
+        foreach (array_slice(array_unique($uids), 0, 30) as $uid) {
+            $uid = (string)$uid;
+            if (!preg_match('/^[0-9]{3,40}$/', $uid)) continue;
+            if (isset($cache[$uid]) && $cache[$uid][1] > $now - 43200) { $out[$uid] = $cache[$uid][0]; continue; }
+            $pic = '';
+            try { $r = self::get('/' . $uid, ['fields' => 'profile_pic']); $pic = self::mediaUrl($r['profile_pic'] ?? ''); } catch (Throwable $e) {}
+            $out[$uid] = $pic; $cache[$uid] = [$pic, $now]; $dirty = true;
+        }
+        if ($dirty) { uasort($cache, fn($a, $b) => $b[1] <=> $a[1]); Config::set('meta_pics_cache', json_encode(array_slice($cache, 0, 300, true), JSON_UNESCAPED_SLASHES), 'social'); }
+        return $out;
+    }
+
+    /** Nombre de conversations non lues (Messenger + Instagram) : valeur en cache, mise à jour après l'affichage, au plus toutes les 5 min */
+    public static function unread(): int
+    {
+        if (!self::connected()) return 0;
+        $c = json_decode((string)Config::get('meta_unread_cache', ''), true);
+        $val = (int)($c['n'] ?? 0);
+        if (($c['t'] ?? 0) < time() - 300) {
+            Config::set('meta_unread_cache', json_encode(['n' => $val, 't' => time()]), 'social');
+            register_shutdown_function(function () {
+                if (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
+                Meta::refreshUnread();
+            });
+        }
+        return $val;
+    }
+
+    public static function refreshUnread(): int
+    {
+        $n = 0;
+        foreach (['messenger', 'instagram'] as $p) {
+            if ($p === 'instagram' && self::igId() === '') continue;
+            try { foreach (self::conversations($p) as $c) if ($c['unread'] > 0) $n++; } catch (Throwable $e) {}
+        }
+        Config::set('meta_unread_cache', json_encode(['n' => $n, 't' => time()]), 'social');
+        return $n;
+    }
+
+    /** Marque la conversation comme lue côté Facebook / Instagram */
+    public static function markSeen(string $recipientId): void
+    {
+        if (!preg_match('/^[0-9]+$/', $recipientId)) return;
+        try { self::post('/' . self::pageId() . '/messages', ['recipient' => json_encode(['id' => $recipientId]), 'sender_action' => 'mark_seen']); } catch (Throwable $e) {}
     }
 
     public static function sendMessage(string $recipientId, string $text): void
@@ -415,9 +501,9 @@ class Meta
     public static function human(string $m): string
     {
         if (stripos($m, 'permission') !== false || stripos($m, '(#10)') !== false || stripos($m, '(#200)') !== false)
-            return 'Meta n\'a pas encore autorisé cette action pour votre appli (voir le guide, étape « Validation par Meta »).';
+            return 'Meta refuse cette action pour l\'instant (autorisation manquante dans l\'appli Meta). Détail : ' . mb_substr($m, 0, 180);
         if (stripos($m, 'session has expired') !== false || stripos($m, 'access token') !== false) return 'La connexion à Facebook a expiré : cliquez sur « Reconnecter ».';
-        if (stripos($m, 'image') !== false && stripos($m, 'url') !== false) return 'Instagram n\'a pas pu récupérer l\'image (le site doit être en ligne, image en JPEG).';
+        if (stripos($m, 'image') !== false && stripos($m, 'url') !== false) return 'Instagram n\'a pas pu récupérer l\'image (le site doit être en ligne, image en JPEG). Détail : ' . mb_substr($m, 0, 160);
         if (stripos($m, '24 hour') !== false || stripos($m, 'outside of allowed window') !== false) return 'Plus de 24 h depuis le dernier message de cette personne : Meta interdit de lui répondre ici.';
         return mb_substr($m, 0, 200);
     }
