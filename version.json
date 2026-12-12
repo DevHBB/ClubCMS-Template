@@ -1,7 +1,9 @@
 {
   "version": "1.8.0",
-  "released": "2026-12-11",
+  "released": "2026-12-12",
   "changelog": [
+    "Sécurité : le code saisi par un administrateur (pages, articles, accueil, pages légales) est nettoyé des scripts ; seul le super admin peut insérer un code HTML libre (widgets). Sauvegardes de la base réservées au super admin ; accès par rôle appliqués aussi au site (réservations, tombola, bénévoles, galerie)",
+    "Rôles et accès (super admin) : choisir pour chaque rôle — et si besoin pour une personne — les parties de l'administration autorisées ; le menu, les pages et les actions s'adaptent",
     "Nouvelle page « L'essentiel » : tous les réglages importants sur une seule page, avec des interrupteurs Oui/Non enregistrés automatiquement",
     "Inscriptions : compte activé tout de suite, après confirmation de l'email, ou après validation par le club (boutons Accepter / Refuser dans Membres, email au membre)",
     "Emails au choix : bienvenue, confirmations de réservation et de commande, et « Me prévenir » (inscription, réservation, commande, paiement, photos, contact) vers une ou plusieurs adresses",
@@ -10,6 +12,12 @@
     "News du club sur l'accueil (en plus des articles) : dans « Réseaux sociaux › Publier », cochez Facebook, Instagram et/ou « Le site » ; la news apparaît sur l'accueil avec sa photo et les liens vers Facebook / Instagram",
     "Nouvel onglet « News du site » : masquer, réafficher, supprimer, titre, nombre et place sur l'accueil ; option pour ajouter automatiquement ce qui est publié directement depuis Facebook ou Instagram (une seule news si publié sur les deux)",
     "Personnes touchées : nombre de personnes atteintes par chaque publication Facebook / Instagram, visible dans l'administration",
+    "Tableau de bord : « Licences à vérifier » remplacé par « Réservations à confirmer » (la validation des licences se fait chez la FFM)",
+    "Journal d'activité complet : chaque modification (administration et site) avec qui, quand, quoi, ancienne → nouvelle valeur des réglages, connexions et échecs de connexion ; filtres, recherche, export tableur",
+    "WhatsApp (facultatif) : messages reçus dans l'admin, photos et fichiers, réponse dans les 24 h",
+    "Tableau de bord et menu : pastilles pour les emails non lus, les messages Messenger / Instagram / WhatsApp et les nouveaux commentaires",
+    "Messages du formulaire : réponse par email directement depuis l'admin (marqués « Répondu »)",
+    "Boîte mail du club dans Contact : lire, rechercher, répondre, transférer, pièces jointes, dossiers, corbeille (contact@… ou Gmail) ; emails affichés dans un cadre isolé, images extérieures bloquées par défaut",
     "Messages : Messenger et Instagram chargés ensemble, on passe de l'un à l'autre instantanément",
     "Publication suivie en direct, toutes les destinations en même temps ; on peut quitter la page, la publication continue",
     "Éditeur photo intégré : recadrage au doigt (glisser, pincer), formats story / portrait / carré, 9 filtres, textes avec couleurs et effets (fond, contour, néon)",

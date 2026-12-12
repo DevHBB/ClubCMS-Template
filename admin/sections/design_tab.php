@@ -322,7 +322,7 @@ $sw = function (string $name, array $list, string $cur) {
   <aside>
     <div class="ds-prev" id="ds-prev">
       <div class="ds-prev-bar"><span>Aperçu de l'accueil</span><span style="font-weight:400;color:#94a3b8">mis à jour à l'enregistrement</span></div>
-      <div class="ds-frame"><iframe id="ds-if" src="<?=u('/')?>" title="Aperçu" loading="lazy"></iframe></div>
+      <div class="ds-frame"><iframe id="ds-if" src="<?=u('/')?>" aria-label="Aperçu" loading="lazy"></iframe></div>
       <div class="ds-dev">
         <button type="button" class="on" data-dev="pc"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Ordinateur</button>
         <button type="button" data-dev="mob"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>Téléphone</button>

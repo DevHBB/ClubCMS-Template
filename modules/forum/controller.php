@@ -141,7 +141,7 @@ ob_start();?>
     <div class="empty-state">
       <div class="empty-icon">💬</div>
       <p>Aucune catégorie créée pour le moment.</p>
-      <?php if (Auth::isAdmin()): ?>
+      <?php if (Perm::can('forum')): ?>
         <a href="<?=u('/admin/forum')?>" class="btn btn-primary">Créer une catégorie</a>
       <?php endif; ?>
     </div>
@@ -301,12 +301,12 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
           <?php endif; ?>
         </div>
         <div class="post-content"><?= nl2br(Helpers::e($post['content'])) ?></div>
-        <?php if (Auth::isAdmin() || Auth::id() === (int)$post['user_id']): ?>
+        <?php if (Perm::can('forum') || Auth::id() === (int)$post['user_id']): ?>
         <div class="post-actions">
           <?php if (Auth::id() === (int)$post['user_id'] && !$topic['locked']): ?>
             <button class="post-action-btn" onclick="editPost(<?= $post['id'] ?>, this)">✏️ Modifier</button>
           <?php endif; ?>
-          <?php if (Auth::isAdmin()): ?>
+          <?php if (Perm::can('forum')): ?>
             <button class="post-action-btn danger" onclick="deletePost(<?= $post['id'] ?>)">🗑️ Supprimer</button>
           <?php endif; ?>
         </div>
@@ -331,7 +331,7 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
     <div class="alert alert-info" style="margin-top:2rem">
       <a href="<?=u('/login')?>">Connectez-vous</a> pour répondre à ce sujet.
     </div>
-  <?php elseif (($topic['reply_mode'] ?? 'members') === 'admin' && !Auth::isAdmin()): ?>
+  <?php elseif (($topic['reply_mode'] ?? 'members') === 'admin' && !Perm::can('forum')): ?>
     <div class="card" style="text-align:center;color:var(--color-muted);padding:1.5rem">🔒 Seuls les administrateurs peuvent répondre à ce sujet.</div>
   <?php elseif (($topic['reply_mode'] ?? 'members') === 'members' && !Auth::check()): ?>
     <div class="card" style="text-align:center;color:var(--color-muted);padding:1.5rem">🔑 <a href="<?=u('/login')?>">Connectez-vous</a> pour répondre à ce sujet.</div>
@@ -354,7 +354,7 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
   <?php endif; ?>
 
   <!-- Boutons admin -->
-  <?php if (Auth::isAdmin()): ?>
+  <?php if (Perm::can('forum')): ?>
   <div class="admin-topic-actions card" style="margin-top:1rem">
     <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#64748b;margin-bottom:.75rem">⚙️ Administration du topic</div>
     <div style="display:flex;gap:.75rem;flex-wrap:wrap;align-items:center;margin-bottom:1rem">

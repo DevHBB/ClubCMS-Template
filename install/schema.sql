@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS `cc_users` (
   `email`                    varchar(191) NOT NULL,
   `password`                 varchar(255) NOT NULL,
   `role`                     varchar(20) NOT NULL DEFAULT 'member',
+  `admin_perms`              text DEFAULT NULL,
   `status`                   enum('pending','active','suspended','banned') NOT NULL DEFAULT 'pending',
   `firstname`                varchar(100) DEFAULT NULL,
   `lastname`                 varchar(100) DEFAULT NULL,
@@ -575,6 +576,8 @@ CREATE TABLE IF NOT EXISTS `cc_contact_messages` (
   `message`    text NOT NULL,
   `ip`         varchar(45) DEFAULT '',
   `read_at`    datetime DEFAULT NULL,
+  `replied_at` datetime DEFAULT NULL,
+  `reply`      text DEFAULT NULL,
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -799,4 +802,24 @@ CREATE TABLE IF NOT EXISTS `cc_social_job_steps` (
   `result_id` VARCHAR(80) DEFAULT NULL,
   `updated_at` DATETIME NOT NULL,
   PRIMARY KEY (`job_id`, `step`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Messages WhatsApp (reçus par le webhook Meta, réponses envoyées depuis l'admin)
+CREATE TABLE IF NOT EXISTS `cc_wa_messages` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `wamid` VARCHAR(120) NOT NULL,
+  `wa_id` VARCHAR(30) NOT NULL,
+  `name` VARCHAR(120) NOT NULL DEFAULT '',
+  `direction` VARCHAR(3) NOT NULL DEFAULT 'in',
+  `type` VARCHAR(20) NOT NULL DEFAULT 'text',
+  `text` TEXT DEFAULT NULL,
+  `media_id` VARCHAR(40) DEFAULT NULL,
+  `media_mime` VARCHAR(80) DEFAULT NULL,
+  `media_file` VARCHAR(40) DEFAULT NULL,
+  `status` VARCHAR(12) DEFAULT NULL,
+  `created_at` DATETIME NOT NULL,
+  `read_at` DATETIME DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_wamid` (`wamid`),
+  KEY `idx_wa` (`wa_id`, `created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

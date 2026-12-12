@@ -198,7 +198,7 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
         <a href="<?= $niTeaser ? u('/login') : ($niUrl === '#' ? '#' : u($niUrl)) ?>" 
            class="nav-link <?= $isActive ?><?= $niTeaser ? ' nav-link-teaser' : '' ?>"
            style="display:inline-flex;align-items:center;gap:.2rem"
-           <?= $niTeaser ? 'title="Réservé aux membres — cliquez pour vous connecter"' : '' ?>>
+           <?= $niTeaser ? 'aria-label="Réservé aux membres — cliquez pour vous connecter"' : '' ?>>
           <?php if ($thOn): $thN++; ?><sup class="th-no"><?= sprintf('%02d', $thN) ?></sup><?php endif; ?><span class="th-lbl"><span><?= Helpers::e($niLabel) ?></span></span><?php if ($hasKids): ?><span class="nav-arrow">▾</span><?php endif; ?>
         </a>
         <?php if ($hasKids): ?>
@@ -250,12 +250,7 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
               <div class="dropdown-divider"></div>
               <a href="<?= u('/benevole') ?>" class="dropdown-item" style="color:#7c3aed;font-weight:600"><?= Theme::icon('hands',16) ?> Espace bénévoles</a>
             <?php endif; ?>
-            <?php if (Auth::isCoach() && !Auth::isAdmin()): ?>
-              <div class="dropdown-divider"></div>
-              <a href="<?= u('/admin/planning') ?>" class="dropdown-item"><?= Theme::icon('calendar',16) ?> Gérer le planning</a>
-              <a href="<?= u('/admin/licences') ?>" class="dropdown-item"><?= Theme::icon('file',16) ?> Licences membres</a>
-            <?php endif; ?>
-            <?php if (Auth::isAdmin()): ?>
+            <?php if (Perm::anyAccess()): ?>
               <div class="dropdown-divider"></div>
               <a href="<?= u('/admin') ?>" class="dropdown-item"><?= Theme::icon('settings',16) ?> Administration</a>
             <?php endif; ?>
@@ -343,8 +338,8 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
           'social_twitter'=>['X/Twitter','#000','M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.73-8.835L1.254 2.25H8.08l4.259 5.631L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z'],
           'social_youtube'=>['YouTube','#ff0000','M23.495 6.205a3.007 3.007 0 0 0-2.088-2.088c-1.87-.501-9.396-.501-9.396-.501s-7.507-.01-9.396.501A3.007 3.007 0 0 0 .527 6.205a31.247 31.247 0 0 0-.522 5.805 31.247 31.247 0 0 0 .522 5.783 3.007 3.007 0 0 0 2.088 2.088c1.868.502 9.396.502 9.396.502s7.506 0 9.396-.502a3.007 3.007 0 0 0 2.088-2.088 31.247 31.247 0 0 0 .5-5.783 31.247 31.247 0 0 0-.5-5.805zM9.609 15.601V8.408l6.264 3.602z'],
         ] as $key=>[$name,$color,$svgPath]): ?>
-        <?php $url=Config::get($key,''); if($url): ?>
-        <a href="<?=Helpers::e($url)?>" target="_blank" rel="noopener" title="<?=$name?>"
+        <?php $url=Config::get($key,''); if($url && preg_match('~^https?://~i', $url)): ?>
+        <a href="<?=Helpers::e($url)?>" target="_blank" rel="noopener" aria-label="<?=$name?>"
           style="display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:<?=$color?>;color:#fff;transition:opacity .15s"
           onmouseover="this.style.opacity='.8'" onmouseout="this.style.opacity='1'">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="<?=$svgPath?>"/></svg>

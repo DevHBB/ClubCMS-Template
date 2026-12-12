@@ -139,7 +139,7 @@ if($statsEnabled && Theme::on()):
       </div>
       <div style="margin-top:1.5rem"><a href="<?=u('/actualites')?>" style="color:var(--color-primary);font-weight:600">Toutes les actualités →</a></div>
       <?php else: ?>
-      <?php if(Auth::isAdmin()): ?>
+      <?php if(Perm::can('pages')): ?>
       <div style="background:#f8fafc;border:2px dashed #e2e8f0;border-radius:12px;padding:3rem;text-align:center">
         <div style="font-size:2.5rem;margin-bottom:.75rem">🏠</div>
         <h2 style="font-family:var(--font-heading);font-size:1.5rem;margin-bottom:.5rem">Personnalisez votre accueil</h2>

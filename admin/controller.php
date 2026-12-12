@@ -5,7 +5,7 @@
  * Admin/SuperAdmin : accès complet
  */
 if (!Auth::check()) { header('Location: '.u('/login')); exit; }
-if (!Auth::hasRole('coach')) { http_response_code(403); include CC_ROOT.'/templates/403.php'; exit; }
+if (!Perm::anyAccess()) { http_response_code(403); include CC_ROOT.'/templates/403.php'; exit; }
 // Mémorise l'adresse officielle du site (sert aux liens des emails : un faux en-tête Host ne peut pas la changer)
 if (Auth::isAdmin() && class_exists('Seo')) Seo::baseUrl();
 
@@ -13,13 +13,13 @@ $section = $segments[1] ?? 'dashboard';
 $subact  = $segments[2] ?? 'index';
 $itemId  = (int)($segments[3] ?? 0);
 
-// Coach : accès restreint à planning et licences uniquement
-if (Auth::isCoach() && !Auth::isAdmin()) {
-    $allowedForCoach = ['planning','licences','dashboard'];
-    if (!in_array($section, $allowedForCoach)) {
-        $section = 'dashboard';
-    }
+// Rôles et accès : chaque partie de l'administration n'est ouverte qu'aux personnes autorisées
+if (!Perm::can($section) && !(in_array($section, Perm::SUPER_ONLY, true) && Auth::isSuperAdmin())) {
+    if (Helpers::isAjax() || $_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['mbx']) || isset($_GET['convs'])) { http_response_code(403); Helpers::json(['ok' => false, 'error' => 'Vous n\'avez pas accès à cette partie de l\'administration.'], 403); }
+    if ($section !== 'dashboard') $_SESSION['admin_flash'] = ['type' => 'error', 'msg' => 'Vous n\'avez pas accès à « ' . Perm::label($section) . ' ». Demandez-le au super administrateur.'];
+    $section = 'dashboard';
 }
+Perm::$granted = true;
 
 $flash = $_SESSION['admin_flash'] ?? null;
 unset($_SESSION['admin_flash']);
@@ -39,7 +39,7 @@ if (Helpers::isAjax() && $_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCs
         Helpers::json(['success'=>true]);
     }
     if ($section === 'users') {
-        Auth::require('admin');
+        if (!Perm::can('users')) Helpers::json(['error' => 'Accès refusé'], 403);
         $uid   = (int)($_POST['user_id'] ?? 0);
         $field = in_array($_POST['field']??'',['role','status']) ? $_POST['field'] : null;
         $val   = Helpers::sanitize($_POST['value'] ?? '');
@@ -84,6 +84,8 @@ $map = [
     'seo'        => 'seo_admin',
     'essentiel'  => 'essentiel_admin',
     'social'     => 'social_admin',
+    'whatsapp'   => 'whatsapp_admin',
+    'roles'      => 'roles_admin',
 ];
 
 $file = $map[$section] ?? 'dashboard';

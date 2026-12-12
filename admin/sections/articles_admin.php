@@ -15,7 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_article'])) {
     $data = [
         'title'        => Helpers::sanitize($_POST['title'] ?? ''),
         'excerpt'      => Helpers::sanitize($_POST['excerpt'] ?? ''),
-        'content'      => json_encode(array_values($_POST['blocks'] ?? []), JSON_UNESCAPED_UNICODE),
+        'content'      => json_encode(Security::cleanBlocks(array_values((array)($_POST['blocks'] ?? [])), Security::blockStrings($id ? Database::scalar("SELECT content FROM cc_articles WHERE id=? AND type='article'", [$id]) : null)), JSON_UNESCAPED_UNICODE),
         'published'    => (int)($_POST['published'] ?? 0),
         'access_mode'   => in_array($_POST['access_mode']??'',['public','teaser','members'])?$_POST['access_mode']:'public',
         'access_message'=> Helpers::sanitize($_POST['access_message']??''),
@@ -30,12 +30,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_article'])) {
         else adminFlash('error', 'Erreur upload image : '.$up['error']);
     } elseif ($id) {
         // Pas de nouveau fichier → conserver l'image existante
-        $existing = Database::one("SELECT cover FROM cc_articles WHERE id=?", [$id]);
+        $existing = Database::one("SELECT cover FROM cc_articles WHERE id=? AND type='article'", [$id]);
         if ($existing && $existing['cover']) $data['cover'] = $existing['cover'];
     }
     if ($id) {
         $sets = implode(',', array_map(fn($k)=>"`$k`=?", array_keys($data)));
-        Database::run("UPDATE cc_articles SET $sets, updated_at=NOW() WHERE id=?", [...array_values($data),$id]);
+        Database::run("UPDATE cc_articles SET $sets, updated_at=NOW() WHERE id=? AND type='article'", [...array_values($data),$id]);
         $savedId = $id;
         adminFlash('success','Article sauvegardé.');
     } else {

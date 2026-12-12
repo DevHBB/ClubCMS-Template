@@ -11,19 +11,19 @@ $b = $block; // alias court
     <label class="be-label">Texte</label>
     <!-- Barre d'outils WYSIWYG -->
     <div class="be-toolbar" style="gap:.2rem;flex-wrap:wrap;border-radius:8px 8px 0 0;border-bottom:none">
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('bold')"          title="Gras"><b>G</b></button>
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('italic')"        title="Italique"><i>I</i></button>
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('underline')"     title="Souligné"><u>S</u></button>
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('strikeThrough')" title="Barré"><s>S</s></button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('bold')"          data-tip="Gras" aria-label="Gras"><b>G</b></button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('italic')"        data-tip="Italique" aria-label="Italique"><i>I</i></button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('underline')"     data-tip="Souligné" aria-label="Souligné"><u>S</u></button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('strikeThrough')" data-tip="Barré" aria-label="Barré"><s>S</s></button>
       <span style="width:1px;background:#e2e8f0;align-self:stretch;margin:0 .1rem"></span>
       <!-- Couleur texte -->
-      <label class="be-tool" title="Couleur du texte" style="display:inline-flex;align-items:center;gap:.15rem;cursor:pointer;padding:.18rem .4rem">
+      <label class="be-tool" data-tip="Couleur du texte" aria-label="Couleur du texte" style="display:inline-flex;align-items:center;gap:.15rem;cursor:pointer;padding:.18rem .4rem">
         A <input type="color" value="#e74c3c"
            onchange="document.execCommand('foreColor',false,this.value)"
            style="width:18px;height:18px;border:none;border-radius:3px;cursor:pointer;padding:0;background:none">
       </label>
       <!-- Surligneur -->
-      <label class="be-tool" title="Surligneur" style="display:inline-flex;align-items:center;gap:.15rem;cursor:pointer;padding:.18rem .4rem">
+      <label class="be-tool" data-tip="Surligneur" aria-label="Surligneur" style="display:inline-flex;align-items:center;gap:.15rem;cursor:pointer;padding:.18rem .4rem">
         ▓ <input type="color" value="#fff176"
            onchange="document.execCommand('hiliteColor',false,this.value)"
            style="width:18px;height:18px;border:none;border-radius:3px;cursor:pointer;padding:0">
@@ -49,19 +49,19 @@ $b = $block; // alias court
       </select>
       <span style="width:1px;background:#e2e8f0;align-self:stretch;margin:0 .1rem"></span>
       <!-- Alignement -->
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('justifyLeft')"    title="Gauche">◀</button>
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('justifyCenter')"  title="Centrer">▬</button>
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('justifyRight')"   title="Droite">▶</button>
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('justifyFull')"    title="Justifier">☰</button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('justifyLeft')"    data-tip="Gauche" aria-label="Gauche">◀</button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('justifyCenter')"  data-tip="Centrer" aria-label="Centrer">▬</button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('justifyRight')"   data-tip="Droite" aria-label="Droite">▶</button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('justifyFull')"    data-tip="Justifier" aria-label="Justifier">☰</button>
       <span style="width:1px;background:#e2e8f0;align-self:stretch;margin:0 .1rem"></span>
       <!-- Liens & listes -->
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();beWysiwygLink('<?=$eid?>')" title="Insérer un lien"><?=Theme::icon('link',16)?></button>
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('insertUnorderedList')" title="Liste à puces">• Liste</button>
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('insertOrderedList')"   title="Liste numérotée">1. Liste</button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();beWysiwygLink('<?=$eid?>')" data-tip="Insérer un lien" aria-label="Insérer un lien"><?=Theme::icon('link',16)?></button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('insertUnorderedList')" data-tip="Liste à puces" aria-label="Liste à puces">• Liste</button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('insertOrderedList')"   data-tip="Liste numérotée" aria-label="Liste numérotée">1. Liste</button>
       <!-- Image -->
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();beWysiwygImage('<?=$eid?>')" title="Insérer une image"><?=Theme::icon('image',16)?></button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();beWysiwygImage('<?=$eid?>')" data-tip="Insérer une image" aria-label="Insérer une image"><?=Theme::icon('image',16)?></button>
       <!-- Effacer formatage -->
-      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('removeFormat')" title="Effacer le formatage" style="color:#94a3b8">✕fmt</button>
+      <button type="button" class="be-tool" onmousedown="event.preventDefault();document.execCommand('removeFormat')" data-tip="Effacer le formatage" aria-label="Effacer le formatage" style="color:#94a3b8">✕fmt</button>
     </div>
     <!-- Zone éditable WYSIWYG -->
     <div id="<?=$eid?>"

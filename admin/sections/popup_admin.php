@@ -26,6 +26,7 @@ if (isset($_POST['save_popup'])) {
     $message = Helpers::sanitize($_POST['popup_message'] ?? '');
     $btn_txt = Helpers::sanitize($_POST['btn_text']      ?? '');
     $btn_url = Helpers::sanitize($_POST['btn_url']       ?? '');
+    if ($btn_url !== '' && !preg_match('~^(https?://|/|#|mailto:|tel:)~i', $btn_url)) $btn_url = '';
     $show_once     = isset($_POST['show_once'])     ? 1 : 0;
     $show_countdown= isset($_POST['show_countdown'])? 1 : 0;
     $countdown_end = Helpers::sanitize($_POST['countdown_end'] ?? '');

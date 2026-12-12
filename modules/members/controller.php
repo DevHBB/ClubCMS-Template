@@ -31,7 +31,7 @@ if (isset($_GET['export_rgpd'])) {
 // ── Annuler demande de suppression ───────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['cancel_delete']) && Auth::verifyCsrf()) {
     try { 
-        Database::run("DELETE FROM cc_config WHERE key_name=? AND group_name='delete_requests'", 
+        Database::run("DELETE FROM cc_config WHERE `key`=? AND `group`='delete_requests'", 
             ['delete_request_'.Auth::id()]);
     } catch(Exception $e) {
         // Fallback si DELETE ne fonctionne pas

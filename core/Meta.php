@@ -467,20 +467,36 @@ class Meta
         return $out;
     }
 
-    /** Nombre de conversations non lues (Messenger + Instagram), en cache (le navigateur le fait actualiser en arrière-plan) */
+    /** Notifications en cache : ['n' => conversations non lues, 'c' => nouveaux commentaires, 't' => date] (actualisées en arrière-plan) */
+    public static function notifs(): array
+    {
+        if (!self::connected()) return ['n' => 0, 'c' => 0, 't' => 0];
+        $c = json_decode((string)Config::get('meta_unread_cache', ''), true);
+        return ['n' => (int)($c['n'] ?? 0), 'c' => (int)($c['c'] ?? 0), 't' => (int)($c['t'] ?? 0)];
+    }
+
+    /** Nombre total à traiter (messages non lus + nouveaux commentaires) */
     public static function unread(): int
     {
-        if (!self::connected()) return 0;
-        $c = json_decode((string)Config::get('meta_unread_cache', ''), true);
-        return (int)($c['n'] ?? 0);
+        $x = self::notifs();
+        return $x['n'] + $x['c'];
     }
 
     /** Le compteur a plus de 5 minutes : la page demande au navigateur de l'actualiser (sans faire attendre l'affichage) */
     public static function unreadStale(): bool
     {
-        if (!self::connected()) return false;
-        $c = json_decode((string)Config::get('meta_unread_cache', ''), true);
-        return (int)($c['t'] ?? 0) < time() - 300;
+        return self::connected() && self::notifs()['t'] < time() - 300;
+    }
+
+    /** Les commentaires actuels sont considérés comme vus (ouverture de l'onglet « Publications ») */
+    public static function commentsSeen(array $items): void
+    {
+        $seen = [];
+        foreach ($items as $p) $seen[$p['net'] . ':' . $p['id']] = (int)$p['comments'];
+        Config::set('meta_comments_seen', json_encode($seen), 'social');
+        $c = json_decode((string)Config::get('meta_unread_cache', ''), true) ?: [];
+        $c['c'] = 0;
+        Config::set('meta_unread_cache', json_encode($c), 'social');
     }
 
     public static function refreshUnread(): int
@@ -490,8 +506,16 @@ class Meta
             if ($p === 'instagram' && self::igId() === '') continue;
             try { foreach (self::conversations($p) as $c) if ($c['unread'] > 0) $n++; } catch (Throwable $e) {}
         }
-        Config::set('meta_unread_cache', json_encode(['n' => $n, 't' => time()]), 'social');
-        return $n;
+        // Nouveaux commentaires : comparaison avec les nombres vus la dernière fois
+        $newC = 0;
+        try {
+            $items = self::recent(12, false);
+            $seen = json_decode((string)Config::get('meta_comments_seen', ''), true);
+            if (!is_array($seen) || !$seen) self::commentsSeen($items); // première fois : point de départ
+            else foreach ($items as $it) { $k = $it['net'] . ':' . $it['id']; $newC += max(0, (int)$it['comments'] - (int)($seen[$k] ?? 0)); }
+        } catch (Throwable $e) {}
+        Config::set('meta_unread_cache', json_encode(['n' => $n, 'c' => $newC, 't' => time()]), 'social');
+        return $n + $newC;
     }
 
     /** Marque la conversation comme lue côté Facebook / Instagram */
@@ -523,9 +547,17 @@ class Meta
         if (!self::appReady() || !hash_equals('sha256=' . hash_hmac('sha256', $raw, self::appSecret()), $sig)) { http_response_code(403); exit; }
         http_response_code(200); header('Content-Type: text/plain'); echo 'EVENT_RECEIVED';
         if (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
+        $j = json_decode($raw, true) ?: [];
+        // WhatsApp : messages rangés dans l'admin (fonctionne même si la page Facebook n'est pas reliée)
+        if (($j['object'] ?? '') === 'whatsapp_business_account') {
+            if (class_exists('WhatsApp') && WhatsApp::on()) foreach ($j['entry'] ?? [] as $entry) WhatsApp::handleWebhook($entry);
+            exit;
+        }
         if (!self::connected()) exit;
         $autoOn = Config::get('meta_auto_on', '0') === '1';
-        $j = json_decode($raw, true) ?: [];
+        // nouveau message ou commentaire : le compteur de l'admin sera actualisé à la prochaine page
+        $c = json_decode((string)Config::get('meta_unread_cache', ''), true) ?: [];
+        $c['t'] = 0; Config::set('meta_unread_cache', json_encode($c), 'social');
         foreach ($j['entry'] ?? [] as $entry) {
             if (!empty($entry['changes']) && class_exists('News') && News::importOn()) { try { News::sync(); } catch (Throwable $e) {} }
             foreach ($autoOn ? ($entry['messaging'] ?? []) : [] as $ev) {

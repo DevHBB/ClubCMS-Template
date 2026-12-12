@@ -31,6 +31,7 @@ class Config {
      * Met à jour une valeur en BDD et en cache
      */
     public static function set(string $key, mixed $value, string $group = 'general'): void {
+        if (class_exists('ActivityLog', false)) ActivityLog::configChange($key, self::get($key), $value); // journal : ancienne → nouvelle valeur
         Database::run(
             "REPLACE INTO cc_config (`key`, `value`, `group`) VALUES (?, ?, ?)",
             [$key, $value, $group]

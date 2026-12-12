@@ -214,7 +214,7 @@ if ($action === 'taches' && $_SERVER['REQUEST_METHOD'] === 'GET') { Helpers::red
 $param   = $segments[2] ?? null;
 $userId  = Auth::id();
 $user    = Auth::user();
-$isAdmin = Auth::isAdmin();
+$isAdmin = Auth::isSuperAdmin() || in_array('benevole', Perm::mine(), true);
 $isCoach = Auth::hasRole('coach');
 $myRole  = Auth::role();
 

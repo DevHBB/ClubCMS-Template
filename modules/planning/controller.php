@@ -469,9 +469,9 @@ ob_start();?>
       <span class="planning-period-label"><?= $periodLabel ?></span>
     </div>
     <div class="planning-controls">
-      <a href="<?=u('/planning?view='.$view.'&date='.$prev->format('Y-m-d'))?>" class="pnav-btn" title="Précédent">‹</a>
+      <a href="<?=u('/planning?view='.$view.'&date='.$prev->format('Y-m-d'))?>" class="pnav-btn" aria-label="Précédent">‹</a>
       <a href="<?=u('/planning?view='.$view.'&date='.date('Y-m-01'))?>" class="pnav-today">Aujourd'hui</a>
-      <a href="<?=u('/planning?view='.$view.'&date='.$next->format('Y-m-d'))?>" class="pnav-btn" title="Suivant">›</a>
+      <a href="<?=u('/planning?view='.$view.'&date='.$next->format('Y-m-d'))?>" class="pnav-btn" aria-label="Suivant">›</a>
       <div class="view-sw">
         <a href="<?=u('/planning?view=month&date='.$baseDate->format('Y-m-d'))?>" class="vsw-btn <?= $view==='month'?'active':'' ?>">Mois</a>
         <a href="<?=u('/planning?view=week&date='.$baseDate->format('Y-m-d'))?>"  class="vsw-btn <?= $view==='week' ?'active':'' ?>">Semaine</a>
@@ -630,13 +630,13 @@ ob_start();?>
           $pt = $planningTypes[$s['type']] ?? ['color'=>'#94a3b8','label'=>$s['type']];
           ?>
           <?php if ($s['require_booking']): ?>
-          <a href="<?=u('/planning/reserver/'.$s['id'])?>" class="cal-ev" style="background:<?=Helpers::e($pt['color'])?>" title="<?= Helpers::e($s['title']) ?>">
+          <a href="<?=u('/planning/reserver/'.$s['id'])?>" class="cal-ev" style="background:<?=Helpers::e($pt['color'])?>" aria-label="<?= Helpers::e($s['title']) ?>">
             <?= (new DateTime($s['date_start']))->format('H:i') ?> <?= Helpers::e(Helpers::excerpt($s['title'], 16)) ?>
           </a>
           <?php else: ?>
           <span class="cal-ev" style="background:<?=Helpers::e($pt['color']??'#94a3b8')?>;cursor:pointer"
             onclick="showSlotPopup(<?=Helpers::e(json_encode(['title'=>$s['title'],'time'=>(new DateTime($s['date_start']))->format('H:i').' – '.(new DateTime($s['date_end']))->format('H:i'),'coach'=>($s['coach_firstname']??'').($s['coach_firstname']?' '.($s['coach_lastname']??''):''),'desc'=>$s['description']??''], JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT))?>)"
-            title="<?= Helpers::e($s['title']) ?>">
+            aria-label="<?= Helpers::e($s['title']) ?>">
             <?= (new DateTime($s['date_start']))->format('H:i') ?> <?= Helpers::e(Helpers::excerpt($s['title'], 16)) ?>
           </span>
           <?php endif; ?>
@@ -683,7 +683,7 @@ while ($d <= $end) { $days[] = clone $d; $d->modify('+1 day'); }
               $durMin = ((new DateTime($s['date_end']))->getTimestamp() - (new DateTime($s['date_start']))->getTimestamp()) / 60;
               $h = max(24, round($durMin * 32/60)); // 32px/heure
           ?>
-            <a href="<?=u('/planning/reserver/' . ($s['id']))?>" class="cw-ev <?= $s['type'] ?>" style="height:<?= $h ?>px" title="<?= Helpers::e($s['title']) ?>">
+            <a href="<?=u('/planning/reserver/' . ($s['id']))?>" class="cw-ev <?= $s['type'] ?>" style="height:<?= $h ?>px" aria-label="<?= Helpers::e($s['title']) ?>">
               <span class="cwe-time"><?= (new DateTime($s['date_start']))->format('H:i') ?></span>
               <span class="cwe-title"><?= Helpers::e(Helpers::excerpt($s['title'],20)) ?></span>
             </a>

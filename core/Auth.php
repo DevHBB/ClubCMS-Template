@@ -18,7 +18,8 @@ class Auth {
 
     // ── Session ──────────────────────────────────────────────────
     public static function startSession(): void {
-        if (session_status() === PHP_SESSION_NONE) {
+        // Après l'envoi de la page (tâches lancées en fin de requête), la session déjà lue reste utilisable telle quelle
+        if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
             @ini_set('session.use_strict_mode', '1');
             @ini_set('session.use_only_cookies', '1');
             $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
@@ -129,6 +130,8 @@ class Auth {
         if (!self::check()) {
             self::redirectWithReturn($redirect);
         }
+        // Administration : l'accès à la section en cours a déjà été vérifié (Rôles et accès)
+        if (in_array($minRole, ['coach', 'admin'], true) && class_exists('Perm') && Perm::$granted) return;
         if (!self::hasRole($minRole)) {
             http_response_code(403);
             include CC_ROOT . '/templates/403.php';
@@ -162,6 +165,7 @@ class Auth {
         $email = strtolower(trim($email));
         // Anti-force brute : 8 essais ratés par compte (16 par connexion internet) toutes les 15 minutes
         if (class_exists('Security') && Security::tooManyAttempts('login', $email)) {
+            if (class_exists('ActivityLog')) ActivityLog::log('auth_login_blocked', 'user', 0, ['email' => mb_substr($email, 0, 120)], 0);
             return ['success' => false, 'error' => 'Trop de tentatives. Réessayez dans 15 minutes ou utilisez « Mot de passe oublié ».'];
         }
         $user = Database::one("SELECT * FROM cc_users WHERE email = ?", [$email]);
@@ -169,6 +173,7 @@ class Auth {
         if (!$user || !password_verify($password, (string)$user['password'])) {
             if (!$user) password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]); // même durée de réponse qu'un compte existant
             if (class_exists('Security')) Security::recordAttempt('login', $email);
+            if (class_exists('ActivityLog')) ActivityLog::log('auth_login_failed', 'user', (int)($user['id'] ?? 0), ['email' => mb_substr($email, 0, 120)], $user ? (int)$user['id'] : 0);
             return ['success' => false, 'error' => 'Email ou mot de passe incorrect.'];
         }
         if (class_exists('Security')) Security::clearAttempts('login', $email);
@@ -204,6 +209,8 @@ class Auth {
         session_regenerate_id(true);
         unset($_SESSION['twofa']);
 
+        if (class_exists('ActivityLog')) ActivityLog::log('auth_login', 'user', (int)$user['id'], ['email' => (string)$user['email'], 'methode' => (string)($_SESSION['login_method'] ?? 'mot de passe')], (int)$user['id']);
+        unset($_SESSION['login_method']);
         $_SESSION['user_id']   = $user['id'];
         $_SESSION['user_role'] = $user['role'];
         $_SESSION['user_email']= $user['email'];
@@ -297,6 +304,7 @@ class Auth {
     // ── Déconnexion ──────────────────────────────────────────────
     public static function logout(): void {
         self::startSession();
+        if (!empty($_SESSION['user_id']) && class_exists('ActivityLog')) ActivityLog::log('auth_logout', 'user', (int)$_SESSION['user_id'], [], (int)$_SESSION['user_id']);
         $_SESSION = [];
         if (ini_get('session.use_cookies')) {
             $p = session_get_cookie_params();
@@ -356,6 +364,7 @@ class Auth {
             ]
         );
 
+        if (class_exists('ActivityLog')) ActivityLog::log('auth_register', 'user', (int)$id, ['email' => $email, 'statut' => $status], (int)$id);
         self::afterRegister((int)$id, $email, (string)($data['firstname'] ?? ''), (string)($data['lastname'] ?? ''), $token, $mode);
 
         return [
@@ -456,6 +465,7 @@ class Auth {
             "UPDATE cc_users SET password = ?, reset_token = NULL, reset_expires = NULL WHERE id = ?",
             [$hash, $user['id']]
         );
+        if (class_exists('ActivityLog')) ActivityLog::log('auth_password_reset', 'user', (int)$user['id'], [], (int)$user['id']);
         self::forgetDevices((int)$user['id']); // nouveau mot de passe : les appareils de confiance redemandent le code
 
         return ['success' => true];

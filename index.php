@@ -37,6 +37,10 @@ require_once __DIR__ . '/core/Notify.php';
 require_once __DIR__ . '/core/OAuth.php';
 require_once __DIR__ . '/core/Meta.php';
 require_once __DIR__ . '/core/News.php';
+require_once __DIR__ . '/core/Mailbox.php';
+require_once __DIR__ . '/core/WhatsApp.php';
+require_once __DIR__ . '/core/ActivityLog.php';
+require_once __DIR__ . '/core/Perm.php';
 Security::headers();
 // ── Base à niveau automatiquement si schema.sql / migrations.php ont changé (mise à jour GitHub)
 Migrator::autoRun();
@@ -98,6 +102,11 @@ if ($module === 'install') { header('Location: install.php'); exit; }
 // Jeton anti-CSRF obligatoire pour toute requête qui modifie des données
 Security::csrfGuard($module);
 
+// Journal d'activité : chaque formulaire envoyé est noté (qui, quoi, quand) — les connexions sont notées à part
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($module, ['login', 'connexion', 'register', 'inscription', 'meta-webhook', 'paiement-notification'], true)) {
+    ActivityLog::begin($module === 'admin' ? 'admin' : 'site', $module === 'admin' ? ($segments[1] ?? 'dashboard') : ($module === 'contact' ? 'contact-site' : $module));
+}
+
 // Maintenance
 if (Config::get('maintenance_mode') && !Auth::isSuperAdmin()) {
     http_response_code(503); include CC_ROOT . '/templates/maintenance.php'; exit;
@@ -142,7 +151,7 @@ switch ($module) {
         // Justificatif de licence : visible uniquement par son propriétaire et l'équipe (coach, admin)
         if (!Auth::check()) { header('Location: '.u('/login')); exit; }
         $lid = (int)($_GET['id'] ?? 0);
-        if ($lid !== Auth::id() && !Auth::hasRole('coach')) { http_response_code(403); include CC_ROOT.'/templates/403.php'; exit; }
+        if ($lid !== Auth::id() && !Perm::can('licences')) { http_response_code(403); include CC_ROOT.'/templates/403.php'; exit; }
         $lf  = (string)Database::scalar("SELECT license_file FROM cc_users WHERE id=?", [$lid]);
         $dir = realpath(CC_ROOT . '/assets/uploads/licenses');
         $fp  = $lf ? realpath(CC_ROOT . '/' . ltrim($lf, '/')) : false;
@@ -171,7 +180,7 @@ switch ($module) {
     case 'benevole':           include CC_ROOT.'/modules/benevole/controller.php'; break;
     case 'admin':
         if (!Auth::check())          { header('Location: '.u('/login')); exit; }
-        if (!Auth::hasRole('coach')) { http_response_code(403); include CC_ROOT.'/templates/403.php'; exit; }
+        if (!Perm::anyAccess())      { http_response_code(403); include CC_ROOT.'/templates/403.php'; exit; }
         include CC_ROOT.'/admin/controller.php'; break;
     case 'api':
         header('Content-Type: application/json');
@@ -201,9 +210,9 @@ switch ($module) {
     default:
         if (!class_exists('BlockRenderer')) require_once CC_ROOT . '/core/BlockRenderer.php';
 require_once CC_ROOT . '/core/CriteriaRenderer.php';
-        $article = Database::one("SELECT * FROM cc_articles WHERE slug=? AND (published=1 OR ?=1)", [$route, Auth::isAdmin()?1:0]);
+        $article = Database::one("SELECT * FROM cc_articles WHERE slug=? AND (published=1 OR ?=1)", [$route, (Perm::can('articles') || Perm::can('pages'))?1:0]);
         if ($article) {
-            if (!$article['published'] && !Auth::isAdmin()) { http_response_code(404); include CC_ROOT.'/templates/404.php'; break; }
+            if (!$article['published'] && !(Perm::can('articles') || Perm::can('pages'))) { http_response_code(404); include CC_ROOT.'/templates/404.php'; break; }
             // Gestion accès : public / teaser (visible mais message) / members (redirect)
             $access = $article['access_mode'] ?? ($article['require_login'] ? 'members' : 'public');
             if ($access === 'members' && !Auth::check()) {
@@ -234,7 +243,7 @@ require_once CC_ROOT . '/core/CriteriaRenderer.php';
 </section>
 <?php endif; ?>
 <div class="container" style="padding:3rem 1.5rem;max-width:860px">
-  <?php if(!$article['published']&&Auth::isAdmin()):?><div style="background:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:.75rem 1rem;margin-bottom:1.5rem;font-size:.875rem;color:#92400e">⚠️ <strong>Non publié</strong> — visible admins seulement. <a href="<?=u('/admin/articles?edit='.$article['id'])?>">✏️ Modifier</a></div><?php endif;?>
+  <?php if(!$article['published']&&(Perm::can('articles') || Perm::can('pages'))):?><div style="background:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:.75rem 1rem;margin-bottom:1.5rem;font-size:.875rem;color:#92400e">⚠️ <strong>Non publié</strong> — visible admins seulement. <a href="<?=u('/admin/articles?edit='.$article['id'])?>">✏️ Modifier</a></div><?php endif;?>
   <?php if($isPage && $hdr === 'simple' && $article['cover']):?><img src="<?=asset($article['cover'])?>" alt="<?=Helpers::e($article['title'])?>" style="width:100%;max-height:420px;object-fit:cover;border-radius:12px;margin-bottom:2rem"><?php endif;?>
   <?php if($article['type']==='article'&&$article['cover']):?><img src="<?=asset($article['cover'])?>" alt="<?=Helpers::e($article['title'])?>" style="width:100%;max-height:420px;object-fit:cover;border-radius:12px;margin-bottom:2rem"><?php endif;?>
   <?php if($article['type']==='article'):?><div style="color:var(--color-muted);font-size:.875rem;margin-bottom:.5rem"><?=Helpers::dateFormat($article['created_at'])?></div><?php endif;?>

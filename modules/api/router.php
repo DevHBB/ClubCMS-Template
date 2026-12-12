@@ -39,8 +39,8 @@ match(true) {
         Auth::require('member');
         $post = Database::one("SELECT * FROM cc_forum_posts WHERE id = ?", [$id]);
         if (!$post) Helpers::json(['error' => 'Introuvable'], 404);
-        if ((int)$post['user_id'] !== Auth::id() && !Auth::isAdmin()) Helpers::json(['error' => 'Interdit'], 403);
-        if ($post['is_first_post'] && !Auth::isAdmin()) Helpers::json(['error' => 'Supprimez le sujet entier'], 403);
+        if ((int)$post['user_id'] !== Auth::id() && !Perm::can('forum')) Helpers::json(['error' => 'Interdit'], 403);
+        if ($post['is_first_post'] && !Perm::can('forum')) Helpers::json(['error' => 'Supprimez le sujet entier'], 403);
         Database::run("DELETE FROM cc_forum_posts WHERE id = ?", [$id]);
         Helpers::json(['success' => true]);
     })(),
@@ -49,7 +49,7 @@ match(true) {
         Auth::require('member');
         $post = Database::one("SELECT * FROM cc_forum_posts WHERE id = ?", [$id]);
         if (!$post) Helpers::json(['error' => 'Introuvable'], 404);
-        if ((int)$post['user_id'] !== Auth::id() && !Auth::isAdmin()) Helpers::json(['error' => 'Interdit'], 403);
+        if ((int)$post['user_id'] !== Auth::id() && !Perm::can('forum')) Helpers::json(['error' => 'Interdit'], 403);
         $content = trim($body['content'] ?? '');
         if (strlen($content) < 3) Helpers::json(['error' => 'Message trop court'], 400);
         Database::run("UPDATE cc_forum_posts SET content = ?, edited_at = NOW() WHERE id = ?", [$content, $id]);
@@ -57,14 +57,14 @@ match(true) {
     })(),
 
     $resource === 'forum' && $segments[2] === 'topic' && $method === 'DELETE' => (function() use ($id) {
-        Auth::require('admin');
+        Auth::require('member'); if (!Perm::can('forum')) Helpers::json(['error' => 'Accès refusé'], 403);
         Database::run("DELETE FROM cc_forum_posts WHERE topic_id = ?", [$id]);
         Database::run("DELETE FROM cc_forum_topics WHERE id = ?", [$id]);
         Helpers::json(['success' => true]);
     })(),
 
     $resource === 'forum' && $segments[2] === 'topic' && $action === 'lock' && $method === 'POST' => (function() use ($id) {
-        Auth::require('admin');
+        Auth::require('member'); if (!Perm::can('forum')) Helpers::json(['error' => 'Accès refusé'], 403);
         $topic = Database::one("SELECT locked FROM cc_forum_topics WHERE id = ?", [$id]);
         if (!$topic) Helpers::json(['error' => 'Introuvable'], 404);
         Database::run("UPDATE cc_forum_topics SET locked = ? WHERE id = ?", [$topic['locked'] ? 0 : 1, $id]);
@@ -72,7 +72,7 @@ match(true) {
     })(),
 
     $resource === 'forum' && $segments[2] === 'topic' && $action === 'pin' && $method === 'POST' => (function() use ($id) {
-        Auth::require('admin');
+        Auth::require('member'); if (!Perm::can('forum')) Helpers::json(['error' => 'Accès refusé'], 403);
         $topic = Database::one("SELECT pinned FROM cc_forum_topics WHERE id = ?", [$id]);
         if (!$topic) Helpers::json(['error' => 'Introuvable'], 404);
         Database::run("UPDATE cc_forum_topics SET pinned = ? WHERE id = ?", [$topic['pinned'] ? 0 : 1, $id]);
@@ -81,7 +81,7 @@ match(true) {
 
     // ── Galerie ────────────────────────────────────────────────
     $resource === 'gallery' && $segments[2] === 'folder' && $method === 'DELETE' => (function() use ($id) {
-        Auth::require('admin');
+        Auth::require('member'); if (!Perm::can('gallery')) Helpers::json(['error' => 'Accès refusé'], 403);
         // Supprime les photos physiques
         $photos = Database::all("SELECT filename FROM cc_gallery_photos WHERE folder_id = ?", [$id]);
         foreach ($photos as $p) {
@@ -101,7 +101,7 @@ match(true) {
     })(),
 
     $resource === 'gallery' && $segments[2] === 'photo' && $method === 'DELETE' => (function() use ($id) {
-        Auth::require('admin');
+        Auth::require('member'); if (!Perm::can('gallery')) Helpers::json(['error' => 'Accès refusé'], 403);
         $photo = Database::one("SELECT filename FROM cc_gallery_photos WHERE id = ?", [$id]);
         if (!$photo) Helpers::json(['error' => 'Introuvable'], 404);
         @unlink(CC_ROOT . '/assets/uploads/gallery/' . $photo['filename']);
@@ -111,7 +111,7 @@ match(true) {
 
     // ── Planning ───────────────────────────────────────────────
     $resource === 'planning' && $segments[2] === 'slot' && $method === 'DELETE' => (function() use ($id) {
-        Auth::require('coach');
+        Auth::require('member'); if (!Perm::can('planning')) Helpers::json(['error' => 'Accès refusé'], 403);
         Database::run("DELETE FROM cc_planning_bookings WHERE slot_id = ?", [$id]);
         Database::run("DELETE FROM cc_planning_slots WHERE id = ?", [$id]);
         Helpers::json(['success' => true]);
@@ -127,7 +127,7 @@ match(true) {
         // Créneau non publié ou réservé aux membres : invisible pour qui n'y a pas droit
         $staff = Auth::check() && Auth::hasRole('coach');
         if (!$slot || (!$staff && (!$slot['published'] || (!empty($slot['members_only']) && !Auth::check())))) Helpers::json(['error' => 'Introuvable'], 404);
-        $bookings = Auth::isCoach() ? Database::all(
+        $bookings = Perm::can('planning') ? Database::all(
             "SELECT b.*, u.firstname, u.lastname, u.email FROM cc_planning_bookings b LEFT JOIN cc_users u ON b.user_id = u.id WHERE b.slot_id = ? ORDER BY b.created_at",
             [$id]
         ) : [];
@@ -138,7 +138,7 @@ match(true) {
         Auth::require('member');
         $booking = Database::one("SELECT * FROM cc_planning_bookings WHERE id = ?", [$id]);
         if (!$booking) Helpers::json(['error' => 'Introuvable'], 404);
-        if ((int)$booking['user_id'] !== Auth::id() && !Auth::isCoach()) Helpers::json(['error' => 'Interdit'], 403);
+        if ((int)$booking['user_id'] !== Auth::id() && !Perm::can('planning')) Helpers::json(['error' => 'Interdit'], 403);
         Database::run("UPDATE cc_planning_bookings SET status = 'cancelled' WHERE id = ?", [$id]);
         Helpers::json(['success' => true]);
     })(),
@@ -150,14 +150,14 @@ match(true) {
     })(),
 
     $resource === 'shop' && $segments[2] === 'product' && $method === 'DELETE' => (function() use ($id) {
-        Auth::require('admin');
+        Auth::require('member'); if (!Perm::can('shop')) Helpers::json(['error' => 'Accès refusé'], 403);
         Database::run("UPDATE cc_shop_products SET published = 0 WHERE id = ?", [$id]);
         Helpers::json(['success' => true]);
     })(),
 
     // ── Membres ────────────────────────────────────────────────
     $resource === 'members' && $segments[2] === 'search' && $method === 'GET' => (function() {
-        Auth::require('coach');
+        Auth::require('member'); if (!Perm::can('planning') && !Perm::can('users') && !Perm::can('benevole') && !Perm::can('invoices')) Helpers::json(['error' => 'Accès refusé'], 403);
         $q = '%' . Helpers::sanitize($_GET['q'] ?? '') . '%';
         $members = Database::all(
             "SELECT id, firstname, lastname, email, role, license_status, avatar
@@ -201,7 +201,7 @@ match(true) {
     })(),
 
     $resource === 'admin' && $segments[2] === 'users' && $method === 'POST' => (function() use ($body) {
-        Auth::require('admin');
+        Auth::require('member'); if (!Perm::can('users')) Helpers::json(['error' => 'Accès refusé'], 403);
         $userId = (int)($body['user_id'] ?? 0);
         $field  = in_array($body['field'] ?? '', ['role','status']) ? $body['field'] : null;
         $value  = Helpers::sanitize($body['value'] ?? '');

@@ -362,7 +362,7 @@ $photos = Database::all(
     <div class="empty-state">
       <div class="empty-icon"><?= Theme::icon('image', 40) ?></div>
       <p>Aucune photo dans cet album.</p>
-      <?php if (Auth::isAdmin()): ?>
+      <?php if (Perm::can('gallery')): ?>
         <a href="<?=u('/admin/gallery?folder=' . (int)$folder['id'])?>" class="btn btn-primary">Ajouter des photos</a>
       <?php endif; ?>
     </div>

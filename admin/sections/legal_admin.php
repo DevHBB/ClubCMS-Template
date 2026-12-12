@@ -2,7 +2,7 @@
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Auth::verifyCsrf()) { adminFlash('error','CSRF'); Helpers::redirect(u('/admin/legal')); }
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach(['cgv','cgu','reglement','confidentialite','mentions_legales','cookies'] as $key) {
-        if (isset($_POST[$key])) Config::set('legal_'.$key, $_POST[$key], 'legal');
+        if (isset($_POST[$key])) Config::set('legal_'.$key, (Auth::role() === 'superadmin' || $_POST[$key] === Config::get('legal_'.$key, '')) ? (string)$_POST[$key] : Security::cleanHtml((string)$_POST[$key]), 'legal');
     }
     adminFlash('success','Pages légales sauvegardées.'); Helpers::redirect(u('/admin/legal'));
 }

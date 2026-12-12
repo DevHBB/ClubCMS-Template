@@ -25,7 +25,7 @@ try {
 } catch (Exception $e) {}
 
 $nMembers  = $q("SELECT COUNT(*) FROM cc_users WHERE status='active'");
-$nLicences = $q("SELECT COUNT(*) FROM cc_users WHERE license_status='pending'");
+$nBookings = $q("SELECT COUNT(*) FROM cc_planning_bookings b JOIN cc_planning_slots s ON s.id=b.slot_id WHERE b.status='pending' AND s.date_end >= NOW()");
 $nOrders   = $q("SELECT COUNT(*) FROM cc_shop_orders WHERE status='pending'");
 $nSlots    = $q("SELECT COUNT(*) FROM cc_planning_slots WHERE date_start >= NOW() AND published=1");
 $nTopics   = $q("SELECT COUNT(*) FROM cc_forum_topics WHERE created_at > DATE_SUB(NOW(),INTERVAL 7 DAY)");
@@ -157,15 +157,15 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
     <h1><?=$hello?>, <?=Helpers::e($me['firstname'] ?? '')?></h1>
     <p>Voici ce qui se passe au <?=Helpers::e(Config::get('club_name', 'club'))?>.</p>
     <div class="db-quick">
-      <a class="main" href="<?=u('/admin/planning')?>"><?=$I('plus', 16)?>Nouveau créneau</a>
-      <?php if (Auth::isAdmin()): ?><a href="<?=u('/admin/articles')?>"><?=$I('news', 16)?>Nouvel article</a><?php endif; ?>
-      <a href="<?=u('/admin/licences')?>"><?=$I('file', 16)?>Licences<?php if ($nLicences): ?> <em><?=$nLicences?></em><?php endif; ?></a>
-      <?php if (Auth::isAdmin()): ?><a href="<?=u('/admin/shop')?>"><?=$I('cart', 16)?>Commandes<?php if ($nOrders): ?> <em><?=$nOrders?></em><?php endif; ?></a><?php endif; ?>
+      <?php if (Perm::can('planning')): ?><a class="main" href="<?=u('/admin/planning')?>"><?=$I('plus', 16)?>Nouveau créneau</a><?php endif; ?>
+      <?php if (Perm::can('articles')): ?><a href="<?=u('/admin/articles')?>"><?=$I('news', 16)?>Nouvel article</a><?php endif; ?>
+      <?php if ($nBookings && Perm::can('planning')): ?><a href="<?=u('/admin/planning')?>"><?=$I('check', 16)?>Réservations à confirmer <em><?=$nBookings?></em></a><?php endif; ?>
+      <?php if (Perm::can('shop')): ?><a href="<?=u('/admin/shop')?>"><?=$I('cart', 16)?>Commandes<?php if ($nOrders): ?> <em><?=$nOrders?></em><?php endif; ?></a><?php endif; ?>
       <a href="<?=u('/')?>" target="_blank" rel="noopener"><?=$I('external', 16)?>Voir le site</a>
     </div>
   </section>
 
-  <?php if (!empty($deleteRequests)): ?>
+  <?php if (!empty($deleteRequests) && Perm::can('users')): ?>
   <div class="db-alert red"><?=$I('trash', 20)?>
     <div><b><?=count($deleteRequests)?> demande<?=count($deleteRequests) > 1 ? 's' : ''?> de suppression de compte en attente</b>
       <?php foreach ($deleteRequests as $dr): ?>
@@ -175,29 +175,51 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
     </div>
   </div>
   <?php endif; ?>
-  <?php if ($unreadContact > 0): ?>
+  <?php if ($unreadContact > 0 && Perm::can('contact')): ?>
   <div class="db-alert blue"><?=$I('mail', 20)?>
     <div><b><?=$unreadContact?> message<?=$unreadContact > 1 ? 's' : ''?> de contact non lu<?=$unreadContact > 1 ? 's' : ''?></b>
       <a href="<?=u('/admin/contact')?>">Lire les messages</a></div>
   </div>
   <?php endif; ?>
 
+  <?php if (Perm::can('whatsapp') && class_exists('WhatsApp') && ($waN = WhatsApp::unread()) > 0): ?>
+  <div class="db-alert blue"><?=$I('chat', 20)?>
+    <div><b><?=$waN?> conversation<?=$waN > 1 ? 's' : ''?> WhatsApp non lue<?=$waN > 1 ? 's' : ''?></b>
+      <a href="<?=u('/admin/whatsapp')?>">Répondre</a></div>
+  </div>
+  <?php endif; ?>
+  <?php if (Perm::can('contact') && class_exists('Mailbox') && ($mbxN = Mailbox::unread()) > 0): ?>
+  <div class="db-alert blue"><?=$I('mail', 20)?>
+    <div><b><?=$mbxN?> email<?=$mbxN > 1 ? 's' : ''?> non lu<?=$mbxN > 1 ? 's' : ''?> dans la boîte mail du club</b>
+      <a href="<?=u('/admin/contact?tab=mail')?>">Ouvrir la boîte mail</a></div>
+  </div>
+  <?php endif; ?>
+  <?php if (Perm::can('social') && class_exists('Meta') && Meta::connected()): $mn = Meta::notifs(); if ($mn['n'] + $mn['c'] > 0): ?>
+  <div class="db-alert blue"><?=$I('share', 20)?>
+    <div><b>Réseaux sociaux</b>
+      <?php if ($mn['n']): ?><div><?=$mn['n']?> conversation<?=$mn['n'] > 1 ? 's' : ''?> non lue<?=$mn['n'] > 1 ? 's' : ''?> (Messenger / Instagram) · <a href="<?=u('/admin/social?tab=messages')?>">Répondre</a></div><?php endif; ?>
+      <?php if ($mn['c']): ?><div><?=$mn['c']?> nouveau<?=$mn['c'] > 1 ? 'x' : ''?> commentaire<?=$mn['c'] > 1 ? 's' : ''?> sur vos publications · <a href="<?=u('/admin/social?tab=publications')?>">Voir</a></div><?php endif; ?>
+    </div>
+  </div>
+  <?php endif; endif; ?>
+
   <!-- Chiffres clés -->
   <div class="db-kpis">
     <?php foreach ([
-      ['users', $nMembers, 'Membres actifs', '/admin/users', false],
-      ['file', $nLicences, 'Licences en attente', '/admin/licences', $nLicences > 0],
-      ['cart', $nOrders, 'Commandes en attente', '/admin/shop', $nOrders > 0],
-      ['calendar', $nSlots, 'Créneaux à venir', '/admin/planning', false],
-      ['chat', $nTopics, 'Sujets cette semaine', '/admin/forum', false],
-      ['send', $nNews, 'Abonnés newsletter', '/admin/newsletter', false],
-    ] as [$ic, $v, $l, $url, $hot]): ?>
+      ['users', $nMembers, 'Membres actifs', '/admin/users', false, 'users'],
+      ['check', $nBookings, 'Réservations à confirmer', '/admin/planning', $nBookings > 0, 'planning'],
+      ['cart', $nOrders, 'Commandes en attente', '/admin/shop', $nOrders > 0, 'shop'],
+      ['calendar', $nSlots, 'Créneaux à venir', '/admin/planning', false, 'planning'],
+      ['chat', $nTopics, 'Sujets cette semaine', '/admin/forum', false, 'forum'],
+      ['send', $nNews, 'Abonnés newsletter', '/admin/newsletter', false, 'newsletter'],
+    ] as [$ic, $v, $l, $url, $hot, $perm]): if (!Perm::can($perm)) continue; ?>
     <a class="db-kpi<?=$hot ? ' hot' : ''?>" href="<?=u($url)?>"><i><?=$I($ic, 20)?></i><b><?=number_format($v, 0, ',', ' ')?></b><span><?=$l?></span></a>
     <?php endforeach; ?>
   </div>
 
   <div class="db-cols">
     <!-- Prochains créneaux -->
+    <?php if (Perm::can('planning')): ?>
     <section class="db-card">
       <div class="db-card-h"><h2><?=$I('calendar')?>Prochains créneaux</h2><a href="<?=u('/admin/planning')?>">Planning <?=$I('right', 14)?></a></div>
       <?php if (!$nextSlots): ?><div class="db-empty">Aucun créneau publié à venir.</div><?php endif; ?>
@@ -211,10 +233,12 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
       </div>
       <?php endforeach; ?>
     </section>
+    <?php endif; ?>
 
     <!-- Derniers inscrits -->
+    <?php if (Perm::can('users')): ?>
     <section class="db-card">
-      <div class="db-card-h"><h2><?=$I('users')?>Derniers inscrits</h2><?php if (Auth::isAdmin()): ?><a href="<?=u('/admin/users')?>">Tous les membres <?=$I('right', 14)?></a><?php endif; ?></div>
+      <div class="db-card-h"><h2><?=$I('users')?>Derniers inscrits</h2><?php if (Perm::can('users')): ?><a href="<?=u('/admin/users')?>">Tous les membres <?=$I('right', 14)?></a><?php endif; ?></div>
       <?php if (!$lastUsers): ?><div class="db-empty">Aucun membre pour l'instant.</div><?php endif; ?>
       <?php foreach ($lastUsers as $u): $st = $stUser[$u['status']] ?? [ucfirst((string)$u['status']), 'mute']; ?>
       <div class="db-row">
@@ -224,11 +248,13 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
       </div>
       <?php endforeach; ?>
     </section>
+    <?php endif; ?>
   </div>
 
   <!-- Dernières commandes -->
+  <?php if (Perm::can('shop')): ?>
   <section class="db-card">
-    <div class="db-card-h"><h2><?=$I('cart')?>Dernières commandes</h2><?php if (Auth::isAdmin()): ?><a href="<?=u('/admin/shop')?>">Boutique <?=$I('right', 14)?></a><?php endif; ?></div>
+    <div class="db-card-h"><h2><?=$I('cart')?>Dernières commandes</h2><?php if (Perm::can('shop')): ?><a href="<?=u('/admin/shop')?>">Boutique <?=$I('right', 14)?></a><?php endif; ?></div>
     <?php if (!$lastOrders): ?><div class="db-empty">Aucune commande pour l'instant.</div><?php endif; ?>
     <?php foreach ($lastOrders as $o): $st = $stOrd[$o['status']] ?? [ucfirst((string)$o['status']), 'mute']; ?>
     <div class="db-row">
@@ -239,6 +265,7 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
     </div>
     <?php endforeach; ?>
   </section>
+  <?php endif; ?>
 
   <?php if ($hasStats): ?>
   <!-- Visites -->

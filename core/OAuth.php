@@ -183,6 +183,7 @@ class OAuth
             $st['return'] = u('/membre/profil?bienvenue=1');
         }
 
+        $_SESSION['login_method'] = 'compte ' . (self::PROVIDERS[$p]['label'] ?? $p);
         $r = Auth::loginWith($user);
         if (!empty($r['twofa'])) Helpers::redirect(u('/login?return=' . rawurlencode(self::relReturn((string)$st['return']))));
         if (empty($r['success'])) self::fail($r['error'] ?? 'Connexion impossible.');

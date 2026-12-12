@@ -198,4 +198,59 @@ class Security
     {
         try { Database::run("DELETE FROM cc_login_attempts WHERE action=? AND ident=?", [$action, hash('sha256', strtolower($ident))]); } catch (Throwable $e) {}
     }
+
+    /**
+     * Nettoie un HTML saisi par une personne qui n'est pas super administrateur :
+     * retire scripts, gestionnaires on…, liens javascript:, balises dangereuses.
+     * Les iframes (vidéos, cartes) restent autorisées en https.
+     */
+    public static function cleanHtml(string $html): string
+    {
+        if ($html === '' || !preg_match('~<[a-z/!?]|javascript:|vbscript:~i', $html)) return $html;
+        $prev = libxml_use_internal_errors(true);
+        $doc = new DOMDocument();
+        $doc->loadHTML('<?xml encoding="UTF-8"><div id="cc-root">' . $html . '</div>', LIBXML_NONET | LIBXML_HTML_NODEFDTD | LIBXML_HTML_NOIMPLIED);
+        libxml_clear_errors(); libxml_use_internal_errors($prev);
+        $x = new DOMXPath($doc);
+        foreach (iterator_to_array($x->query('//script|//object|//embed|//applet|//base|//meta|//link|//form|//frame|//frameset|//svg|//math')) as $n) $n->parentNode?->removeChild($n);
+        foreach (iterator_to_array($x->query('//*')) as $el) {
+            /** @var DOMElement $el */
+            foreach (iterator_to_array($el->attributes) as $at) {
+                $n = strtolower($at->name); $v = preg_replace('/[\x00-\x20]+/', '', html_entity_decode($at->value, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                if (str_starts_with($n, 'on') || in_array($n, ['formaction', 'action', 'srcdoc', 'xlink:href', 'ping'], true)) { $el->removeAttribute($at->name); continue; }
+                if (in_array($n, ['href', 'src', 'background', 'poster', 'data', 'srcset'], true) && preg_match('~^(javascript|vbscript|data:(?!image/(png|jpe?g|gif|webp);))~i', $v)) { $el->removeAttribute($at->name); continue; }
+                if ($n === 'style' && preg_match('~expression\s*\(|javascript:|url\s*\(\s*["\']?\s*(javascript|vbscript)~i', $v)) $el->removeAttribute($at->name);
+            }
+            if (strtolower($el->nodeName) === 'iframe' && !preg_match('~^https://~i', $el->getAttribute('src'))) $el->parentNode?->removeChild($el);
+        }
+        $root = $doc->getElementById('cc-root');
+        if (!$root) return htmlspecialchars(strip_tags($html), ENT_QUOTES, 'UTF-8');
+        $out = '';
+        foreach ($root->childNodes as $c) $out .= $doc->saveHTML($c);
+        return $out;
+    }
+
+    /** Nettoie récursivement les textes d'une liste de blocs, en gardant tel quel ce qui existait déjà (ajouté par le super administrateur) */
+    public static function cleanBlocks(array $blocks, array $keep = []): array
+    {
+        if (Auth::role() === 'superadmin') return $blocks;
+        $keep = array_flip(array_filter($keep, 'is_string'));
+        $walk = function ($v) use (&$walk, $keep) {
+            if (is_array($v)) { foreach ($v as $k => $x) $v[$k] = $walk($x); return $v; }
+            if (!is_string($v) || isset($keep[$v])) return $v;
+            if (preg_match('~^\s*(javascript|vbscript|data:(?!image/))~i', $v)) return '';
+            return self::cleanHtml($v);
+        };
+        return $walk($blocks);
+    }
+
+    /** Tous les textes d'un contenu en blocs (JSON) — pour cleanBlocks($nouveau, $existant) */
+    public static function blockStrings(?string $json): array
+    {
+        $out = [];
+        $d = json_decode((string)$json, true);
+        if (is_array($d)) array_walk_recursive($d, function ($v) use (&$out) { if (is_string($v)) $out[] = $v; });
+        elseif (is_string($json) && $json !== '') $out[] = $json;
+        return $out;
+    }
 }

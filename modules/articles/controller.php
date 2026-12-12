@@ -47,7 +47,7 @@ ob_start();?>
     <div style="font-size:3.5rem;margin-bottom:1rem">📰</div>
     <h2 style="font-family:var(--font-heading);font-size:1.8rem;letter-spacing:.06em;margin-bottom:.5rem">Aucune actualité pour le moment</h2>
     <p style="color:var(--color-muted);max-width:400px;margin:0 auto 2rem">Le club n'a pas encore publié d'article. Revenez prochainement !</p>
-    <?php if (Auth::isAdmin()): ?>
+    <?php if (Perm::can('articles')): ?>
     <a href="<?= u('/admin/articles?edit=0') ?>" style="background:var(--color-primary);color:#fff;padding:.75rem 2rem;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block">
       + Créer le premier article
     </a>

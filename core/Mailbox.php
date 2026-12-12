@@ -1,0 +1,564 @@
+<?php
+/**
+ * ClubCMS — Boîte mail du club dans l'administration
+ * Lecture (IMAP) et envoi (SMTP) en PHP pur : aucune extension particulière n'est nécessaire.
+ * Les mots de passe sont chiffrés (AES-256-GCM) dans la base.
+ */
+class Mailbox
+{
+    public const PRESETS = [
+        'gmail'   => ['label' => 'Gmail', 'imap_host' => 'imap.gmail.com', 'imap_port' => 993, 'imap_sec' => 'ssl', 'smtp_host' => 'smtp.gmail.com', 'smtp_port' => 465, 'smtp_sec' => 'ssl'],
+        'outlook' => ['label' => 'Outlook / Hotmail', 'imap_host' => 'outlook.office365.com', 'imap_port' => 993, 'imap_sec' => 'ssl', 'smtp_host' => 'smtp.office365.com', 'smtp_port' => 587, 'smtp_sec' => 'tls'],
+        'autre'   => ['label' => 'Mon hébergeur (adresse du site)', 'imap_host' => '', 'imap_port' => 993, 'imap_sec' => 'ssl', 'smtp_host' => '', 'smtp_port' => 465, 'smtp_sec' => 'ssl'],
+    ];
+    public const MAX_MESSAGE = 30 * 1048576; // 30 Mo par message lu
+
+    // ── Comptes ─────────────────────────────────────────────────
+    public static function accounts(): array
+    {
+        $a = json_decode((string)Config::get('mailbox_accounts', '[]'), true);
+        return is_array($a) ? array_values(array_filter($a, 'is_array')) : [];
+    }
+
+    public static function account(string $id): ?array
+    {
+        foreach (self::accounts() as $a) if (($a['id'] ?? '') === $id) return $a;
+        return null;
+    }
+
+    public static function saveAccounts(array $list): void
+    {
+        Config::set('mailbox_accounts', json_encode(array_values($list), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'mailbox');
+    }
+
+    /** Contrôle d'un serveur de messagerie : nom d'hôte valide, port de messagerie, adresse publique (pas un serveur interne) */
+    public static function checkServer(string $host, int $port, bool $smtp): string
+    {
+        if (!preg_match('/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i', $host)) return 'Nom de serveur invalide.';
+        $ports = $smtp ? [465, 587, 25, 2525] : [993, 143];
+        if (!in_array($port, $ports, true)) return 'Port non autorisé (' . implode(', ', $ports) . ').';
+        $ips = @gethostbynamel($host) ?: [];
+        if (!$ips) return 'Serveur introuvable.';
+        foreach ($ips as $ip) if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) return 'Ce serveur est une adresse interne : refusé.';
+        return '';
+    }
+
+    private static function key(): string
+    {
+        return hash('sha256', 'clubcms-mail|' . (defined('DB_PASS') ? DB_PASS : '') . '|' . (defined('DB_NAME') ? DB_NAME : '') . '|' . (defined('DB_USER') ? DB_USER : ''), true);
+    }
+    public static function seal(string $plain): string
+    {
+        $iv = random_bytes(12); $tag = '';
+        $c = openssl_encrypt($plain, 'aes-256-gcm', self::key(), OPENSSL_RAW_DATA, $iv, $tag);
+        return 'v1:' . base64_encode($iv . $tag . $c);
+    }
+    public static function open(string $sealed): string
+    {
+        if (!str_starts_with($sealed, 'v1:')) return '';
+        $raw = base64_decode(substr($sealed, 3), true);
+        if ($raw === false || strlen($raw) < 29) return '';
+        $p = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', self::key(), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+        return $p === false ? '' : $p;
+    }
+
+    public static function imap(array $acc): MailImap
+    {
+        $c = new MailImap();
+        $c->connect((string)$acc['imap_host'], (int)$acc['imap_port'], (string)$acc['imap_sec']);
+        $c->login((string)$acc['user'], self::open((string)($acc['pass'] ?? '')));
+        return $c;
+    }
+
+    // ── Notifications : nombre de messages non lus (en cache, actualisé en arrière-plan) ──
+    public static function unread(): int
+    {
+        $c = json_decode((string)Config::get('mailbox_unread', ''), true);
+        return (int)($c['n'] ?? 0);
+    }
+    public static function unreadStale(): bool
+    {
+        if (!self::accounts()) return false;
+        $c = json_decode((string)Config::get('mailbox_unread', ''), true);
+        return (int)($c['t'] ?? 0) < time() - 300;
+    }
+    public static function refreshUnread(): int
+    {
+        Config::set('mailbox_unread', json_encode(['n' => self::unread(), 't' => time()]), 'mailbox'); // une seule actualisation à la fois
+        $n = 0;
+        foreach (self::accounts() as $a) {
+            try { $c = self::imap($a); $n += $c->unseen('INBOX'); $c->logout(); } catch (Throwable $e) { error_log('Boîte mail ' . ($a['email'] ?? '') . ' : ' . $e->getMessage()); }
+        }
+        Config::set('mailbox_unread', json_encode(['n' => $n, 't' => time()]), 'mailbox');
+        return $n;
+    }
+
+    // ── Envoi (SMTP) ────────────────────────────────────────────
+    /**
+     * $to / $cc : listes d'adresses ; $files : [['name','type','data']] ; $reply : ['message_id','references']
+     * Renvoie le message brut (pour le ranger dans « Envoyés »).
+     */
+    public static function send(array $acc, array $to, array $cc, string $subject, string $html, array $files = [], array $reply = []): string
+    {
+        $clean = function (array $l): array {
+            $out = [];
+            foreach ($l as $e) { $e = trim((string)$e); if ($e === '') continue; if (!filter_var($e, FILTER_VALIDATE_EMAIL)) throw new RuntimeException('Adresse invalide : ' . $e); $out[] = $e; }
+            return array_values(array_unique($out));
+        };
+        $to = $clean($to); $cc = $clean($cc);
+        if (!$to) throw new RuntimeException('Indiquez au moins un destinataire.');
+        if (count($to) + count($cc) > 50) throw new RuntimeException('50 destinataires maximum.');
+        $from = (string)$acc['email']; $name = (string)($acc['name'] ?? '');
+        $subject = trim(preg_replace('/[\r\n]+/', ' ', $subject));
+        $enc = fn(string $s) => preg_match('/[^\x20-\x7e]/', $s) ? '=?UTF-8?B?' . base64_encode($s) . '?=' : $s;
+        $domain = substr(strrchr($from, '@'), 1) ?: 'localhost';
+        $mid = '<' . bin2hex(random_bytes(12)) . '@' . $domain . '>';
+        $h = 'From: ' . ($name !== '' ? $enc(str_replace(['"', "\r", "\n"], '', $name)) . ' ' : '') . "<$from>\r\n";
+        $h .= 'To: ' . implode(', ', $to) . "\r\n";
+        if ($cc) $h .= 'Cc: ' . implode(', ', $cc) . "\r\n";
+        $h .= 'Subject: ' . $enc($subject) . "\r\n";
+        $h .= 'Date: ' . date('r') . "\r\nMessage-ID: $mid\r\nMIME-Version: 1.0\r\n";
+        if (!empty($reply['message_id']) && preg_match('/^<[^<>\s]{3,250}>$/', $reply['message_id'])) {
+            $h .= 'In-Reply-To: ' . $reply['message_id'] . "\r\n";
+            $refs = trim(preg_replace('/\s+/', ' ', preg_replace('/[^<>@\w.\-+=$\s]/', '', (string)($reply['references'] ?? ''))) . ' ' . $reply['message_id']);
+            $h .= 'References: ' . substr($refs, -900) . "\r\n";
+        }
+        $text = trim(html_entity_decode(strip_tags(preg_replace(['~<br\s*/?>~i', '~</(p|div|tr|h\d|li)>~i'], "\n", $html)), ENT_QUOTES, 'UTF-8'));
+        $alt = '=_a' . bin2hex(random_bytes(8));
+        $altPart = "Content-Type: multipart/alternative; boundary=\"$alt\"\r\n\r\n"
+            . "--$alt\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($text)) . "\r\n"
+            . "--$alt\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($html)) . "\r\n--$alt--\r\n";
+        if ($files) {
+            $mix = '=_m' . bin2hex(random_bytes(8));
+            $body = "Content-Type: multipart/mixed; boundary=\"$mix\"\r\n\r\n--$mix\r\n" . $altPart;
+            foreach ($files as $f) {
+                $fn = str_replace(['"', "\r", "\n", '\\'], '', (string)$f['name']);
+                $type = preg_match('~^[\w.+\-]+/[\w.+\-]+$~', (string)$f['type']) ? $f['type'] : 'application/octet-stream';
+                $body .= "--$mix\r\nContent-Type: $type; name=\"" . $enc($fn) . "\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"" . $enc($fn) . "\"\r\n\r\n" . chunk_split(base64_encode($f['data'])) . "\r\n";
+            }
+            $body .= "--$mix--\r\n";
+        } else $body = $altPart;
+        $raw = $h . $body;
+        $s = new MailSmtp();
+        $s->send((string)$acc['smtp_host'], (int)$acc['smtp_port'], (string)$acc['smtp_sec'], (string)$acc['user'], self::open((string)($acc['pass'] ?? '')), $from, array_merge($to, $cc), $raw);
+        return $raw;
+    }
+
+    // ── Analyse d'un message (MIME) ─────────────────────────────
+    public static function decodeHeader(string $v): string
+    {
+        $v = trim($v);
+        if ($v === '') return '';
+        if (str_contains($v, '=?')) {
+            $d = @iconv_mime_decode($v, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8');
+            if ($d !== false && $d !== '') $v = $d;
+        }
+        return self::utf8($v, '');
+    }
+
+    public static function utf8(string $s, string $charset): string
+    {
+        $charset = strtolower(trim($charset, " \"'"));
+        if ($charset === '' || $charset === 'utf-8' || $charset === 'utf8' || $charset === 'us-ascii') return mb_check_encoding($s, 'UTF-8') ? $s : mb_convert_encoding($s, 'UTF-8', 'Windows-1252');
+        if (in_array($charset, ['iso-8859-1', 'latin1', 'windows-1252', 'cp1252'], true)) return mb_convert_encoding($s, 'UTF-8', 'Windows-1252');
+        $r = @mb_convert_encoding($s, 'UTF-8', $charset);
+        if ($r === false || $r === '') $r = @iconv($charset, 'UTF-8//IGNORE', $s);
+        return $r === false ? mb_convert_encoding($s, 'UTF-8', 'Windows-1252') : $r;
+    }
+
+    /** Découpe en-têtes / corps ; renvoie [en-têtes (clé en minuscules => valeur brute), corps] */
+    public static function split(string $raw): array
+    {
+        $p = preg_split("/\r?\n\r?\n/", $raw, 2);
+        $head = $p[0] ?? ''; $body = $p[1] ?? '';
+        $head = preg_replace("/\r?\n[ \t]+/", ' ', $head);
+        $h = [];
+        foreach (preg_split("/\r?\n/", $head) as $l) {
+            if (!str_contains($l, ':')) continue;
+            [$k, $v] = explode(':', $l, 2);
+            $k = strtolower(trim($k));
+            if (!isset($h[$k])) $h[$k] = trim($v);
+        }
+        return [$h, $body];
+    }
+
+    /** Paramètres d'un en-tête (Content-Type, Content-Disposition), y compris les noms de fichiers encodés (RFC 2231) */
+    public static function params(string $v): array
+    {
+        $parts = preg_split('/;(?=(?:[^"]*"[^"]*")*[^"]*$)/', $v);
+        $out = ['_' => strtolower(trim(array_shift($parts)))];
+        $cont = [];
+        foreach ($parts as $p) {
+            if (!str_contains($p, '=')) continue;
+            [$k, $val] = explode('=', $p, 2);
+            $k = strtolower(trim($k)); $val = trim($val, " \t\"");
+            if (preg_match('/^(\w+)\*(\d+)?\*?$/', $k, $m)) { $cont[$m[1]][(int)($m[2] ?? 0)] = [$val, str_ends_with($k, '*')]; continue; }
+            $out[$k] = $val;
+        }
+        foreach ($cont as $k => $chunks) {
+            ksort($chunks); $s = ''; $cs = 'utf-8';
+            foreach ($chunks as $i => [$val, $encoded]) {
+                if ($encoded && $i === array_key_first($chunks) && preg_match("/^([^']*)'[^']*'(.*)$/", $val, $m)) { $cs = $m[1] ?: 'utf-8'; $val = $m[2]; }
+                $s .= $encoded ? rawurldecode($val) : $val;
+            }
+            $out[$k] = self::utf8($s, $cs);
+        }
+        foreach (['name', 'filename'] as $k) if (isset($out[$k])) $out[$k] = self::decodeHeader($out[$k]);
+        return $out;
+    }
+
+    public static function decodeBody(string $body, string $enc): string
+    {
+        $enc = strtolower(trim($enc));
+        if ($enc === 'base64') return (string)base64_decode(preg_replace('/[^A-Za-z0-9+\/=]/', '', $body));
+        if ($enc === 'quoted-printable') return quoted_printable_decode($body);
+        return $body;
+    }
+
+    /** Message complet : ['headers','text','html','attachments' => [[name,type,size,cid,inline,data]]] */
+    public static function parse(string $raw): array
+    {
+        $msg = ['text' => '', 'html' => '', 'attachments' => []];
+        [$h] = self::split($raw);
+        $msg['headers'] = $h;
+        self::walk($raw, $msg, 0);
+        return $msg;
+    }
+
+    private static function walk(string $raw, array &$msg, int $depth): void
+    {
+        if ($depth > 12) return;
+        [$h, $body] = self::split($raw);
+        $ct = self::params($h['content-type'] ?? 'text/plain; charset=us-ascii');
+        $type = $ct['_'] ?: 'text/plain';
+        $disp = self::params($h['content-disposition'] ?? '');
+        if (str_starts_with($type, 'multipart/') && !empty($ct['boundary'])) {
+            $b = preg_quote($ct['boundary'], '/');
+            $chunks = preg_split("/\r?\n?--$b(?:--)?[ \t]*\r?\n?/", $body);
+            array_shift($chunks); // préambule
+            foreach ($chunks as $c) if (trim($c) !== '') self::walk($c, $msg, $depth + 1);
+            return;
+        }
+        $data = self::decodeBody($body, $h['content-transfer-encoding'] ?? '');
+        $name = $disp['filename'] ?? ($ct['name'] ?? '');
+        $isAtt = ($disp['_'] ?? '') === 'attachment' || ($name !== '' && !in_array($type, ['text/plain', 'text/html'], true)) || $type === 'message/rfc822';
+        if (!$isAtt && $type === 'text/html' && $msg['html'] === '') { $msg['html'] = self::utf8($data, $ct['charset'] ?? ''); return; }
+        if (!$isAtt && $type === 'text/plain' && $msg['text'] === '') { $msg['text'] = self::utf8($data, $ct['charset'] ?? ''); return; }
+        if (!$isAtt && !str_starts_with($type, 'image/')) return;
+        $cid = trim((string)($h['content-id'] ?? ''), '<> ');
+        $msg['attachments'][] = ['name' => $name !== '' ? $name : ($type === 'message/rfc822' ? 'message.eml' : 'piece-jointe'), 'type' => $type, 'size' => strlen($data), 'cid' => $cid,
+            'inline' => $cid !== '' && ($disp['_'] ?? '') !== 'attachment', 'data' => $data];
+    }
+
+    /** Adresse(s) lisibles d'un en-tête From/To : [['name','email']] */
+    public static function addresses(string $v): array
+    {
+        $v = self::decodeHeader($v); $out = [];
+        foreach (preg_split('/,(?=(?:[^"]*"[^"]*")*[^"]*$)/', $v) as $p) {
+            $p = trim($p); if ($p === '') continue;
+            if (preg_match('/^(.*)<([^>]+)>\s*$/', $p, $m)) $out[] = ['name' => trim($m[1], " \t\""), 'email' => trim($m[2])];
+            else $out[] = ['name' => '', 'email' => trim($p, " \t<>\"")];
+        }
+        return $out;
+    }
+
+    /**
+     * HTML d'un email rendu sans danger : scripts, formulaires, objets et événements retirés,
+     * images jointes (cid:) intégrées, liens ouverts dans un nouvel onglet. Affiché ensuite dans un cadre isolé (sandbox).
+     */
+    public static function safeHtml(string $html, array $attachments, bool $remoteImages): string
+    {
+        if (trim($html) === '') return '';
+        $prev = libxml_use_internal_errors(true);
+        $doc = new DOMDocument();
+        $doc->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NONET | LIBXML_HTML_NODEFDTD | LIBXML_COMPACT);
+        libxml_clear_errors(); libxml_use_internal_errors($prev);
+        $x = new DOMXPath($doc);
+        foreach ($x->query('//script|//iframe|//frame|//frameset|//object|//embed|//applet|//form|//input|//button|//textarea|//select|//meta|//link|//base|//svg|//math') as $n) $n->parentNode?->removeChild($n);
+        $cids = [];
+        foreach ($attachments as $a) if ($a['cid'] !== '' && str_starts_with($a['type'], 'image/') && $a['size'] < 3 * 1048576) $cids[strtolower($a['cid'])] = 'data:' . $a['type'] . ';base64,' . base64_encode($a['data']);
+        foreach ($x->query('//*') as $el) {
+            /** @var DOMElement $el */
+            foreach (iterator_to_array($el->attributes) as $at) {
+                $n = strtolower($at->name); $v = trim($at->value);
+                if (str_starts_with($n, 'on') || in_array($n, ['formaction', 'action', 'srcdoc', 'xlink:href', 'ping'], true)) { $el->removeAttribute($at->name); continue; }
+                if (in_array($n, ['href', 'src', 'background', 'poster', 'srcset'], true)) {
+                    $lv = strtolower(preg_replace('/[\s\x00-\x1f]+/', '', $v));
+                    if (str_starts_with($lv, 'cid:')) { $c = strtolower(substr($v, 4)); if (isset($cids[$c])) $el->setAttribute($at->name, $cids[$c]); else $el->removeAttribute($at->name); continue; }
+                    if ($n === 'href' && (str_starts_with($lv, 'http:') || str_starts_with($lv, 'https:') || str_starts_with($lv, 'mailto:') || str_starts_with($lv, '#'))) continue;
+                    if ($n !== 'href' && (str_starts_with($lv, 'data:image/') || str_starts_with($lv, 'http:') || str_starts_with($lv, 'https:'))) continue;
+                    $el->removeAttribute($at->name);
+                }
+                if ($n === 'style' && preg_match('/expression\s*\(|javascript:|behavior\s*:|-moz-binding/i', $v)) $el->removeAttribute('style');
+            }
+            if (strtolower($el->nodeName) === 'a') { $el->setAttribute('target', '_blank'); $el->setAttribute('rel', 'noopener noreferrer'); }
+        }
+        $out = $doc->saveHTML();
+        $out = preg_replace('/^<\?xml[^>]*>/', '', (string)$out);
+        $img = $remoteImages ? 'data: https: http:' : 'data:';
+        return '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src ' . $img . '; style-src \'unsafe-inline\'; font-src data:"><base target="_blank">'
+            . '<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.5;color:#0f172a;margin:0;padding:14px;word-wrap:break-word}img{max-width:100%;height:auto}blockquote{border-left:3px solid #cbd5e1;margin:0;padding-left:12px;color:#475569}</style></head><body>' . $out . '</body></html>';
+    }
+}
+
+/** Client IMAP minimal (lecture, drapeaux, déplacement, rangement des envoyés) */
+class MailImap
+{
+    private $s = null;
+    private int $tag = 0;
+    public array $caps = [];
+
+    public function connect(string $host, int $port, string $sec): void
+    {
+        $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'SNI_enabled' => true, 'peer_name' => $host]]);
+        $err = 0; $msg = '';
+        $this->s = @stream_socket_client(($sec === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port, $err, $msg, 12, STREAM_CLIENT_CONNECT, $ctx);
+        if (!$this->s) throw new RuntimeException('Connexion au serveur de réception impossible (' . $host . ':' . $port . ') ' . $msg);
+        stream_set_timeout($this->s, 30);
+        $this->line();
+        if ($sec === 'tls') {
+            $this->cmd('STARTTLS');
+            if (!stream_socket_enable_crypto($this->s, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT)) throw new RuntimeException('Chiffrement TLS impossible.');
+        }
+    }
+
+    private function line(): string
+    {
+        $l = fgets($this->s);
+        if ($l === false) throw new RuntimeException('Le serveur de messagerie ne répond plus.');
+        return $l;
+    }
+
+    private function q(string $s): string
+    {
+        // un retour à la ligne permettrait d'ajouter une commande IMAP : refusé
+        if (preg_match('/[\r\n\x00]/', $s) || strlen($s) > 500) throw new RuntimeException('Nom de dossier invalide.');
+        return '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $s) . '"';
+    }
+
+    /** Commande ; renvoie les réponses non étiquetées (chaque élément : texte avec les littéraux intégrés) */
+    public function cmd(string $c, array $literals = []): array
+    {
+        $t = 'A' . (++$this->tag);
+        $parts = explode("\x00LIT\x00", $c);
+        fwrite($this->s, $t . ' ' . $parts[0]);
+        foreach ($literals as $i => $lit) {
+            fwrite($this->s, '{' . strlen($lit) . "}\r\n");
+            $l = $this->line();
+            if ($l[0] !== '+') throw new RuntimeException('Refus du serveur : ' . trim($l));
+            fwrite($this->s, $lit . ($parts[$i + 1] ?? ''));
+        }
+        fwrite($this->s, "\r\n");
+        $out = []; $cur = null;
+        while (true) {
+            $l = $this->line();
+            // littéral {n} en fin de ligne : on lit exactement n octets
+            while (preg_match('/\{(\d+)\}\r\n$/', $l, $m)) {
+                $n = (int)$m[1]; $buf = '';
+                if ($n > Mailbox::MAX_MESSAGE + 1048576) throw new RuntimeException('Message trop volumineux.');
+                while (strlen($buf) < $n) { $chunk = fread($this->s, min(65536, $n - strlen($buf))); if ($chunk === false || $chunk === '') throw new RuntimeException('Lecture interrompue.'); $buf .= $chunk; }
+                $l = substr($l, 0, -strlen($m[0])) . "\x01" . strlen($buf) . "\x01" . $buf . $this->line();
+            }
+            if (str_starts_with($l, $t . ' ')) {
+                if (!preg_match('/^' . $t . ' OK/i', $l)) throw new RuntimeException(trim(preg_replace('/^' . $t . ' (NO|BAD)\s*/i', '', $l)) ?: 'Erreur du serveur');
+                break;
+            }
+            if ($l[0] === '*') { if ($cur !== null) $out[] = $cur; $cur = $l; }
+            elseif ($cur !== null) $cur .= $l;
+        }
+        if ($cur !== null) $out[] = $cur;
+        return $out;
+    }
+
+    /** Sépare une réponse en [texte hors littéraux, [littéraux]] */
+    public static function splitLit(string $l): array
+    {
+        $meta = ''; $lits = []; $i = 0;
+        while (($p = strpos($l, "\x01", $i)) !== false && preg_match('/\G\x01(\d+)\x01/', $l, $m, 0, $p)) {
+            $meta .= substr($l, $i, $p - $i) . ' {LIT' . count($lits) . '} ';
+            $start = $p + strlen($m[0]);
+            $lits[] = substr($l, $start, (int)$m[1]);
+            $i = $start + (int)$m[1];
+        }
+        return [$meta . substr($l, $i), $lits];
+    }
+
+    public function login(string $user, string $pass): void
+    {
+        try { $r = $this->cmd('LOGIN ' . $this->q($user) . ' ' . $this->q($pass)); }
+        catch (Throwable $e) { throw new RuntimeException('Identifiant ou mot de passe refusé par le serveur de messagerie.'); }
+        $this->caps = [];
+        try { foreach ($this->cmd('CAPABILITY') as $l) if (stripos($l, '* CAPABILITY') === 0) $this->caps = array_map('strtoupper', preg_split('/\s+/', trim(substr($l, 12)))); } catch (Throwable $e) {}
+    }
+
+    public function logout(): void { try { if ($this->s) { $this->cmd('LOGOUT'); fclose($this->s); } } catch (Throwable $e) {} $this->s = null; }
+
+    /** Dossiers : [['name' (brut), 'label', 'role' (inbox|sent|trash|drafts|junk|'')]] */
+    public function folders(): array
+    {
+        $out = [];
+        foreach ($this->cmd('LIST "" "*"') as $l) {
+            if (!preg_match('/^\* LIST \(([^)]*)\) (?:"(?:[^"\\\\]|\\\\.)*"|NIL) (.+)$/s', trim($l), $m)) continue;
+            $flags = strtolower($m[1]);
+            if (str_contains($flags, '\\noselect') || str_contains($flags, '\\nonexistent')) continue;
+            $name = trim($m[2]);
+            if (str_contains($name, "\x01")) { [, $ll] = self::splitLit($name); $name = $ll[0] ?? $name; }
+            elseif ($name[0] === '"') $name = stripcslashes(substr($name, 1, -1));
+            $role = strtoupper($name) === 'INBOX' ? 'inbox' : '';
+            foreach (['sent', 'trash', 'drafts', 'junk', 'all', 'flagged'] as $r) if (str_contains($flags, '\\' . $r)) $role = $r;
+            if ($role === '') { $ln = strtolower($name); foreach (['sent' => ['sent', 'envoy', 'éléments envoyés'], 'trash' => ['trash', 'corbeille', 'deleted'], 'drafts' => ['draft', 'brouillon'], 'junk' => ['junk', 'spam', 'indésirable']] as $r => $keys) foreach ($keys as $k) if (str_contains($ln, $k)) $role = $role ?: $r; }
+            $label = @mb_convert_encoding($name, 'UTF-8', 'UTF7-IMAP') ?: $name;
+            $label = ['inbox' => 'Boîte de réception', 'sent' => 'Envoyés', 'trash' => 'Corbeille', 'drafts' => 'Brouillons', 'junk' => 'Indésirables'][$role] ?? preg_replace('~^(INBOX[./]|\[Gmail\]/)~i', '', $label);
+            $out[] = ['name' => $name, 'label' => $label, 'role' => $role];
+        }
+        $order = ['inbox' => 0, 'drafts' => 1, 'sent' => 2, 'junk' => 3, 'trash' => 4, '' => 5, 'flagged' => 6, 'all' => 7];
+        usort($out, fn($a, $b) => [$order[$a['role']] ?? 5, $a['label']] <=> [$order[$b['role']] ?? 5, $b['label']]);
+        return $out;
+    }
+
+    public function select(string $folder, bool $readOnly = false): int
+    {
+        $exists = 0;
+        foreach ($this->cmd(($readOnly ? 'EXAMINE ' : 'SELECT ') . $this->q($folder)) as $l) if (preg_match('/^\* (\d+) EXISTS/i', $l, $m)) $exists = (int)$m[1];
+        return $exists;
+    }
+
+    public function unseen(string $folder): int
+    {
+        foreach ($this->cmd('STATUS ' . $this->q($folder) . ' (UNSEEN)') as $l) if (preg_match('/UNSEEN (\d+)/i', $l, $m)) return (int)$m[1];
+        return 0;
+    }
+
+    /** UID des messages (les plus récents d'abord) ; $q : recherche texte facultative */
+    public function search(string $q = ''): array
+    {
+        if ($q === '') $r = $this->cmd('UID SEARCH ALL');
+        else $r = $this->cmd('UID SEARCH CHARSET UTF-8 OR OR FROM ' . "\x00LIT\x00" . ' SUBJECT ' . "\x00LIT\x00" . ' BODY ' . "\x00LIT\x00", [$q, $q, $q]);
+        $uids = [];
+        foreach ($r as $l) if (stripos($l, '* SEARCH') === 0) foreach (preg_split('/\s+/', trim(substr($l, 8))) as $u) if (ctype_digit($u)) $uids[] = (int)$u;
+        rsort($uids);
+        return $uids;
+    }
+
+    /** En-têtes d'une liste de messages */
+    public function headers(array $uids): array
+    {
+        if (!$uids) return [];
+        $out = [];
+        $r = $this->cmd('UID FETCH ' . implode(',', array_map('intval', $uids)) . ' (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE CONTENT-TYPE)])');
+        foreach ($r as $l) {
+            [$meta, $lits] = self::splitLit($l);
+            if (!preg_match('/UID (\d+)/i', $meta, $mu)) continue;
+            preg_match('/FLAGS \(([^)]*)\)/i', $meta, $mf);
+            preg_match('/INTERNALDATE "([^"]+)"/i', $meta, $md);
+            preg_match('/RFC822\.SIZE (\d+)/i', $meta, $ms);
+            $raw = $lits[0] ?? '';
+            [$h] = Mailbox::split($raw . "\r\n\r\n");
+            $from = Mailbox::addresses($h['from'] ?? '');
+            $flags = strtolower($mf[1] ?? '');
+            $out[(int)$mu[1]] = ['uid' => (int)$mu[1], 'from' => $from[0] ?? ['name' => '', 'email' => ''], 'to' => Mailbox::addresses($h['to'] ?? ''),
+                'subject' => Mailbox::decodeHeader($h['subject'] ?? ''), 'time' => strtotime($md[1] ?? ($h['date'] ?? 'now')) ?: time(),
+                'seen' => str_contains($flags, '\\seen'), 'answered' => str_contains($flags, '\\answered'), 'flagged' => str_contains($flags, '\\flagged'),
+                'size' => (int)($ms[1] ?? 0), 'att' => stripos($h['content-type'] ?? '', 'multipart/mixed') !== false];
+        }
+        $sorted = [];
+        foreach ($uids as $u) if (isset($out[$u])) $sorted[] = $out[$u];
+        return $sorted;
+    }
+
+    /** Message brut (marqué comme lu par le serveur) */
+    public function raw(int $uid, bool $peek = false): string
+    {
+        $r = $this->cmd('UID FETCH ' . $uid . ' (UID BODY' . ($peek ? '.PEEK' : '') . '[])');
+        foreach ($r as $l) { [, $lits] = self::splitLit($l); if ($lits) return $lits[0]; }
+        throw new RuntimeException('Message introuvable (il a peut-être été déplacé).');
+    }
+
+    public function flag(int $uid, string $flag, bool $on): void
+    {
+        $this->cmd('UID STORE ' . $uid . ($on ? ' +' : ' -') . 'FLAGS.SILENT (' . $flag . ')');
+    }
+
+    public function move(int $uid, string $to): void
+    {
+        if (in_array('MOVE', $this->caps, true)) { $this->cmd('UID MOVE ' . $uid . ' ' . $this->q($to)); return; }
+        $this->cmd('UID COPY ' . $uid . ' ' . $this->q($to));
+        $this->flag($uid, '\\Deleted', true);
+        $this->expunge($uid);
+    }
+
+    public function expunge(int $uid): void
+    {
+        if (in_array('UIDPLUS', $this->caps, true)) $this->cmd('UID EXPUNGE ' . $uid); else $this->cmd('EXPUNGE');
+    }
+
+    public function append(string $folder, string $raw, string $flags = '\\Seen'): void
+    {
+        $this->cmd('APPEND ' . $this->q($folder) . ' (' . $flags . ') ' . "\x00LIT\x00", [str_replace(["\r\n", "\n"], ["\n", "\r\n"], $raw)]);
+    }
+}
+
+/** Envoi SMTP avec vérification de chaque réponse du serveur */
+class MailSmtp
+{
+    private $s;
+
+    private function read(): array
+    {
+        $all = ''; $code = 0;
+        while (($l = fgets($this->s, 1024)) !== false) {
+            $all .= $l; $code = (int)substr($l, 0, 3);
+            if (strlen($l) < 4 || $l[3] !== '-') break;
+        }
+        if ($all === '') throw new RuntimeException('Le serveur d\'envoi ne répond plus.');
+        return [$code, trim($all)];
+    }
+    private function cmd(string $c, array $ok, string $what): string
+    {
+        fwrite($this->s, $c . "\r\n");
+        [$code, $txt] = $this->read();
+        if (!in_array($code, $ok, true)) throw new RuntimeException('Envoi refusé (' . $what . ') : ' . mb_substr(preg_replace('/\s+/', ' ', $txt), 0, 200));
+        return $txt;
+    }
+
+    /** Vérifie la connexion et l'identification, sans rien envoyer */
+    public function check(string $host, int $port, string $sec, string $user, string $pass): void
+    {
+        $this->open($host, $port, $sec, $user, $pass);
+        try { $this->cmd('QUIT', [221], 'QUIT'); } catch (Throwable $e) {}
+        fclose($this->s);
+    }
+
+    private function open(string $host, int $port, string $sec, string $user, string $pass): void
+    {
+        $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'SNI_enabled' => true, 'peer_name' => $host]]);
+        $err = 0; $msg = '';
+        $this->s = @stream_socket_client(($sec === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port, $err, $msg, 15, STREAM_CLIENT_CONNECT, $ctx);
+        if (!$this->s) throw new RuntimeException('Connexion au serveur d\'envoi impossible (' . $host . ':' . $port . ').');
+        stream_set_timeout($this->s, 60);
+        [$c] = $this->read(); if ($c !== 220) throw new RuntimeException('Serveur d\'envoi indisponible.');
+        $me = preg_replace('/[^a-z0-9.\-]/i', '', (string)parse_url(Seo::origin(), PHP_URL_HOST)) ?: 'localhost';
+        $ehlo = $this->cmd('EHLO ' . $me, [250], 'EHLO');
+        if ($sec === 'tls') {
+            $this->cmd('STARTTLS', [220], 'STARTTLS');
+            if (!stream_socket_enable_crypto($this->s, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT)) throw new RuntimeException('Chiffrement TLS impossible.');
+            $ehlo = $this->cmd('EHLO ' . $me, [250], 'EHLO');
+        }
+        if ($user !== '') {
+            if (stripos($ehlo, 'AUTH') !== false && preg_match('/AUTH[ =][^\r\n]*PLAIN/i', $ehlo)) $this->cmd('AUTH PLAIN ' . base64_encode("\0" . $user . "\0" . $pass), [235], 'identification');
+            else { $this->cmd('AUTH LOGIN', [334], 'identification'); $this->cmd(base64_encode($user), [334], 'identification'); $this->cmd(base64_encode($pass), [235], 'mot de passe'); }
+        }
+    }
+
+    public function send(string $host, int $port, string $sec, string $user, string $pass, string $from, array $rcpts, string $raw): void
+    {
+        $this->open($host, $port, $sec, $user, $pass);
+        $this->cmd('MAIL FROM:<' . $from . '>', [250], 'expéditeur');
+        foreach ($rcpts as $r) $this->cmd('RCPT TO:<' . $r . '>', [250, 251], 'destinataire ' . $r);
+        $this->cmd('DATA', [354], 'DATA');
+        $data = preg_replace('/^\./m', '..', str_replace(["\r\n", "\n"], ["\n", "\r\n"], $raw)); // points en début de ligne doublés
+        $this->cmd(rtrim($data, "\r\n") . "\r\n.", [250], 'message');
+        try { $this->cmd('QUIT', [221], 'QUIT'); } catch (Throwable $e) {}
+        fclose($this->s);
+    }
+}

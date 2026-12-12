@@ -602,7 +602,7 @@ ob_start();
                   style="accent-color:var(--color-primary);margin:0"
                   onchange="document.getElementById('critreq-<?=$cr['id']?>').style.display=this.checked?'flex':'none'">
                 <?=Helpers::e($cr['name'])?>
-                <?php if($cr['required']):?><span style="color:#94a3b8;font-size:.68rem" title="Obligatoire par défaut">*global</span><?php endif;?>
+                <?php if($cr['required']):?><span style="color:#94a3b8;font-size:.68rem">*global</span><?php endif;?>
               </label>
               <label id="critreq-<?=$cr['id']?>" style="display:<?=$checked?'flex':'none'?>;align-items:center;gap:.3rem;font-size:.72rem;color:#64748b;cursor:pointer;padding-left:1.2rem">
                 <input type="checkbox" name="criteria_required[]" value="<?=$cr['id']?>"
@@ -1333,7 +1333,7 @@ $editType   = $editTypeId ? Database::one("SELECT * FROM cc_planning_types WHERE
         <div class="fg">
           <label>Nom du type *</label>
           <input type="text" name="type_label" value="<?=Helpers::e($editType['label']??'')?>" required placeholder="Ex: Stage, Réunion…"
-            <?=($editType['is_system']??0)?'title="Type système — nom fixe" style="opacity:.6"':''?>>
+            <?=($editType['is_system']??0)?'aria-label="Type système — nom fixe" style="opacity:.6"':''?>>
           <?php if($editType['is_system']??0): ?><small style="color:#94a3b8">Type système — seule la couleur est modifiable.</small><?php endif; ?>
         </div>
         <div class="fg">

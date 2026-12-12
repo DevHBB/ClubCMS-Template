@@ -16,7 +16,7 @@ try { Database::run("ALTER TABLE cc_tombola ADD COLUMN IF NOT EXISTS msg_waiting
 try { Database::run("ALTER TABLE cc_tombola_participants ADD COLUMN IF NOT EXISTS order_id INT DEFAULT NULL"); } catch(Exception $e) {}
 try { Database::run("ALTER TABLE cc_tombola ADD COLUMN IF NOT EXISTS guest_fields JSON DEFAULT NULL"); } catch(Exception $e) {}
 
-$isAdmin   = Auth::isAdmin();
+$isAdmin   = Perm::can('tombola');
 $isLogged  = Auth::check();
 $userId    = Auth::id();
 

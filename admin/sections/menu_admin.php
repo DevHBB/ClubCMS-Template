@@ -533,7 +533,7 @@ ob_start();
             <button type="button" class="btn-sub" onclick="toggleSub(this)">
               <?=$hasChildren?'▼ Sous-menu ('.count($item['children']).')':'▶ Sous-menu'?>
             </button>
-            <button type="button" class="btn-del" onclick="this.closest('.menu-row').remove()" title="Supprimer">×</button>
+            <button type="button" class="btn-del" onclick="this.closest('.menu-row').remove()" aria-label="Supprimer">×</button>
           </div>
         </div>
 
@@ -590,7 +590,7 @@ ob_start();
         <div class="add-modal-head-title">Ajouter un lien au menu</div>
         <div class="add-modal-head-sub">Choisissez une page ou saisissez un lien personnalisé</div>
       </div>
-      <button type="button" class="add-modal-close" onclick="closeModal()" title="Fermer">×</button>
+      <button type="button" class="add-modal-close" onclick="closeModal()" aria-label="Fermer">×</button>
     </div>
     <div class="add-modal-search-wrap">
       <input type="text" class="add-modal-search" id="modal-search"
@@ -727,7 +727,7 @@ function addRow(label, url) {
       </div>
       <div class="menu-actions-col">
         <button type="button" class="btn-sub" onclick="toggleSub(this)">▶ Sous-menu</button>
-        <button type="button" class="btn-del" onclick="this.closest('.menu-row').remove()" title="Supprimer">×</button>
+        <button type="button" class="btn-del" onclick="this.closest('.menu-row').remove()" aria-label="Supprimer">×</button>
       </div>
     </div>
     <div class="menu-children">

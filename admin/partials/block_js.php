@@ -234,14 +234,14 @@ var beTemplates = {
     var eid = 'be-ed-' + p.replace(/[^a-z0-9]/gi, '-');
     var s = '<span style="width:1px;background:#e2e8f0;align-self:stretch;margin:0 .1rem"></span>';
     var tb = '<div class="be-toolbar" style="gap:.2rem;flex-wrap:wrap;border-radius:8px 8px 0 0;border-bottom:none">'
-      + '<button type="button" class="be-tool" data-cmd="bold" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" title="Gras"><b>G</b></button>'
-      + '<button type="button" class="be-tool" data-cmd="italic" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" title="Italique"><i>I</i></button>'
-      + '<button type="button" class="be-tool" data-cmd="underline" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" title="Souligne"><u>S</u></button>'
-      + '<button type="button" class="be-tool" data-cmd="strikeThrough" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" title="Barre"><s>S</s></button>'
+      + '<button type="button" class="be-tool" data-cmd="bold" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" data-tip="Gras" aria-label="Gras"><b>G</b></button>'
+      + '<button type="button" class="be-tool" data-cmd="italic" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" data-tip="Italique" aria-label="Italique"><i>I</i></button>'
+      + '<button type="button" class="be-tool" data-cmd="underline" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" data-tip="Souligne" aria-label="Souligne"><u>S</u></button>'
+      + '<button type="button" class="be-tool" data-cmd="strikeThrough" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" data-tip="Barre" aria-label="Barre"><s>S</s></button>'
       + s
-      + '<label class="be-tool" style="display:inline-flex;align-items:center;gap:.15rem;cursor:pointer;padding:.18rem .4rem" title="Couleur">A'
+      + '<label class="be-tool" style="display:inline-flex;align-items:center;gap:.15rem;cursor:pointer;padding:.18rem .4rem" data-tip="Couleur" aria-label="Couleur">A'
       + '<input type="color" value="#e74c3c" data-cmd="foreColor" data-eid="' + eid + '" onchange="beWysiwygColor(this)" style="width:18px;height:18px;border:none;border-radius:3px;cursor:pointer;padding:0"></label>'
-      + '<label class="be-tool" style="display:inline-flex;align-items:center;gap:.15rem;cursor:pointer;padding:.18rem .4rem" title="Surligneur">&#9619;'
+      + '<label class="be-tool" style="display:inline-flex;align-items:center;gap:.15rem;cursor:pointer;padding:.18rem .4rem" data-tip="Surligneur" aria-label="Surligneur">&#9619;'
       + '<input type="color" value="#fff176" data-cmd="hiliteColor" data-eid="' + eid + '" onchange="beWysiwygColor(this)" style="width:18px;height:18px;border:none;border-radius:3px;cursor:pointer;padding:0"></label>'
       + s
       + '<select class="be-tool" data-type="size" data-eid="' + eid + '" onchange="beWysiwygSelect(this)" style="padding:.2rem .3rem;font-size:.78rem;height:28px">'
@@ -249,16 +249,16 @@ var beTemplates = {
       + '<select class="be-tool" data-type="font" data-eid="' + eid + '" onchange="beWysiwygSelect(this)" style="padding:.2rem .3rem;font-size:.78rem;height:28px">'
       + '<option value="">Police</option><option value="Arial">Arial</option><option value="Georgia">Georgia</option><option value="Times New Roman">Times</option><option value="Courier New">Courier</option><option value="Verdana">Verdana</option></select>'
       + s
-      + '<button type="button" class="be-tool" data-cmd="justifyLeft" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" title="Gauche">&#9664;</button>'
-      + '<button type="button" class="be-tool" data-cmd="justifyCenter" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" title="Centre">&#9644;</button>'
-      + '<button type="button" class="be-tool" data-cmd="justifyRight" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" title="Droite">&#9654;</button>'
-      + '<button type="button" class="be-tool" data-cmd="justifyFull" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" title="Justifie">&#9776;</button>'
+      + '<button type="button" class="be-tool" data-cmd="justifyLeft" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" data-tip="Gauche" aria-label="Gauche">&#9664;</button>'
+      + '<button type="button" class="be-tool" data-cmd="justifyCenter" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" data-tip="Centre" aria-label="Centre">&#9644;</button>'
+      + '<button type="button" class="be-tool" data-cmd="justifyRight" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" data-tip="Droite" aria-label="Droite">&#9654;</button>'
+      + '<button type="button" class="be-tool" data-cmd="justifyFull" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" data-tip="Justifie" aria-label="Justifie">&#9776;</button>'
       + s
-      + '<button type="button" class="be-tool" data-fn="link" data-eid="' + eid + '" onclick="beWysiwygFn(this)" title="Lien">&#128279;</button>'
-      + '<button type="button" class="be-tool" data-cmd="insertUnorderedList" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" title="Liste">Liste</button>'
-      + '<button type="button" class="be-tool" data-cmd="insertOrderedList" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" title="Numerotee">1.Liste</button>'
-      + '<button type="button" class="be-tool" data-fn="image" data-eid="' + eid + '" onclick="beWysiwygFn(this)" title="Image">&#128444;</button>'
-      + '<button type="button" class="be-tool" data-cmd="removeFormat" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" style="color:#94a3b8" title="Effacer">&#215;fmt</button>'
+      + '<button type="button" class="be-tool" data-fn="link" data-eid="' + eid + '" onclick="beWysiwygFn(this)" data-tip="Lien" aria-label="Lien">&#128279;</button>'
+      + '<button type="button" class="be-tool" data-cmd="insertUnorderedList" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" data-tip="Liste" aria-label="Liste">Liste</button>'
+      + '<button type="button" class="be-tool" data-cmd="insertOrderedList" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" data-tip="Numerotee" aria-label="Numerotee">1.Liste</button>'
+      + '<button type="button" class="be-tool" data-fn="image" data-eid="' + eid + '" onclick="beWysiwygFn(this)" data-tip="Image" aria-label="Image">&#128444;</button>'
+      + '<button type="button" class="be-tool" data-cmd="removeFormat" data-eid="' + eid + '" onclick="beWysiwygCmd(this)" style="color:#94a3b8" data-tip="Effacer" aria-label="Effacer">&#215;fmt</button>'
       + '</div>';
     var ed = '<div id="' + eid + '" contenteditable="true" class="be-wysiwyg"'
       + ' style="min-height:120px;border:1.5px solid #e2e8f0;border-top:none;border-radius:0 0 8px 8px;padding:.75rem;font-size:.9rem;line-height:1.75;outline:none;background:#fff;cursor:text"'

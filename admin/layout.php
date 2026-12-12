@@ -234,6 +234,9 @@ body.adm{background:#f3f5f8;color:#0f172a}
   .admin-sidebar-overlay{background:rgba(2,6,10,.55);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
   .page-head h1{font-size:1.6rem}
 }
+.be-tool[data-tip],.be-btn[data-tip]{position:relative}
+.be-tool[data-tip]:hover::after,.be-btn[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);white-space:nowrap;padding:5px 10px;border-radius:999px;background:var(--color-primary,#e3122d);color:#fff;font:700 11px/1 inherit;letter-spacing:.02em;pointer-events:none;z-index:30;box-shadow:0 6px 16px rgba(0,0,0,.18)}
+@media(hover:none){.be-tool[data-tip]:hover::after,.be-btn[data-tip]:hover::after{display:none}}
 </style>
 </head>
 <body class="adm">
@@ -269,6 +272,7 @@ $admMenu = [
   ]],
   ['Communication', Auth::isAdmin(), [
     ['social', '/admin/social', 'share', 'Réseaux sociaux', true],
+    ['whatsapp', '/admin/whatsapp', 'chat', 'WhatsApp', true],
     ['mails', '/admin/mails', 'template', 'Modèles emails', true],
     ['newsletter', '/admin/newsletter', 'send', 'Newsletter', true],
     ['popup', '/admin/popup', 'megaphone', 'Pop-up annonces', true],
@@ -277,20 +281,23 @@ $admMenu = [
     ['config:design', '/admin/config?tab=design', 'palette', 'Design du site', true],
     ['config', '/admin/config', 'settings', 'Paramètres', true],
     ['update', '/admin/update', 'refresh', 'Mise à jour', true],
-    ['logs', '/admin/logs', 'list', 'Logs & Backups', true],
+    ['roles', '/admin/roles', 'lock', 'Rôles et accès', true],
+    ['logs', '/admin/logs', 'list', (Auth::isSuperAdmin() ? 'Journal et sauvegardes' : 'Journal'), true],
   ]],
 ];
 // Pastilles « à traiter » dans le menu
 $admBadges = [];
 try {
-    if (Auth::isAdmin()) {
+    if (Perm::anyAccess()) {
         $admBadges['users']   = (int)Database::scalar("SELECT COUNT(*) FROM cc_users WHERE status='pending' AND email_verified=1");
         $admBadges['contact'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_contact_messages WHERE read_at IS NULL");
+        if (class_exists('Mailbox')) $admBadges['contact'] += Mailbox::unread(); // + emails non lus de la boîte mail du club
         $admBadges['gallery'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_gallery_submissions WHERE status='pending'");
         $admBadges['shop']    = (int)Database::scalar("SELECT COUNT(*) FROM cc_shop_orders WHERE status='pending'");
-        if (class_exists('Meta')) $admBadges['social'] = Meta::unread(); // conversations Messenger / Instagram non lues
+        if (class_exists('Meta')) $admBadges['social'] = Meta::unread();
+        if (class_exists('WhatsApp')) $admBadges['whatsapp'] = WhatsApp::unread(); // conversations Messenger / Instagram non lues
     }
-    $admBadges['licences'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_users WHERE license_status='pending'");
+    // (pas de pastille « Licences » : la validation se fait sur le site de la FFM)
     $admBadges['planning'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_planning_bookings b JOIN cc_planning_slots s ON s.id=b.slot_id WHERE b.status='pending' AND s.date_end >= NOW()");
 } catch (Throwable $e) {}
 $isActive = function ($key) use ($section, $tabNow) {
@@ -309,8 +316,9 @@ $admLogo = Theme::navLogoUrl();
     <span><b><?=Helpers::e(Config::get('club_name','ClubCMS'))?></b><small>Administration</small></span>
   </a>
   <nav class="admin-nav" id="adm-nav">
-    <?php foreach ($admMenu as [$grp, $show, $items]): if (!$show) continue;
-      $vis = array_filter($items, fn($i) => $i[4]); if (!$vis) continue; ?>
+    <?php foreach ($admMenu as [$grp, $show, $items]):
+      // Rôles et accès : seules les parties autorisées apparaissent
+      $vis = array_filter($items, fn($i) => Perm::can(explode(':', $i[0])[0])); if (!$vis) continue; ?>
     <div class="admin-nav-group"><?=$grp?></div>
     <?php foreach ($vis as [$key, $url, $ic, $label]): $nb = (int)($admBadges[$key] ?? 0); ?>
     <a href="<?=u($url)?>" class="admin-nav-item<?=$isActive($key) ? ' active' : ''?>"><?=Theme::icon($ic, 18)?><span><?=$label?></span><?php if ($nb): ?><i class="adm-nb" aria-label="<?=$nb?> à traiter"><?=$nb > 99 ? '99+' : $nb?></i><?php endif; ?></a>
@@ -406,7 +414,17 @@ window.addEventListener('resize',function(){
   .at-wrap:has(.at-cards){overflow:visible;background:none;border:0;box-shadow:none}
 }
 </style>
-<?php if (class_exists('Meta') && Auth::isAdmin() && Meta::unreadStale()): ?>
+<?php if (class_exists('Mailbox') && Perm::can('contact') && Mailbox::unreadStale()): ?>
+<script>/* Emails non lus : actualisés en arrière-plan */
+fetch(<?=json_encode(u('/admin/contact?tab=mail&mbx=unread'))?>,{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){
+  if(!j||typeof j.n!=='number')return;
+  var l=[].filter.call(document.querySelectorAll('a.admin-nav-item'),function(x){return /admin\/contact$/.test(x.getAttribute('href'))})[0];
+  if(!l)return; var b=l.querySelector('.adm-nb'), base=<?=(int)(($admBadges['contact'] ?? 0) - Mailbox::unread())?>, n=base+j.n;
+  if(n>0){if(!b){b=document.createElement('i');b.className='adm-nb';l.appendChild(b)}b.textContent=n>99?'99+':n}else if(b)b.remove();
+}).catch(function(){});
+</script>
+<?php endif; ?>
+<?php if (class_exists('Meta') && Perm::can('social') && Meta::unreadStale()): ?>
 <script>/* Compteur de messages non lus : actualisé en arrière-plan, sans ralentir la page */
 fetch(<?=json_encode(u('/admin/social?unread=1'))?>,{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){
   if(!j||typeof j.n!=='number')return;

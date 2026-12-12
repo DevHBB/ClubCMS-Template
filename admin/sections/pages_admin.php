@@ -50,7 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_homepage'])) {
         ];
     }
     Config::set('stats_bar_boxes', json_encode($statBoxes), 'homepage');
-    $blocks = array_values($_POST['blocks'] ?? []);
+    $blocks = Security::cleanBlocks(array_values((array)($_POST['blocks'] ?? [])), Security::blockStrings(Config::get('homepage_blocks', '[]')));
     Config::set('homepage_blocks', json_encode($blocks, JSON_UNESCAPED_UNICODE), 'homepage');
     adminFlash('success','Page d\'accueil sauvegardée.');
     Helpers::redirect(u('/admin/pages?tab=homepage'));
@@ -62,7 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_page'])) {
     $data = [
         'title'         => Helpers::sanitize($_POST['title'] ?? ''),
         'excerpt'       => Helpers::sanitize($_POST['excerpt'] ?? ''),
-        'content'       => json_encode(array_values($_POST['blocks'] ?? []), JSON_UNESCAPED_UNICODE),
+        'content'       => json_encode(Security::cleanBlocks(array_values((array)($_POST['blocks'] ?? [])), Security::blockStrings($id ? Database::scalar("SELECT content FROM cc_articles WHERE id=? AND type='page'", [$id]) : null)), JSON_UNESCAPED_UNICODE),
         'published'     => (int)($_POST['published'] ?? 0),
         'access_mode'   => in_array($_POST['access_mode']??'',['public','teaser','members'])?$_POST['access_mode']:'public',
         'require_login' => ($_POST['access_mode'] ?? '') === 'members' ? 1 : 0,
@@ -85,12 +85,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_page'])) {
         if ($up['success']) $data['cover'] = 'assets/uploads/pages/'.$up['filename'];
         else adminFlash('error', 'Erreur upload image : '.$up['error']);
     } elseif ($id && empty($_POST['cover_remove'])) {
-        $existing = Database::one("SELECT cover FROM cc_articles WHERE id=?", [$id]);
+        $existing = Database::one("SELECT cover FROM cc_articles WHERE id=? AND type='page'", [$id]);
         if ($existing && $existing['cover']) $data['cover'] = $existing['cover'];
     }
     if ($id) {
         $sets = implode(',', array_map(fn($k)=>"`$k`=?", array_keys($data)));
-        Database::run("UPDATE cc_articles SET $sets, updated_at=NOW() WHERE id=?", [...array_values($data), $id]);
+        Database::run("UPDATE cc_articles SET $sets, updated_at=NOW() WHERE id=? AND type='page'", [...array_values($data), $id]);
         Config::set("page_{$id}_seo", json_encode($seoData), 'pages');
         Config::set("page_{$id}_header", $hdrStyle, 'pages');
         adminFlash('success','Page sauvegardée.');
@@ -115,7 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_page'])) {
 
 $tab      = $_GET['tab'] ?? 'homepage';
 $editId   = (int)($_GET['edit'] ?? 0);
-$editPage = $editId ? Database::one("SELECT * FROM cc_articles WHERE id=?", [$editId]) : null;
+$editPage = $editId ? Database::one("SELECT * FROM cc_articles WHERE id=? AND type='page'", [$editId]) : null;
 $editPageSeo = [];
 if ($editPage) {
     $editPageSeo = json_decode(Config::get("page_{$editPage['id']}_seo", '{}'), true) ?? [];

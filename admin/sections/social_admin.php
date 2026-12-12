@@ -89,7 +89,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['publish'])) {
         }
         $okMsgs = array_column(array_filter($res, fn($r) => $r['ok']), 'msg');
         $koMsgs = array_column(array_filter($res, fn($r) => !$r['ok']), 'msg');
-        if (class_exists('ActivityLog')) ActivityLog::log('social_publish', 'social', 0, ['kind' => $kind, 'targets' => implode(',', $targets) . ($toSite ? ',site' : ''), 'resultat' => implode(' | ', array_column($res, 'msg'))]);
         adminFlash($koMsgs ? ($okMsgs ? 'warning' : 'error') : 'success', implode(' - ', array_merge($okMsgs, $koMsgs)));
     }
     Helpers::redirect(u('/admin/social?tab=publier'));
@@ -243,7 +242,7 @@ if (isset($_GET['convs']) && Meta::connected()) {
     } catch (Throwable $e) { Helpers::json(['ok' => false, 'error' => Meta::human($e->getMessage())]); }
 }
 if (isset($_GET['unread'])) {
-    if (Meta::connected()) Config::set('meta_unread_cache', json_encode(['n' => Meta::unread(), 't' => time()]), 'social'); // une seule actualisation à la fois
+    if (Meta::connected()) Config::set('meta_unread_cache', json_encode(array_merge(Meta::notifs(), ['t' => time()])), 'social'); // une seule actualisation à la fois
     Helpers::json(['ok' => true, 'n' => Meta::connected() ? Meta::refreshUnread() : 0]);
 }
 if (isset($_GET['comments']) && Meta::connected()) {
@@ -467,7 +466,7 @@ ob_start(); ?>
 
 <?php elseif ($tab === 'publications'):
   $posts = []; $err = '';
-  try { $posts = Meta::recent(20, !isset($_GET['refresh'])); } catch (Throwable $e) { $err = Meta::human($e->getMessage()); } ?>
+  try { $posts = Meta::recent(20, !isset($_GET['refresh'])); if ($posts) Meta::commentsSeen($posts); } catch (Throwable $e) { $err = Meta::human($e->getMessage()); } ?>
 <div class="so-card">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem"><h2 style="margin:0">Dernières publications</h2><a href="<?=u('/admin/social?tab=publications&refresh=1')?>" class="btn btn-ghost btn-sm"><?=Theme::icon('refresh', 15)?> Actualiser</a></div>
   <?php if ($err): ?><p class="so-err"><?=Helpers::e($err)?></p><?php endif; ?>
