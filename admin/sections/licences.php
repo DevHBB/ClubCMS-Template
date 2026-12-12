@@ -262,7 +262,7 @@ function qrStart() {
       },
       function() {} // erreur de frame, ignorée
     ).catch(function(e) {
-      qrShowResult(false, '✕ Impossible d'accéder à la caméra : ' + e);
+      qrShowResult(false, "Impossible d'accéder à la caméra : " + e);
       qrStop();
     });
   }).catch(function(e) {

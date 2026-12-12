@@ -20,9 +20,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_user'])) {
         foreach (['cc_planning_bookings','cc_planning_criteria_values',
                   'cc_benv_participations','cc_benv_task_volunteers',
                   'cc_benv_chat','cc_benv_alerts_seen',
-                  'cc_benv_profiles','cc_benv_coach_access'] as $tbl) {
+                  'cc_benv_profiles','cc_benv_coach_access',
+                  'cc_member_chat','cc_notifications','cc_user_blocks'] as $tbl) {
             try { Database::run("DELETE FROM $tbl WHERE user_id=?", [$uid]); } catch(Exception $e) {}
         }
+        try { Database::run("DELETE FROM cc_pm WHERE from_id=? OR to_id=?", [$uid, $uid]); Database::run("DELETE FROM cc_user_blocks WHERE blocked_id=?", [$uid]); } catch(Exception $e) {}
         try {
             Database::run("DELETE FROM cc_users WHERE id=?", [$uid]);
             adminFlash('success', 'Utilisateur supprimé avec succès.');
@@ -330,16 +332,14 @@ ob_start();
       <tr>
         <td>
           <div style="display:flex;align-items:center;gap:.5rem">
-            <?php if($u['avatar']): ?><img src="<?=asset(Helpers::e($u['avatar']))?>" style="width:28px;height:28px;border-radius:50%;object-fit:cover;flex-shrink:0"><?php else: ?>
-            <div style="width:28px;height:28px;border-radius:50%;background:var(--color-primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:.65rem;font-weight:700;flex-shrink:0"><?=mb_strtoupper(mb_substr($u['firstname']??'M',0,1).mb_substr($u['lastname']??'',0,1))?></div>
-            <?php endif; ?>
+            <span style="width:28px;height:28px;border-radius:50%;background:var(--color-primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:.65rem;font-weight:700;flex-shrink:0;overflow:hidden"><?=Helpers::avatar($u)?></span>
             <strong><?=Helpers::e($u['firstname'].' '.$u['lastname'])?></strong>
           </div>
         </td>
         <td style="font-size:.8rem"><?=Helpers::e($u['email'])?></td>
         <td><span class="role-badge role-<?=Helpers::e($u['role'])?>"><?=Auth::ROLE_LABELS[$u['role']] ?? Helpers::e(ucfirst($u['role']))?></span></td>
         <td><span class="badge badge-<?=$u['status']==='active'?'success':($u['status']==='pending'?'warning':'error')?>"><?=$stLabels[$u['status']] ?? Helpers::e($u['status'])?></span><?php if ($u['status']==='pending' && empty($u['email_verified'])): ?><br><small style="color:#94a3b8">email non confirmé</small><?php endif; ?></td>
-        <td><span class="badge badge-<?=match($u['license_status']??'none'){'valid'=>'success','pending'=>'warning','expired','rejected'=>'error',default=>'muted'}?>"><?=match($u['license_status']??'none'){'valid'=>'✓','pending'=>'⏳','expired'=>'Exp.','rejected'=>'✗',default=>'—'}?></span></td>
+        <td><span class="badge badge-<?=match($u['license_status']??'none'){'valid'=>'success','pending'=>'warning','expired','rejected'=>'error',default=>'muted'}?>"><?=match($u['license_status']??'none'){'valid'=>'✓','pending'=>'…','expired'=>'Exp.','rejected'=>'✗',default=>'—'}?></span></td>
         <td style="font-size:.78rem"><?=Helpers::dateFormat($u['created_at'])?></td>
         <td style="display:flex;gap:.35rem;flex-wrap:wrap;align-items:center">
           <?php if ($u['status'] === 'pending'): ?>

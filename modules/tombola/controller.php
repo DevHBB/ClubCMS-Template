@@ -94,8 +94,8 @@ if (isset($_POST['draw'])) {
     if (!empty($winner['email'])) {
         try {
             Mailer::send($winner['email'], $winner['name'],
-                '🎉 Vous avez gagné la tombola — ' . $t['name'],
-                '<h2>🎉 Félicitations ' . htmlspecialchars($winner['name']) . ' !</h2><p>Vous avez remporté la tombola <strong>' . htmlspecialchars($t['name']) . '</strong>. Contactez-nous pour récupérer votre lot !</p>'
+                'Vous avez gagné la tombola — ' . $t['name'],
+                '<h2>Félicitations ' . htmlspecialchars($winner['name']) . ' !</h2><p>Vous avez remporté la tombola <strong>' . htmlspecialchars($t['name']) . '</strong>. Contactez-nous pour récupérer votre lot !</p>'
             );
         } catch(Exception $e) {}
     }
@@ -135,7 +135,7 @@ $linkedProduct = ($tombola && $tombola['product_id'])
     ? Database::one("SELECT id,name,price,slug FROM cc_shop_products WHERE id=?", [$tombola['product_id']])
     : null;
 
-$pageTitle = '🎰 ' . ($tombola ? Helpers::e($tombola['name']) : 'Tombola');
+$pageTitle = '' . ($tombola ? Helpers::e($tombola['name']) : 'Tombola');
 ob_start();
 ?>
 <style>
@@ -188,24 +188,24 @@ ob_start();
 
   <?php if(!$tombola): ?>
   <div style="text-align:center;color:rgba(255,255,255,.4)">
-    <div style="font-size:4rem;margin-bottom:1rem">🎰</div>
+    <div style="font-size:4rem;margin-bottom:1rem"><?=Theme::icon('ticket',54)?></div>
     <p>Aucune tombola active pour le moment.</p>
     <?php if($isAdmin): ?><a href="<?=u('/admin/tombola')?>" class="tb-sel-btn">Gérer les tombolas →</a><?php endif; ?>
   </div>
 
   <?php else: ?>
-  <h1 class="tb-title">🎰 <?=Helpers::e($tombola['name'])?></h1>
+  <h1 class="tb-title"><?=Helpers::e($tombola['name'])?></h1>
   <?php if($tombola['description']): ?><p class="tb-subtitle"><?=Helpers::e($tombola['description'])?></p><?php endif; ?>
   <?php if($isClosed_status): ?>
   <div style="background:rgba(245,158,11,.15);border:1.5px solid rgba(245,158,11,.4);border-radius:99px;padding:.4rem 1.25rem;color:#fbbf24;font-size:.82rem;font-weight:700;margin-bottom:1rem;position:relative;z-index:10">
-    🔒 Inscriptions closes — tirage à venir
+    Inscriptions closes — tirage à venir
   </div>
   <?php endif; ?>
 
   <?php if($isDone && $winner): ?>
   <!-- Tombola terminée -->
   <div class="tb-winner-card" style="display:block">
-    <div style="font-size:2.5rem;margin-bottom:.5rem">🏆</div>
+    <div style="font-size:2.5rem;margin-bottom:.5rem"><?=Theme::icon('trophy',34)?></div>
     <div style="color:rgba(255,255,255,.6);font-size:.82rem">GAGNANT</div>
     <div class="tb-winner-name"><?=Helpers::e($winner)?></div>
     <div style="color:rgba(255,255,255,.35);font-size:.75rem;margin-top:.4rem">Tiré le <?=(new DateTime($tombola['drawn_at']))->format('d/m/Y à H:i')?></div>
@@ -219,13 +219,13 @@ ob_start();
   <div class="wheel-wrap">
     <div class="wheel-pointer"></div>
     <canvas id="wheel-canvas" class="wheel-canvas" width="380" height="380"></canvas>
-    <div class="wheel-center">🎰</div>
+    <div class="wheel-center"><?=Theme::icon('ticket',18)?></div>
   </div>
   <div class="tb-names-ticker" id="names-ticker"></div>
 
   <!-- Bouton tirage (admin uniquement) -->
   <?php if($isAdmin): ?>
-  <button id="draw-btn" class="tb-draw-btn" onclick="startDraw()">🎰 Lancer le tirage !</button>
+  <button id="draw-btn" class="tb-draw-btn" onclick="startDraw()">Lancer le tirage !</button>
   <?php endif; ?>
 
   <!-- Zone action visiteurs/membres -->
@@ -248,11 +248,11 @@ ob_start();
       <div class="tb-cd-box"><div class="tb-cd-num" id="cd-s">--</div><div class="tb-cd-lbl">Sec</div></div>
     </div>
     <?php elseif($isClosed): ?>
-    <div style="color:#f59e0b;font-size:.85rem;margin:.5rem 0">⏰ Les inscriptions sont closes.</div>
+    <div style="color:#f59e0b;font-size:.85rem;margin:.5rem 0">Les inscriptions sont closes.</div>
     <?php endif; ?>
 
     <?php if($userJoined): ?>
-    <div class="tb-badge" style="margin:.75rem 0">✅ Vous participez (<?=$userTickets?> ticket<?=$userTickets>1?'s':''?>)</div>
+    <div class="tb-badge" style="margin:.75rem 0">Vous participez (<?=$userTickets?> ticket<?=$userTickets>1?'s':''?>)</div>
     <?php if($tombola['multi_entry'] && !$isClosed): ?>
     <div style="color:rgba(255,255,255,.4);font-size:.72rem;margin-bottom:.5rem">Vous pouvez prendre des tickets supplémentaires</div>
     <?php endif; ?>
@@ -261,14 +261,14 @@ ob_start();
     <?php if(!$isClosed && (!$userJoined || $tombola['multi_entry'])): ?>
       <?php if(!$canParticipate): ?>
       <!-- Participation réservée aux membres -->
-      <div style="color:rgba(255,255,255,.5);font-size:.85rem;margin-bottom:.75rem">🔒 Réservé aux membres du club</div>
+      <div style="color:rgba(255,255,255,.5);font-size:.85rem;margin-bottom:.75rem">Réservé aux membres du club</div>
       <a href="<?=u('/login')?>" class="tb-cta" style="margin-right:.5rem">Se connecter</a>
       <?php if (Config::get('allow_register', '1')): ?><a href="<?=u('/register')?>" class="tb-cta" style="background:rgba(255,255,255,.1);color:#fff">S'inscrire</a><?php endif; ?>
 
       <?php elseif($tombola['paid'] && $linkedProduct): ?>
       <!-- Payant avec produit boutique -->
       <a href="<?=u('/boutique/produit/'.$linkedProduct['slug'])?>" class="tb-cta">
-        🎟️ Acheter un ticket — <?=Helpers::price($tombola['price'] ?: $linkedProduct['price'])?>
+        Acheter un ticket — <?=Helpers::price($tombola['price'] ?: $linkedProduct['price'])?>
       </a>
       <div style="color:rgba(255,255,255,.3);font-size:.72rem;margin-top:.5rem">Inscription automatique après l'achat</div>
 
@@ -277,13 +277,13 @@ ob_start();
       <form method="post">
         <?=Auth::csrfField()?>
         <input type="hidden" name="tombola_id" value="<?=$tombola['id']?>">
-        <button type="submit" name="join_tombola" class="tb-cta">🎟️ <?=($tombola['paid']&&!$linkedProduct)?'Participer (contacter admin pour paiement)':'Participer gratuitement'?></button>
+        <button type="submit" name="join_tombola" class="tb-cta"><?=($tombola['paid']&&!$linkedProduct)?'Participer (contacter admin pour paiement)':'Participer gratuitement'?></button>
       </form>
 
       <?php else: ?>
       <!-- Non connecté → popup inscription -->
       <?php $guestFields = json_decode($tombola['guest_fields']??'[]', true) ?: []; ?>
-      <button type="button" class="tb-cta" onclick="openJoinPopup()" style="position:relative;z-index:10">🎟️ Participer gratuitement</button>
+      <button type="button" class="tb-cta" onclick="openJoinPopup()" style="position:relative;z-index:10">Participer gratuitement</button>
       <?php endif; ?>
 
       <!-- ── Popup inscription visiteur ── -->
@@ -291,7 +291,7 @@ ob_start();
         <div style="background:#1a0533;border:1.5px solid rgba(255,215,0,.3);border-radius:20px;padding:2rem;width:100%;max-width:420px;position:relative;box-shadow:0 20px 60px rgba(0,0,0,.6)">
           <button onclick="closeJoinPopup()" style="position:absolute;top:1rem;right:1rem;background:rgba(255,255,255,.1);border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;color:#fff;font-size:1rem;display:flex;align-items:center;justify-content:center">✕</button>
           <div style="text-align:center;margin-bottom:1.5rem">
-            <div style="font-size:2rem;margin-bottom:.35rem">🎟️</div>
+            <div style="font-size:2rem;margin-bottom:.35rem"><?=Theme::icon('ticket',27)?></div>
             <h3 style="color:#ffd700;font-family:Georgia,serif;font-size:1.3rem;margin:0 0 .35rem">Participer à la tombola</h3>
             <p style="color:rgba(255,255,255,.5);font-size:.82rem;margin:0"><?=Helpers::e($tombola['name'])?></p>
           </div>
@@ -329,7 +329,7 @@ ob_start();
             </div>
             <?php endforeach; ?>
             <button type="submit" style="width:100%;background:linear-gradient(135deg,#ffd700,#ff8c00);color:#1a0533;border:none;border-radius:99px;padding:.85rem;font-size:1rem;font-weight:800;cursor:pointer;font-family:inherit;margin-top:.5rem;position:relative;z-index:10">
-              🎟️ Confirmer ma participation
+              Confirmer ma participation
             </button>
             <p style="color:rgba(255,255,255,.3);font-size:.72rem;text-align:center;margin-top:.75rem">
               Ou <a href="<?=u('/login')?>" style="color:rgba(255,215,0,.5)">connectez-vous</a> pour participer avec votre compte
@@ -347,10 +347,10 @@ ob_start();
   <?php endif; // !isAdmin ?>
 
   <div id="winner-card" class="tb-winner-card">
-    <div style="font-size:2.5rem;margin-bottom:.5rem">🏆</div>
+    <div style="font-size:2.5rem;margin-bottom:.5rem"><?=Theme::icon('trophy',34)?></div>
     <div style="color:rgba(255,255,255,.65);font-size:.82rem">ET LE GAGNANT EST...</div>
     <div class="tb-winner-name" id="winner-name"></div>
-    <div style="color:rgba(255,215,0,.6);font-size:.9rem;margin-top:.5rem">🎉 Félicitations !</div>
+    <div style="color:rgba(255,215,0,.6);font-size:.9rem;margin-top:.5rem">Félicitations !</div>
   </div>
   <?php endif; ?>
   <?php endif; ?>
@@ -687,7 +687,7 @@ function launchFireworks(){
 }
 
 // Countdown
-(function(){var el=document.getElementById('tb-countdown');if(!el)return;var end=parseInt(el.dataset.end)*1000;function upd(){var diff=end-Date.now();if(diff<=0){el.innerHTML='<div style="color:#f59e0b;font-size:.85rem">⏰ Inscriptions closes</div>';return;}var d=Math.floor(diff/86400000),h=Math.floor(diff%86400000/3600000),m=Math.floor(diff%3600000/60000),s=Math.floor(diff%60000/1000);document.getElementById('cd-d').textContent=d;document.getElementById('cd-h').textContent=String(h).padStart(2,'0');document.getElementById('cd-m').textContent=String(m).padStart(2,'0');document.getElementById('cd-s').textContent=String(s).padStart(2,'0');setTimeout(upd,1000);}upd();})();
+(function(){var el=document.getElementById('tb-countdown');if(!el)return;var end=parseInt(el.dataset.end)*1000;function upd(){var diff=end-Date.now();if(diff<=0){el.innerHTML='<div style="color:#f59e0b;font-size:.85rem">Inscriptions closes</div>';return;}var d=Math.floor(diff/86400000),h=Math.floor(diff%86400000/3600000),m=Math.floor(diff%3600000/60000),s=Math.floor(diff%60000/1000);document.getElementById('cd-d').textContent=d;document.getElementById('cd-h').textContent=String(h).padStart(2,'0');document.getElementById('cd-m').textContent=String(m).padStart(2,'0');document.getElementById('cd-s').textContent=String(s).padStart(2,'0');setTimeout(upd,1000);}upd();})();
 
 document.addEventListener('DOMContentLoaded', initWheel);
 </script>

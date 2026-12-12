@@ -14,7 +14,7 @@ if (!empty($missingFields)):
 ?>
 <h2 class="page-heading">Carte membre</h2>
 <div class="alert alert-warning">
-  ⚠️ Complétez votre profil pour générer votre carte membre.<br>
+  Complétez votre profil pour générer votre carte membre.<br>
   Champs manquants : <strong><?= implode(', ', $missingFields) ?></strong>
 </div>
 <a href="<?=u('/membre/profil')?>" class="btn btn-primary">Compléter mon profil</a>
@@ -262,12 +262,12 @@ endif; // fin génération PDF
     </div>
   </div>
   <div class="card-actions">
-    <a href="<?=u('/membre/carte/telecharger')?>" class="btn btn-primary">⬇️ Télécharger ma carte PDF</a>
+    <a href="<?=u('/membre/carte/telecharger')?>" class="btn btn-primary">Télécharger ma carte PDF</a>
   </div>
 </div>
 
 <div class="card" style="margin-top:1.5rem">
-  <h3 style="margin-bottom:.75rem;font-size:1rem">ℹ️ À propos de votre carte</h3>
+  <h3 style="margin-bottom:.75rem;font-size:1rem">À propos de votre carte</h3>
   <p style="color:var(--color-muted);font-size:.875rem;line-height:1.7">
     Votre carte membre est générée et signée numériquement par le site du club. Elle contient une référence unique 
     (<code><?= strtoupper(substr($user['member_card_hash'], -8)) ?></code>) qui permet au staff de vérifier son authenticité 

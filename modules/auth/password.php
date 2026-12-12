@@ -41,12 +41,12 @@ ob_start();
 <div class="auth-container">
   <div class="auth-card">
     <div class="auth-logo">
-      <h1 class="auth-title"><?= $isForgot ? '🔑 Mot de passe oublié' : '🔐 Nouveau mot de passe' ?></h1>
+      <h1 class="auth-title"><?= $isForgot ? 'Mot de passe oublié' : 'Nouveau mot de passe' ?></h1>
       <p class="auth-subtitle"><?= Helpers::e(Config::get('club_name')) ?></p>
     </div>
 
-    <?php if ($error): ?><div class="alert alert-error">⚠️ <?= Helpers::e($error) ?></div><?php endif; ?>
-    <?php if ($success): ?><div class="alert alert-success">✅ <?= Helpers::e($success) ?></div><?php endif; ?>
+    <?php if ($error): ?><div class="alert alert-error"><?= Helpers::e($error) ?></div><?php endif; ?>
+    <?php if ($success): ?><div class="alert alert-success"><?= Helpers::e($success) ?></div><?php endif; ?>
 
     <?php if ($isForgot && !$success): ?>
     <form method="post">
@@ -67,7 +67,7 @@ ob_start();
     );
     if (!$validToken && !$error):
     ?>
-      <div class="alert alert-error">⚠️ Ce lien est invalide ou expiré. <a href="<?=u('/forgot-password')?>">Faire une nouvelle demande</a></div>
+      <div class="alert alert-error">Ce lien est invalide ou expiré. <a href="<?=u('/forgot-password')?>">Faire une nouvelle demande</a></div>
     <?php else: ?>
     <form method="post">
       <?= Auth::csrfField() ?>
@@ -76,7 +76,7 @@ ob_start();
         <label>Nouveau mot de passe</label>
         <div class="input-icon-wrap">
           <input type="password" name="password" placeholder="8 caractères minimum" required minlength="8" autofocus>
-          <button type="button" class="toggle-pass" onclick="togglePass('p1')" tabindex="-1">👁</button>
+          <button type="button" class="toggle-pass" onclick="togglePass('p1')" tabindex="-1"><?=Theme::icon('eye',18)?></button>
         </div>
         <div class="password-strength" id="pass-strength"></div>
       </div>
@@ -84,7 +84,7 @@ ob_start();
         <label>Confirmer le mot de passe</label>
         <div class="input-icon-wrap">
           <input type="password" id="p2" name="password2" placeholder="Répétez le mot de passe" required>
-          <button type="button" class="toggle-pass" onclick="togglePass('p2')" tabindex="-1">👁</button>
+          <button type="button" class="toggle-pass" onclick="togglePass('p2')" tabindex="-1"><?=Theme::icon('eye',18)?></button>
         </div>
       </div>
       <button type="submit" class="btn-submit">Enregistrer le nouveau mot de passe</button>
@@ -97,7 +97,7 @@ ob_start();
       const v=pi.value; let s=0;
       if(v.length>=8)s++; if(/[A-Z]/.test(v))s++; if(/[0-9]/.test(v))s++; if(/[^A-Za-z0-9]/.test(v))s++;
       const l=['','Faible','Moyen','Bien','Fort'], c=['','#ef4444','#f59e0b','#3b82f6','#10b981'];
-      ps.textContent = v.length ? '🔒 '+(l[s]||'Faible') : '';
+      ps.textContent = v.length ? (l[s]||'Faible') : '';
       ps.style.color = c[s]||'#ef4444';
     });
     </script>

@@ -226,7 +226,7 @@ $pageTitle = 'Inscription — ' . $club;
             <input type="password" id="password" name="password"
                    placeholder="8 caractères minimum" required
                    autocomplete="new-password" minlength="8">
-            <button type="button" class="toggle-pass" onclick="togglePass('password')" tabindex="-1">👁</button>
+            <button type="button" class="toggle-pass" onclick="togglePass('password')" tabindex="-1"><?=Theme::icon('eye',18)?></button>
           </div>
           <div class="password-strength" id="pass-strength"></div>
         </div>
@@ -235,7 +235,7 @@ $pageTitle = 'Inscription — ' . $club;
           <div class="input-icon-wrap">
             <input type="password" id="password2" name="password2"
                    placeholder="Répétez le mot de passe" required autocomplete="new-password">
-            <button type="button" class="toggle-pass" onclick="togglePass('password2')" tabindex="-1">👁</button>
+            <button type="button" class="toggle-pass" onclick="togglePass('password2')" tabindex="-1"><?=Theme::icon('eye',18)?></button>
           </div>
         </div>
       </div>
@@ -243,7 +243,7 @@ $pageTitle = 'Inscription — ' . $club;
       <?php if(!empty($regCriteria)): ?>
       <div style="margin:.75rem 0;border-top:1.5px solid #f1f5f9;padding-top:1rem">
         <div style="font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#64748b;margin-bottom:.875rem">
-          🏷 Vos informations
+          Vos informations
         </div>
         <?php foreach($regCriteria as $cr):
           $opts  = json_decode($cr['options']??'[]',true)??[];
@@ -316,7 +316,7 @@ $pageTitle = 'Inscription — ' . $club;
 
       <button type="submit" class="btn-submit" id="submit-btn">
         <span class="btn-text">Créer mon compte</span>
-        <span class="btn-loader" hidden>⏳</span>
+        <span class="btn-loader" hidden><?=Theme::icon('clock',18)?></span>
       </button>
     </form>
 
@@ -379,7 +379,7 @@ if (passInput) {
     if (/[^A-Za-z0-9]/.test(v))   score++;
     const labels = ['', 'Faible', 'Moyen', 'Bien', 'Fort'];
     const colors = ['', '#ef4444', '#f59e0b', '#3b82f6', '#10b981'];
-    strength.textContent = v.length ? '🔒 ' + (labels[score] || 'Faible') : '';
+    strength.textContent = v.length ? (labels[score] || 'Faible') : '';
     strength.style.color = colors[score] || '#ef4444';
   });
 }

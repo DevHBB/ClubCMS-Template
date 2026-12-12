@@ -442,3 +442,4 @@ body.th .th-nav .th-brand-name { color: #fff; font-family: var(--th-display); fo
 body.th-nightrace .th-nav .th-brand-name { font-weight: 400; }
 @media (max-width: 980px) { body.th .th-nav .th-brand-name { font-size: 1.2rem; overflow: hidden; text-overflow: ellipsis; } }
 @media (max-width: 420px) { body.th .th-nav .th-brand-name { display: none; } }
+body.th { overflow-x: clip; } /* le bandeau incliné ne doit pas créer de défilement horizontal */

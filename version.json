@@ -2,6 +2,11 @@
   "version": "1.8.0",
   "released": "2026-12-12",
   "changelog": [
+    "Corrections : messages Instagram (« reduce the amount of data »), scanner de licences, défilement horizontal sur mobile, sécurité des noms de produits/pages dans les boutons",
+    "Plus aucun émoji dans les écrans du CMS (icônes SVG) ; les membres peuvent toujours en écrire",
+    "Photos de profil affichées dans l'administration et l'espace bénévoles (au lieu des initiales)",
+    "Pop-up entièrement personnalisable : bandeau et titre modifiables, couleurs, image, position (centre, bas, coin, barre), taille, police, dates de début/fin, public, pages, déclencheur, fréquence, aperçu en direct ordinateur/téléphone",
+    "Membres du club : liste des membres, messages privés et discussion du club dans l'espace membre, avec pastilles de notification (messages, suivi des commandes) ; chacun peut se rendre invisible, l'admin peut tout désactiver (L'essentiel)",
     "Sécurité : le code saisi par un administrateur (pages, articles, accueil, pages légales) est nettoyé des scripts ; seul le super admin peut insérer un code HTML libre (widgets). Sauvegardes de la base réservées au super admin ; accès par rôle appliqués aussi au site (réservations, tombola, bénévoles, galerie)",
     "Rôles et accès (super admin) : choisir pour chaque rôle — et si besoin pour une personne — les parties de l'administration autorisées ; le menu, les pages et les actions s'adaptent",
     "Nouvelle page « L'essentiel » : tous les réglages importants sur une seule page, avec des interrupteurs Oui/Non enregistrés automatiquement",

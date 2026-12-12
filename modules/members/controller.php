@@ -19,6 +19,8 @@ if (isset($_GET['export_rgpd'])) {
     $data = [
         'compte'      => Database::one("SELECT id,firstname,lastname,email,phone,birthdate,address,city,zip,role,status,created_at FROM cc_users WHERE id=?", [$uid]),
         'commandes'   => Database::all("SELECT * FROM cc_shop_orders WHERE user_id=?", [$uid]),
+        'messages_prives' => (function () use ($uid) { try { return Database::all("SELECT p.created_at, IF(p.from_id=?, 'envoyé', 'reçu') sens, CONCAT(u.firstname,' ',u.lastname) avec, p.body FROM cc_pm p LEFT JOIN cc_users u ON u.id=IF(p.from_id=?, p.to_id, p.from_id) WHERE p.from_id=? OR p.to_id=? ORDER BY p.id", [$uid, $uid, $uid, $uid]); } catch (Throwable $e) { return []; } })(),
+        'discussion_club' => (function () use ($uid) { try { return Database::all("SELECT created_at, body FROM cc_member_chat WHERE user_id=? AND deleted=0 ORDER BY id", [$uid]); } catch (Throwable $e) { return []; } })(),
         'reservations'=> Database::all("SELECT s.title,s.date_start,b.status,b.created_at FROM cc_planning_bookings b JOIN cc_planning_slots s ON s.id=b.slot_id WHERE b.user_id=?", [$uid]),
         'forum'       => Database::all("SELECT t.title,p.content,p.created_at FROM cc_forum_posts p JOIN cc_forum_topics t ON t.id=p.topic_id WHERE p.user_id=?", [$uid]),
     ];
@@ -50,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_delete']) && 
     ]), 'delete_requests');
     try {
         Mailer::send(Config::get('club_email'), 'Admin',
-            '🗑 Demande de suppression — '.$user['firstname'].' '.$user['lastname'],
+            'Demande de suppression — '.$user['firstname'].' '.$user['lastname'],
             '<p><strong>'.$user['firstname'].' '.$user['lastname'].'</strong> ('.$user['email'].') demande la suppression de son compte.</p>'.
             ($reason ? '<p>Motif : '.htmlspecialchars($reason).'</p>' : '')
         );
@@ -61,6 +63,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_delete']) && 
 
 
 $action = $segments[1] ?? 'dashboard';
+
+// ── Membres du club, messages, notifications ──────────────────
+$communityHtml = '';
+if (in_array($action, ['annuaire', 'messages', 'notifications'], true)) require __DIR__ . '/community.php';
+$cc = Community::counts((int)$user['id']);
 
 // ── TÉLÉCHARGEMENT CARTE PDF — avant tout output HTML ─────────
 if ($action === 'carte' && ($param === 'telecharger')) {
@@ -151,6 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'profil') {
         'zip'       => Helpers::sanitize($_POST['zip'] ?? ''),
         'country'   => Helpers::sanitize($_POST['country'] ?? 'France'),
     ];
+    if (isset($_POST['profile_form'])) $fields['public_profile'] = !empty($_POST['public_profile']) ? 1 : 0;
 
     // Upload avatar
     if (!empty($_FILES['avatar']['tmp_name'])) {
@@ -237,7 +245,7 @@ ob_start();
         <img src="<?=asset(Helpers::e($user['avatar']))?>" class="member-avatar-img" alt="">
       <?php else: ?>
         <div class="member-avatar-placeholder">
-          <?= mb_strtoupper(mb_substr($user['firstname'] ?? 'M', 0, 1) . mb_substr($user['lastname'] ?? '', 0, 1)) ?>
+          <?= Helpers::e(Helpers::initials($user)) ?>
         </div>
       <?php endif; ?>
       <div class="member-name"><?= Helpers::e(($user['firstname'] ?? '') . ' ' . ($user['lastname'] ?? '')) ?></div>
@@ -257,33 +265,45 @@ ob_start();
 
     <nav class="member-nav">
       <a href="<?=u('/membre')?>" class="member-nav-item <?= $action === 'dashboard' ? 'active' : '' ?>">
-        <span class="mnav-icon">🏠</span> Tableau de bord
+        <span class="mnav-icon"><?=Theme::icon('home',18)?></span> Tableau de bord
       </a>
       <a href="<?=u('/membre/profil')?>" class="member-nav-item <?= $action === 'profil' ? 'active' : '' ?>">
-        <span class="mnav-icon">👤</span> Mon profil
+        <span class="mnav-icon"><?=Theme::icon('user',18)?></span> Mon profil
       </a>
       <a href="<?=u('/membre/licence')?>" class="member-nav-item <?= $action === 'licence' ? 'active' : '' ?>">
-        <span class="mnav-icon">📄</span> Ma licence
+        <span class="mnav-icon"><?=Theme::icon('file',18)?></span> Ma licence
         <?php
         $lstatus = $user['license_status'] ?? 'none';
         if ($lstatus === 'valid'):   ?><span class="mnav-badge green">✓ Valide</span>
-        <?php elseif ($lstatus === 'pending'): ?><span class="mnav-badge yellow">⏳ Attente</span>
+        <?php elseif ($lstatus === 'pending'): ?><span class="mnav-badge yellow">Attente</span>
         <?php elseif ($lstatus === 'expired'): ?><span class="mnav-badge red">Expirée</span>
         <?php elseif ($lstatus === 'rejected'): ?><span class="mnav-badge red">Refusée</span>
         <?php endif; ?>
       </a>
       <a href="<?=u('/membre/carte')?>" class="member-nav-item <?= $action === 'carte' ? 'active' : '' ?>">
-        <span class="mnav-icon">🪪</span> Carte membre
+        <span class="mnav-icon"><?=Theme::icon('card',18)?></span> Carte membre
       </a>
       <a href="<?=u('/membre/commandes')?>" class="member-nav-item <?= $action === 'commandes' ? 'active' : '' ?>">
-        <span class="mnav-icon">📦</span> Mes commandes
+        <span class="mnav-icon"><?=Theme::icon('box',18)?></span> Mes commandes
       </a>
       <a href="<?=u('/membre/confidentialite')?>" class="member-nav-item <?= $action === 'confidentialite' ? 'active' : '' ?>">
-        <span class="mnav-icon">🔒</span> Mes données
+        <span class="mnav-icon"><?=Theme::icon('lock',18)?></span> Mes données
       </a>
       <a href="<?=u('/membre/reservations')?>" class="member-nav-item <?= $action === 'reservations' ? 'active' : '' ?>">
-        <span class="mnav-icon">📅</span> Mes réservations
+        <span class="mnav-icon"><?=Theme::icon('calendar',18)?></span> Mes réservations
       </a>
+      <a href="<?=u('/membre/notifications')?>" class="member-nav-item <?= $action === 'notifications' ? 'active' : '' ?>">
+        <span class="mnav-icon"><?=Theme::icon('bell',18)?></span> Notifications<?php if ($cc['notif']): ?><span class="mnav-count"><?= $cc['notif'] > 99 ? '99+' : $cc['notif'] ?></span><?php endif; ?>
+      </a>
+      <?php if (Community::enabled()): ?>
+      <div class="mnav-sep">Le club</div>
+      <a href="<?=u('/membre/messages')?>" class="member-nav-item <?= $action === 'messages' ? 'active' : '' ?>">
+        <span class="mnav-icon"><?=Theme::icon('chat',18)?></span> Messages<?php if ($cc['pm'] + $cc['club']): ?><span class="mnav-count<?= $cc['pm'] ? '' : ' soft' ?>"><?= ($cc['pm'] ?: $cc['club']) > 99 ? '99+' : ($cc['pm'] ?: $cc['club']) ?></span><?php endif; ?>
+      </a>
+      <a href="<?=u('/membre/annuaire')?>" class="member-nav-item <?= $action === 'annuaire' ? 'active' : '' ?>">
+        <span class="mnav-icon"><?=Theme::icon('users',18)?></span> Membres du club
+      </a>
+      <?php endif; ?>
     </nav>
   </aside>
 
@@ -296,7 +316,7 @@ ob_start();
 
     <?php if ($action === 'dashboard'): ?>
       <!-- TABLEAU DE BORD -->
-      <h2 class="page-heading">Bonjour <?= Helpers::e($user['firstname'] ?? 'Membre') ?> 👋</h2>
+      <h2 class="page-heading">Bonjour <?= Helpers::e($user['firstname'] ?? 'Membre') ?></h2>
 
       <div class="dashboard-stats">
         <?php
@@ -305,27 +325,27 @@ ob_start();
         $nbTopics      = Database::scalar("SELECT COUNT(*) FROM cc_forum_topics WHERE user_id = ?", [$user['id']]);
         ?>
         <div class="stat-card">
-          <div class="stat-icon">📦</div>
+          <div class="stat-icon"><?=Theme::icon('box',18)?></div>
           <div class="stat-value"><?= $nbCommandes ?></div>
           <div class="stat-label">Commande<?= $nbCommandes > 1 ? 's' : '' ?></div>
         </div>
         <div class="stat-card">
-          <div class="stat-icon">📅</div>
+          <div class="stat-icon"><?=Theme::icon('calendar',18)?></div>
           <div class="stat-value"><?= $nbReservations ?></div>
           <div class="stat-label">Réservation<?= $nbReservations > 1 ? 's' : '' ?></div>
         </div>
         <div class="stat-card">
-          <div class="stat-icon">💬</div>
+          <div class="stat-icon"><?=Theme::icon('chat',18)?></div>
           <div class="stat-value"><?= $nbTopics ?></div>
           <div class="stat-label">Topic<?= $nbTopics > 1 ? 's' : '' ?> forum</div>
         </div>
         <div class="stat-card">
-          <div class="stat-icon">🪪</div>
+          <div class="stat-icon"><?=Theme::icon('card',18)?></div>
           <div class="stat-value"><?= match($user['license_status']) {
-            'valid'    => '✅',
-            'pending'  => '⏳',
-            'expired'  => '❌',
-            'rejected' => '🚫',
+            'valid'    => Theme::icon('check', 26),
+            'pending'  => Theme::icon('clock', 26),
+            'expired'  => Theme::icon('close', 26),
+            'rejected' => Theme::icon('ban', 26),
             default    => '—'
           } ?></div>
           <div class="stat-label">Licence</div>
@@ -334,7 +354,7 @@ ob_start();
 
       <?php if ($completion < 100): ?>
       <div class="alert alert-info" style="margin-top:1.5rem">
-        💡 Votre profil est complété à <strong><?= $completion ?>%</strong>.
+        Votre profil est complété à <strong><?= $completion ?>%</strong>.
         <a href="<?=u('/membre/profil')?>">Compléter mon profil →</a>
       </div>
       <?php endif; ?>
@@ -352,7 +372,7 @@ ob_start();
       ?>
       <?php if ($reservations): ?>
       <div class="dashboard-section">
-        <h3 class="section-heading">📅 Prochaines réservations</h3>
+        <h3 class="section-heading">Prochaines réservations</h3>
         <div class="reservation-list">
           <?php foreach ($reservations as $r): ?>
           <div class="reservation-item">
@@ -383,12 +403,12 @@ ob_start();
                   <img src="<?=asset(Helpers::e($user['avatar']))?>" alt="" id="avatar-img">
                 <?php else: ?>
                   <div class="avatar-initials" id="avatar-initials">
-                    <?= mb_strtoupper(mb_substr($user['firstname'] ?? 'M', 0, 1) . mb_substr($user['lastname'] ?? '', 0, 1)) ?>
+                    <?= Helpers::e(Helpers::initials($user)) ?>
                   </div>
                 <?php endif; ?>
               </div>
               <div>
-                <label class="btn-upload" for="avatar-input">📷 Changer la photo</label>
+                <label class="btn-upload" for="avatar-input">Changer la photo</label>
                 <input type="file" id="avatar-input" name="avatar" accept="image/*" style="display:none"
                        onchange="previewAvatar(this)">
                 <p style="color:var(--color-muted);font-size:.8rem;margin-top:.3rem">JPG, PNG, WEBP — 5 Mo max</p>
@@ -436,8 +456,16 @@ ob_start();
             </div>
           </div>
 
+          <?php if (Community::enabled()): ?>
+          <input type="hidden" name="profile_form" value="1">
+          <label class="pub-switch">
+            <span><b>Profil public</b><small>Apparaître dans la liste des membres du club et pouvoir recevoir des messages des autres membres.</small></span>
+            <input type="checkbox" name="public_profile" value="1"<?= (int)($user['public_profile'] ?? 1) ? ' checked' : '' ?>><i></i>
+          </label>
+          <?php endif; ?>
+
           <div class="form-actions">
-            <button type="submit" class="btn btn-primary">💾 Enregistrer</button>
+            <button type="submit" class="btn btn-primary">Enregistrer</button>
           </div>
         </form>
       </div>
@@ -513,7 +541,7 @@ ob_start();
       <?php if(!empty($profileCriteria)): ?>
       <div class="card" style="margin-top:1.25rem">
         <h3 style="font-family:var(--font-heading);font-size:1.1rem;margin-bottom:1rem;padding-bottom:.75rem;border-bottom:1.5px solid #f1f5f9">
-          🏷 Mes informations
+          Mes informations
         </h3>
         <p style="font-size:.83rem;color:#64748b;margin-bottom:1.25rem">
           Ces informations sont pré-remplies automatiquement lors de vos inscriptions aux créneaux du planning.
@@ -567,7 +595,7 @@ ob_start();
             <?php endif; ?>
           </div>
           <?php endforeach;?>
-          <button type="submit" class="btn btn-primary" style="margin-top:.5rem">💾 Mettre à jour</button>
+          <button type="submit" class="btn btn-primary" style="margin-top:.5rem">Mettre à jour</button>
         </form>
       </div>
       <?php endif;?>
@@ -578,11 +606,11 @@ ob_start();
 
       <?php
       $statusInfo = match($user['license_status']) {
-        'valid'    => ['color' => 'success', 'label' => '✅ Licence valide', 'desc' => 'Votre licence a été validée par le staff.'],
-        'pending'  => ['color' => 'warning', 'label' => '⏳ En attente de validation', 'desc' => 'Votre licence a été soumise et est en cours d\'examen.'],
-        'expired'  => ['color' => 'error',   'label' => '❌ Licence expirée', 'desc' => 'Votre licence a expiré. Veuillez en soumettre une nouvelle.'],
-        'rejected' => ['color' => 'error',   'label' => '🚫 Licence refusée', 'desc' => 'Votre licence a été refusée. Vérifiez les informations et réessayez.'],
-        default    => ['color' => 'info',    'label' => 'ℹ️ Aucune licence', 'desc' => 'Soumettez votre licence pour que le staff puisse la vérifier.'],
+        'valid'    => ['color' => 'success', 'label' => 'Licence valide', 'desc' => 'Votre licence a été validée par le staff.'],
+        'pending'  => ['color' => 'warning', 'label' => 'En attente de validation', 'desc' => 'Votre licence a été soumise et est en cours d\'examen.'],
+        'expired'  => ['color' => 'error',   'label' => 'Licence expirée', 'desc' => 'Votre licence a expiré. Veuillez en soumettre une nouvelle.'],
+        'rejected' => ['color' => 'error',   'label' => 'Licence refusée', 'desc' => 'Votre licence a été refusée. Vérifiez les informations et réessayez.'],
+        default    => ['color' => 'info',    'label' => 'Aucune licence', 'desc' => 'Soumettez votre licence pour que le staff puisse la vérifier.'],
       };
       ?>
       <div class="alert alert-<?= $statusInfo['color'] === 'success' ? 'success' : ($statusInfo['color'] === 'error' ? 'error' : 'info') ?>">
@@ -607,15 +635,15 @@ ob_start();
               <label>Document justificatif (photo ou PDF)</label>
               <div class="file-upload-zone" onclick="document.getElementById('lic-file').click()">
                 <input type="file" id="lic-file" name="license_file" accept="image/*,.pdf" style="display:none" onchange="showFileName(this)">
-                <div class="file-upload-icon">📎</div>
+                <div class="file-upload-icon"><?=Theme::icon('file',18)?></div>
                 <div class="file-upload-text" id="lic-filename">
-                  <?= $user['license_file'] ? '📄 Fichier existant — cliquez pour remplacer' : 'Cliquez ou glissez votre fichier' ?>
+                  <?= $user['license_file'] ? 'Fichier existant — cliquez pour remplacer' : 'Cliquez ou glissez votre fichier' ?>
                 </div>
                 <small style="color:var(--color-muted)">JPG, PNG, PDF — 10 Mo max</small>
               </div>
             </div>
           </div>
-          <button type="submit" class="btn btn-primary">📤 Soumettre ma licence</button>
+          <button type="submit" class="btn btn-primary">Soumettre ma licence</button>
         </form>
       </div>
       <?php endif; ?>
@@ -635,7 +663,7 @@ ob_start();
       ?>
       <?php if (empty($orders)): ?>
         <div class="empty-state">
-          <div class="empty-icon">📦</div>
+          <div class="empty-icon"><?=Theme::icon('box',18)?></div>
           <p>Aucune commande pour le moment.</p>
           <a href="<?=u('/boutique')?>" class="btn btn-primary">Voir la boutique</a>
         </div>
@@ -681,35 +709,35 @@ ob_start();
 
     <?php elseif ($action === 'confidentialite'): ?>
 <div class="member-section">
-  <h2 style="font-size:1.15rem;font-weight:700;margin-bottom:1.25rem">🔒 Mes données personnelles (RGPD)</h2>
+  <h2 style="font-size:1.15rem;font-weight:700;margin-bottom:1.25rem">Mes données personnelles (RGPD)</h2>
 
   <!-- Export -->
   <div style="border:1.5px solid #e2e8f0;border-radius:12px;overflow:hidden;margin-bottom:1.25rem">
     <div style="background:#f0fdf4;padding:.875rem 1.25rem;border-bottom:1px solid #e2e8f0">
-      <div style="font-weight:700;color:#16a34a;font-size:.9rem">📦 Exporter mes données</div>
+      <div style="font-weight:700;color:#16a34a;font-size:.9rem">Exporter mes données</div>
     </div>
     <div style="padding:1rem">
       <p style="font-size:.875rem;color:#64748b;margin-bottom:.875rem">Conformément au RGPD, vous pouvez télécharger toutes vos données (compte, commandes, réservations, forum) au format JSON.</p>
-      <a href="<?=u('/membre/confidentialite?export_rgpd=1')?>" class="btn btn-primary">⬇️ Télécharger mes données</a>
+      <a href="<?=u('/membre/confidentialite?export_rgpd=1')?>" class="btn btn-primary">Télécharger mes données</a>
     </div>
   </div>
 
   <!-- Suppression -->
   <div style="border:1.5px solid #fecaca;border-radius:12px;overflow:hidden">
     <div style="background:#fff5f5;padding:.875rem 1.25rem;border-bottom:1px solid #fecaca">
-      <div style="font-weight:700;color:#dc2626;font-size:.9rem">🗑 Demander la suppression de mon compte</div>
+      <div style="font-weight:700;color:#dc2626;font-size:.9rem">Demander la suppression de mon compte</div>
     </div>
     <div style="padding:1rem">
       <p style="font-size:.875rem;color:#64748b;margin-bottom:.875rem">Droit à l'oubli (RGPD art. 17) — Un administrateur traitera votre demande sous 30 jours maximum.</p>
       <?php if(Config::get('delete_request_'.Auth::id())): ?>
       <div style="background:#fef3c7;border:1.5px solid #fde68a;border-radius:8px;padding:.75rem;font-size:.875rem;color:#92400e;margin-bottom:.75rem">
-        ⏳ Votre demande est en cours de traitement par l'administrateur (délai max 30 jours).
+        Votre demande est en cours de traitement par l'administrateur (délai max 30 jours).
       </div>
       <form method="post">
         <?=Auth::csrfField()?>
         <button type="submit" name="cancel_delete" class="btn" style="background:#e2e8f0;color:#475569;font-size:.82rem"
           onclick="return confirm('Annuler votre demande de suppression ?')">
-          ↩️ Annuler ma demande
+          Annuler ma demande
         </button>
       </form>
       <?php else: ?>
@@ -721,7 +749,7 @@ ob_start();
         </div>
         <button type="submit" name="request_delete" class="btn" style="background:#dc2626;color:#fff"
           onclick="return confirm('Confirmer la demande de suppression de votre compte ?')">
-          🗑 Demander la suppression
+          Demander la suppression
         </button>
       </form>
       <?php endif; ?>
@@ -729,11 +757,14 @@ ob_start();
   </div>
 </div>
 
+    <?php elseif ($communityHtml !== ''): ?>
+      <?= $communityHtml ?>
     <?php endif; ?>
   </div><!-- .member-content -->
 </div><!-- .member-wrap -->
 
 <script>
+window.addEventListener('load',function(){ var a=document.querySelector('.member-nav-item.active'), n=a&&a.parentNode; if(a&&n&&n.scrollWidth>n.clientWidth){ var r=a.getBoundingClientRect(), m=n.getBoundingClientRect(); n.scrollLeft+=r.left-m.left-(m.width-r.width)/2; } });
 function previewAvatar(input) {
   if (!input.files[0]) return;
   const reader = new FileReader();
@@ -745,7 +776,7 @@ function previewAvatar(input) {
 }
 function showFileName(input) {
   if (input.files[0]) {
-    document.getElementById('lic-filename').textContent = '📄 ' + input.files[0].name;
+    document.getElementById('lic-filename').textContent = input.files[0].name;
   }
 }
 </script>
@@ -757,6 +788,16 @@ function showFileName(input) {
 .member-avatar-img{width:80px;height:80px;border-radius:50%;object-fit:cover;margin:0 auto .75rem;border:3px solid var(--color-primary)}
 .member-avatar-placeholder{width:80px;height:80px;border-radius:50%;background:var(--color-primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.6rem;font-weight:700;margin:0 auto .75rem}
 .member-name{font-weight:700;margin-bottom:.25rem}
+.mnav-count{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--color-primary);color:#fff;font-size:.7rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.mnav-count.soft{background:color-mix(in srgb,var(--color-primary) 16%,#fff);color:var(--color-primary)}
+.mnav-sep{font-size:.68rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--color-muted);padding:.9rem .75rem .3rem}
+.pub-switch{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:1.25rem;padding:.9rem 1rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);cursor:pointer;position:relative}
+.pub-switch b{display:block;font-size:.92rem}.pub-switch small{display:block;color:var(--color-muted);font-size:.8rem;margin-top:.15rem}
+.pub-switch input{position:absolute;opacity:0}
+.pub-switch i{flex:none;width:44px;height:26px;border-radius:999px;background:#cbd5e1;position:relative;transition:.2s}
+.pub-switch i::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:.2s}
+.pub-switch input:checked+i{background:var(--color-primary)}.pub-switch input:checked+i::after{left:21px}
+.pub-switch input:focus-visible+i{outline:2px solid var(--color-primary);outline-offset:2px}
 .profile-completion{margin-bottom:1rem}
 .completion-label{display:flex;justify-content:space-between;font-size:.8rem;color:var(--color-muted);margin-bottom:.35rem}
 .completion-bar{height:5px;background:var(--color-border);border-radius:99px;overflow:hidden}
@@ -810,6 +851,17 @@ function showFileName(input) {
 .empty-icon{font-size:3rem;margin-bottom:1rem}
 .empty-state p{margin-bottom:1.5rem}
 @media(max-width:900px){.member-wrap{grid-template-columns:1fr}.member-sidebar{position:static}.dashboard-stats{grid-template-columns:repeat(2,1fr)}}
+/* Téléphone : le menu de l'espace devient une barre d'onglets qui défile, le contenu arrive tout de suite */
+@media(max-width:900px){
+  .member-wrap{gap:1rem;padding-top:1rem}
+  .member-sidebar{padding:.5rem;border-radius:999px;overflow:hidden}
+  .member-avatar-block,.profile-completion,.mnav-sep{display:none}
+  .member-nav{display:flex;flex-direction:row;gap:.3rem;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity}
+  .member-nav::-webkit-scrollbar{display:none}
+  .member-nav-item{flex:none;white-space:nowrap;padding:.5rem .85rem;border-radius:999px;font-size:.85rem;scroll-snap-align:start}
+  .member-nav-item .mnav-badge{display:none}
+  .member-nav-item .mnav-count{margin-left:.35rem}
+}
 @media(max-width:480px){.dashboard-stats{grid-template-columns:1fr 1fr}}
 </style>
 

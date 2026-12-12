@@ -55,7 +55,7 @@ $ph_s = Config::get('ph_videos_subtitle', '');
 <!-- Bannière hero -->
 <div class="gallery-hero">
   <div class="container">
-    <h1 class="forum-title"><?= $ph_t ? Helpers::e($ph_t) : '🎬 Médiathèque' ?></h1>
+    <h1 class="forum-title"><?= $ph_t ? Helpers::e($ph_t) : 'Médiathèque' ?></h1>
     <?php if($ph_s): ?>
     <p class="forum-subtitle"><?= Helpers::e($ph_s) ?></p>
     <?php else: ?>
@@ -88,7 +88,7 @@ $ph_s = Config::get('ph_videos_subtitle', '');
         Votre navigateur ne supporte pas la lecture vidéo.
       </video>
       <?php else: ?>
-      <div style="display:flex;align-items:center;justify-content:center;height:100%;color:#fff;font-size:1.25rem">🎬 Aucune source</div>
+      <div style="display:flex;align-items:center;justify-content:center;height:100%;color:#fff;font-size:1.25rem">Aucune source</div>
       <?php endif; ?>
     </div>
     <h1 style="font-size:1.35rem;font-weight:800;margin-bottom:.5rem"><?=Helpers::e($video['title'])?></h1>
@@ -97,7 +97,7 @@ $ph_s = Config::get('ph_videos_subtitle', '');
     <?php endif; ?>
     <div style="display:flex;gap:.75rem;flex-wrap:wrap">
       <?php if($video['allow_download'] && $video['filename']): ?>
-      <a href="<?=u('/videos?dl='.$video['id'])?>" class="btn btn-primary">⬇️ Télécharger</a>
+      <a href="<?=u('/videos?dl='.$video['id'])?>" class="btn btn-primary">Télécharger</a>
       <?php endif; ?>
       <a href="<?=u('/videos?folder='.$video['folder_id'])?>" class="btn btn-ghost">← Retour</a>
     </div>
@@ -111,11 +111,11 @@ $ph_s = Config::get('ph_videos_subtitle', '');
         onmouseover="this.style.borderColor='var(--color-primary)'" onmouseout="this.style.borderColor='#e2e8f0'">
         <div style="width:90px;flex-shrink:0;aspect-ratio:16/9;background:#1e293b;display:flex;align-items:center;justify-content:center">
           <?php if($r['thumbnail']): ?><img src="<?=asset('/uploads/videos/thumbs/'.$r['thumbnail'])?>" style="width:100%;height:100%;object-fit:cover">
-          <?php else: ?><span style="font-size:1.25rem">🎬</span><?php endif; ?>
+          <?php else: ?><span style="font-size:1.25rem"><?=Theme::icon('video',17)?></span><?php endif; ?>
         </div>
         <div style="padding:.5rem;flex:1;min-width:0">
           <div style="font-weight:600;font-size:.8rem;color:#1e293b;line-height:1.3"><?=Helpers::e($r['title'])?></div>
-          <?php if($r['allow_download']): ?><div style="font-size:.68rem;color:#16a34a;margin-top:.2rem">⬇️ Téléchargeable</div><?php endif; ?>
+          <?php if($r['allow_download']): ?><div style="font-size:.68rem;color:#16a34a;margin-top:.2rem">Téléchargeable</div><?php endif; ?>
         </div>
       </a>
       <?php endforeach; ?>
@@ -129,7 +129,7 @@ $ph_s = Config::get('ph_videos_subtitle', '');
 <nav style="font-size:.82rem;color:#94a3b8;margin-bottom:1.25rem">
   <a href="<?=u('/videos')?>" style="color:var(--color-primary);text-decoration:none">Vidéos</a> › <?=Helpers::e($folder['name'])?>
 </nav>
-<h2 style="font-size:1.35rem;font-weight:800;margin-bottom:1.25rem">🎬 <?=Helpers::e($folder['name'])?></h2>
+<h2 style="font-size:1.35rem;font-weight:800;margin-bottom:1.25rem"><?=Helpers::e($folder['name'])?></h2>
 
 <?php if(empty($videos)): ?>
 <div style="text-align:center;padding:3rem;color:#94a3b8;background:#f8fafc;border-radius:12px;border:2px dashed #e2e8f0">
@@ -143,7 +143,7 @@ $ph_s = Config::get('ph_videos_subtitle', '');
     onmouseout="this.style.borderColor='#e2e8f0';this.style.transform='none'">
     <div style="aspect-ratio:16/9;background:#1e293b;position:relative;overflow:hidden">
       <?php if($v['thumbnail']): ?><img src="<?=asset('/uploads/videos/thumbs/'.$v['thumbnail'])?>" style="width:100%;height:100%;object-fit:cover">
-      <?php else: ?><div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:2.5rem">🎬</div><?php endif; ?>
+      <?php else: ?><div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:2.5rem"><?=Theme::icon('video',34)?></div><?php endif; ?>
       <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center">
         <div style="width:44px;height:44px;background:rgba(255,255,255,.9);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.1rem">▶</div>
       </div>
@@ -152,8 +152,8 @@ $ph_s = Config::get('ph_videos_subtitle', '');
       <div style="font-weight:700;font-size:.9rem;color:#1e293b;margin-bottom:.25rem"><?=Helpers::e($v['title'])?></div>
       <?php if($v['description']): ?><div style="font-size:.78rem;color:#64748b"><?=Helpers::e(mb_substr($v['description'],0,80)).(mb_strlen($v['description'])>80?'…':'')?></div><?php endif; ?>
       <div style="display:flex;gap:.35rem;margin-top:.5rem;flex-wrap:wrap">
-        <?php if($v['allow_download']): ?><span style="font-size:.68rem;background:#f0fdf4;color:#16a34a;padding:.15rem .4rem;border-radius:4px">⬇️ Téléchargeable</span><?php endif; ?>
-        <?php if($v['require_login']): ?><span style="font-size:.68rem;background:#eff6ff;color:#2563eb;padding:.15rem .4rem;border-radius:4px">🔒 Membres</span><?php endif; ?>
+        <?php if($v['allow_download']): ?><span style="font-size:.68rem;background:#f0fdf4;color:#16a34a;padding:.15rem .4rem;border-radius:4px">Téléchargeable</span><?php endif; ?>
+        <?php if($v['require_login']): ?><span style="font-size:.68rem;background:#eff6ff;color:#2563eb;padding:.15rem .4rem;border-radius:4px">Membres</span><?php endif; ?>
       </div>
     </div>
   </a>
@@ -165,7 +165,7 @@ $ph_s = Config::get('ph_videos_subtitle', '');
 <!-- ── Liste des dossiers (page principale) ── -->
 <?php if(empty($folders)): ?>
 <div style="text-align:center;padding:4rem;color:#94a3b8;background:#f8fafc;border-radius:12px;border:2px dashed #e2e8f0">
-  <div style="font-size:3rem;margin-bottom:.75rem">🎬</div>
+  <div style="font-size:3rem;margin-bottom:.75rem"><?=Theme::icon('video',40)?></div>
   <div style="font-weight:600;font-size:1rem">Aucune vidéo disponible pour le moment.</div>
 </div>
 <?php else: ?>
@@ -181,7 +181,7 @@ $ph_s = Config::get('ph_videos_subtitle', '');
     <div style="aspect-ratio:16/9;background:linear-gradient(135deg,#1e293b,#334155);position:relative;overflow:hidden">
       <?php if($firstThumb): ?><img src="<?=asset('/uploads/videos/thumbs/'.$firstThumb['thumbnail'])?>" style="width:100%;height:100%;object-fit:cover;opacity:.5"><?php endif; ?>
       <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff">
-        <span style="font-size:2.25rem">🎬</span>
+        <span style="font-size:2.25rem"><?=Theme::icon('video',30)?></span>
         <span style="font-size:.8rem;margin-top:.4rem;background:rgba(0,0,0,.45);padding:.2rem .7rem;border-radius:99px">
           <?=$count?> vidéo<?=$count!=1?'s':''?>
         </span>
@@ -191,7 +191,7 @@ $ph_s = Config::get('ph_videos_subtitle', '');
       <div style="font-weight:700;font-size:.95rem;color:#1e293b"><?=Helpers::e($f['name'])?></div>
       <?php if($f['description']): ?><div style="font-size:.78rem;color:#64748b;margin-top:.2rem"><?=Helpers::e($f['description'])?></div><?php endif; ?>
       <?php if($f['require_login']): ?>
-      <span style="font-size:.68rem;background:#eff6ff;color:#2563eb;padding:.15rem .4rem;border-radius:4px;margin-top:.4rem;display:inline-block">🔒 Membres</span>
+      <span style="font-size:.68rem;background:#eff6ff;color:#2563eb;padding:.15rem .4rem;border-radius:4px;margin-top:.4rem;display:inline-block">Membres</span>
       <?php endif; ?>
     </div>
   </a>

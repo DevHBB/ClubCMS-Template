@@ -389,15 +389,22 @@ class Meta
     public static function conversations(string $platform): array
     {
         $plat = $platform === 'instagram' ? 'instagram' : 'messenger';
-        $base = 'id,updated_time,participants,messages.limit(1){message,from,created_time,attachments{mime_type}}';
-        // Certains champs ne sont pas acceptés pour Instagram : on s'en souvient pour ne pas refaire l'appel raté à chaque fois
-        $simple = Config::get('meta_conv_simple_' . $plat, '0') === '1';
-        $r = null;
-        if (!$simple) {
-            try { $r = self::get('/' . self::pageId() . '/conversations', ['platform' => $plat, 'fields' => $base . ',unread_count', 'limit' => 25]); }
-            catch (Throwable $e) { Config::set('meta_conv_simple_' . $plat, '1', 'social'); }
+        // Du plus complet au plus léger : Meta refuse parfois (« Please reduce the amount of data… »), surtout pour Instagram.
+        // On retient la formule qui marche pour ne pas refaire les appels ratés à chaque fois.
+        $tries = [
+            ['id,updated_time,participants,unread_count,messages.limit(1){message,from,created_time,attachments{mime_type}}', 25],
+            ['id,updated_time,participants,messages.limit(1){message,from,created_time}', 25],
+            ['id,updated_time,participants,messages.limit(1){message,from,created_time}', 10],
+            ['id,updated_time,participants', 25],
+            ['id,updated_time,participants', 10],
+        ];
+        $lvl = max(0, min(count($tries) - 1, (int)Config::get('meta_conv_level_' . $plat, 0)));
+        $r = null; $err = null;
+        for ($i = $lvl; $i < count($tries) && $r === null; $i++) {
+            try { $r = self::get('/' . self::pageId() . '/conversations', ['platform' => $plat, 'fields' => $tries[$i][0], 'limit' => $tries[$i][1]]); if ($i !== $lvl) Config::set('meta_conv_level_' . $plat, (string)$i, 'social'); }
+            catch (Throwable $e) { $err = $e; }
         }
-        if ($r === null) $r = self::get('/' . self::pageId() . '/conversations', ['platform' => $plat, 'fields' => 'id,updated_time,participants,messages.limit(1){message,from,created_time}', 'limit' => 25]);
+        if ($r === null) throw $err ?? new RuntimeException('Conversations indisponibles');
         $out = [];
         $me = $plat === 'instagram' ? self::igId() : self::pageId();
         foreach ($r['data'] ?? [] as $c) {
@@ -409,6 +416,7 @@ class Meta
                 $mt = (string)($last['attachments']['data'][0]['mime_type'] ?? '');
                 $txt = str_starts_with($mt, 'video') ? 'Vidéo' : (str_starts_with($mt, 'image') || $mt === '' ? 'Photo' : 'Fichier');
             }
+            if ($txt === '' && !isset($c['messages'])) $txt = 'Ouvrir la conversation';
             $out[] = ['id' => $c['id'], 'who' => (string)($other['name'] ?? $other['username'] ?? 'Contact'), 'uid' => (string)($other['id'] ?? ''),
                 'last' => $txt, 'mine' => (string)($last['from']['id'] ?? '') === $me, 'time' => strtotime($c['updated_time'] ?? 'now'),
                 'unread' => (int)($c['unread_count'] ?? 0)];
@@ -426,11 +434,13 @@ class Meta
     public static function thread(string $convId): array
     {
         if (!preg_match('/^[A-Za-z0-9_:\-]+$/', $convId)) return [];
-        try {
-            $r = self::get("/$convId", ['fields' => 'messages.limit(30){message,from,created_time,sticker,attachments{mime_type,name,file_url,image_data{url,preview_url},video_data{url,preview_url}},shares{link,name}}']);
-        } catch (Throwable $e) {
-            $r = self::get("/$convId", ['fields' => 'messages.limit(30){message,from,created_time}']);
+        $r = null; $err = null;
+        foreach (['messages.limit(30){message,from,created_time,sticker,attachments{mime_type,name,file_url,image_data{url,preview_url},video_data{url,preview_url}},shares{link,name}}',
+                  'messages.limit(15){message,from,created_time,attachments{mime_type,image_data{url,preview_url},video_data{url,preview_url}}}',
+                  'messages.limit(20){message,from,created_time}', 'messages.limit(8){message,from,created_time}'] as $f) {
+            try { $r = self::get("/$convId", ['fields' => $f]); break; } catch (Throwable $e) { $err = $e; }
         }
+        if ($r === null) throw $err;
         $out = [];
         foreach ($r['messages']['data'] ?? [] as $m) {
             $media = [];

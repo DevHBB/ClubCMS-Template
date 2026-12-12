@@ -466,7 +466,7 @@ $b = $block; // alias court
   <div class="be-row">
     <div class="be-field">
       <label class="be-label">Emoji / Icône</label>
-      <input type="text" name="<?=$p?>[icon]" class="be-input" value="<?=Helpers::e($b['icon']??'⭐')?>" placeholder="Icône" style="font-size:1.4rem;text-align:center;max-width:80px">
+      <input type="text" name="<?=$p?>[icon]" class="be-input" value="<?=Helpers::e($b['icon']??'')?>" placeholder="Icône" style="font-size:1.4rem;text-align:center;max-width:80px">
     </div>
     <div class="be-field">
       <label class="be-label">Titre</label>

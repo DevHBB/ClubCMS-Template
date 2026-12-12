@@ -39,6 +39,8 @@ require_once __DIR__ . '/core/Meta.php';
 require_once __DIR__ . '/core/News.php';
 require_once __DIR__ . '/core/Mailbox.php';
 require_once __DIR__ . '/core/WhatsApp.php';
+require_once __DIR__ . '/core/Popup.php';
+require_once __DIR__ . '/core/Community.php';
 require_once __DIR__ . '/core/ActivityLog.php';
 require_once __DIR__ . '/core/Perm.php';
 Security::headers();
@@ -243,7 +245,7 @@ require_once CC_ROOT . '/core/CriteriaRenderer.php';
 </section>
 <?php endif; ?>
 <div class="container" style="padding:3rem 1.5rem;max-width:860px">
-  <?php if(!$article['published']&&(Perm::can('articles') || Perm::can('pages'))):?><div style="background:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:.75rem 1rem;margin-bottom:1.5rem;font-size:.875rem;color:#92400e">⚠️ <strong>Non publié</strong> — visible admins seulement. <a href="<?=u('/admin/articles?edit='.$article['id'])?>">✏️ Modifier</a></div><?php endif;?>
+  <?php if(!$article['published']&&(Perm::can('articles') || Perm::can('pages'))):?><div style="background:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:.75rem 1rem;margin-bottom:1.5rem;font-size:.875rem;color:#92400e"><strong>Non publié</strong> — visible admins seulement. <a href="<?=u('/admin/articles?edit='.$article['id'])?>">Modifier</a></div><?php endif;?>
   <?php if($isPage && $hdr === 'simple' && $article['cover']):?><img src="<?=asset($article['cover'])?>" alt="<?=Helpers::e($article['title'])?>" style="width:100%;max-height:420px;object-fit:cover;border-radius:12px;margin-bottom:2rem"><?php endif;?>
   <?php if($article['type']==='article'&&$article['cover']):?><img src="<?=asset($article['cover'])?>" alt="<?=Helpers::e($article['title'])?>" style="width:100%;max-height:420px;object-fit:cover;border-radius:12px;margin-bottom:2rem"><?php endif;?>
   <?php if($article['type']==='article'):?><div style="color:var(--color-muted);font-size:.875rem;margin-bottom:.5rem"><?=Helpers::dateFormat($article['created_at'])?></div><?php endif;?>

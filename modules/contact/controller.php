@@ -100,16 +100,16 @@ ob_start();
     <div>
       <?php if($sent): ?>
       <div style="background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:12px;padding:1.5rem;text-align:center">
-        <div style="font-size:2.5rem;margin-bottom:.5rem">✅</div>
+        <div style="font-size:2.5rem;margin-bottom:.5rem"><?=Theme::icon('check',34)?></div>
         <div style="font-weight:700;font-size:1.1rem;color:#166534;margin-bottom:.35rem">Message envoyé !</div>
         <p style="color:#15803d;font-size:.9rem">Merci <?=Helpers::e($name)?>, nous vous répondrons dans les meilleurs délais.</p>
       </div>
       <?php else: ?>
       <?php if($error): ?>
-      <div style="background:#fff5f5;border:1.5px solid #fecaca;border-radius:10px;padding:.875rem 1rem;margin-bottom:1rem;color:#dc2626;font-size:.875rem">⚠️ <?=Helpers::e($error)?></div>
+      <div style="background:#fff5f5;border:1.5px solid #fecaca;border-radius:10px;padding:.875rem 1rem;margin-bottom:1rem;color:#dc2626;font-size:.875rem"><?=Helpers::e($error)?></div>
       <?php endif; ?>
       <div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:14px;padding:1.75rem">
-        <h2 style="font-size:1.1rem;font-weight:700;margin-bottom:1.25rem">✉️ Envoyer un message</h2>
+        <h2 style="font-size:1.1rem;font-weight:700;margin-bottom:1.25rem">Envoyer un message</h2>
         <form method="post">
           <?=Auth::csrfField()?>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:.875rem;margin-bottom:.875rem">
@@ -138,7 +138,7 @@ ob_start();
           <div style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden" aria-hidden="true"><label>Ne pas remplir<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
           <button type="submit" name="send_contact"
             style="background:var(--color-primary);color:#fff;border:none;border-radius:8px;padding:.75rem 1.75rem;font-family:inherit;font-size:.9rem;font-weight:600;cursor:pointer;width:100%">
-            📨 Envoyer le message
+            Envoyer le message
           </button>
         </form>
       </div>
@@ -151,7 +151,7 @@ ob_start();
     <div style="display:flex;flex-direction:column;gap:.875rem">
       <?php if($contactConfig['address'] || $contactConfig['city']): ?>
       <div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;padding:1.25rem">
-        <div style="font-weight:700;color:#1e293b;margin-bottom:.625rem">📍 Adresse</div>
+        <div style="font-weight:700;color:#1e293b;margin-bottom:.625rem">Adresse</div>
         <div style="font-size:.875rem;color:#475569;line-height:1.6">
           <?php if($contactConfig['address']): ?><?=Helpers::e($contactConfig['address'])?><br><?php endif; ?>
           <?php if($contactConfig['city']): ?><?=Helpers::e($contactConfig['city'])?><?php endif; ?>
@@ -160,19 +160,19 @@ ob_start();
       <?php endif; ?>
       <?php if($contactConfig['phone']): ?>
       <div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;padding:1.25rem">
-        <div style="font-weight:700;color:#1e293b;margin-bottom:.625rem">📞 Téléphone</div>
+        <div style="font-weight:700;color:#1e293b;margin-bottom:.625rem">Téléphone</div>
         <a href="tel:<?=Helpers::e($contactConfig['phone'])?>" style="font-size:.875rem;color:var(--color-primary);text-decoration:none"><?=Helpers::e($contactConfig['phone'])?></a>
       </div>
       <?php endif; ?>
       <?php if($contactConfig['email']): ?>
       <div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;padding:1.25rem">
-        <div style="font-weight:700;color:#1e293b;margin-bottom:.625rem">✉️ Email</div>
+        <div style="font-weight:700;color:#1e293b;margin-bottom:.625rem">Email</div>
         <a href="mailto:<?=Helpers::e($contactConfig['email'])?>" style="font-size:.875rem;color:var(--color-primary);text-decoration:none"><?=Helpers::e($contactConfig['email'])?></a>
       </div>
       <?php endif; ?>
       <?php if($contactConfig['hours']): ?>
       <div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;padding:1.25rem">
-        <div style="font-weight:700;color:#1e293b;margin-bottom:.625rem">🕐 Horaires</div>
+        <div style="font-weight:700;color:#1e293b;margin-bottom:.625rem">Horaires</div>
         <div style="font-size:.875rem;color:#475569;line-height:1.7;white-space:pre-line"><?=Helpers::e($contactConfig['hours'])?></div>
       </div>
       <?php endif; ?>

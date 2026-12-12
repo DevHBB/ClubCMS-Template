@@ -3,14 +3,14 @@ Auth::require('admin');
 if ($_SERVER['REQUEST_METHOD']==='POST' && !Auth::verifyCsrf()) { adminFlash('error','CSRF'); Helpers::redirect(u('/admin/results')); }
 
 try {
-    Database::run("CREATE TABLE IF NOT EXISTS cc_results_categories (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(200) NOT NULL, slug VARCHAR(200) NOT NULL UNIQUE, icon VARCHAR(10) DEFAULT '🏆', `order` INT DEFAULT 0)");
+    Database::run("CREATE TABLE IF NOT EXISTS cc_results_categories (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(200) NOT NULL, slug VARCHAR(200) NOT NULL UNIQUE, icon VARCHAR(10) DEFAULT '', `order` INT DEFAULT 0)");
     Database::run("CREATE TABLE IF NOT EXISTS cc_results (id INT AUTO_INCREMENT PRIMARY KEY, category_id INT NOT NULL, title VARCHAR(200) NOT NULL, date DATE, source_type VARCHAR(20) DEFAULT 'manual', iframe_url VARCHAR(500), content TEXT, published TINYINT(1) DEFAULT 1, created_by INT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)");
 } catch(Exception $e) {}
 
 if (isset($_POST['save_category'])) {
     $id   = (int)($_POST['cat_id']??0);
     $name = Helpers::sanitize($_POST['name']??'');
-    $icon = Helpers::sanitize($_POST['icon']??'🏆');
+    $icon = Helpers::sanitize($_POST['icon']??'');
     if ($id) {
         Database::run("UPDATE cc_results_categories SET name=?,icon=? WHERE id=?", [$name,$icon,$id]);
     } else {
@@ -86,7 +86,7 @@ ob_start(); ?>
       <form method="post" style="display:flex;flex-direction:column;gap:.35rem;margin-top:.75rem;padding-top:.75rem;border-top:1px solid #f1f5f9">
         <?=Auth::csrfField()?>
         <div style="display:grid;grid-template-columns:40px 1fr;gap:.35rem">
-          <input type="text" name="icon" class="bi" value="🏆" style="text-align:center;padding:.4rem .2rem">
+          <input type="text" name="icon" class="bi" value="" style="text-align:center;padding:.4rem .2rem">
           <input type="text" name="name" class="bi" placeholder="Nouvelle catégorie…" required>
         </div>
         <button type="submit" name="save_category" class="btn btn-primary btn-sm">+ Créer</button>

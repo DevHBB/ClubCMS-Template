@@ -108,6 +108,10 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
 .nav-avatar-btn:hover { background:rgba(0,0,0,.06); }
 .nav-avatar-initials { width:32px;height:32px;border-radius:50%;background:var(--color-primary);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.8rem;flex-shrink:0; }
 .nav-avatar-img { width:32px;height:32px;border-radius:50%;object-fit:cover;flex-shrink:0; }
+.nav-avatar-btn { position:relative; }
+.nav-av-dot { position:absolute;top:0;left:26px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ef4444;color:#fff;font-size:.65rem;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--nav-bg,#fff);z-index:1;pointer-events:none; }
+.dd-count { margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--color-primary);color:#fff;font-size:.7rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center; }
+.dd-count.soft { background:color-mix(in srgb,var(--color-primary) 18%,transparent);color:var(--color-primary); }
 .nav-username { font-weight:600;font-size:.85rem;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .nav-chevron { font-size:.65rem;opacity:.5;transition:transform .2s; }
 .user-dropdown { position:absolute;top:calc(100% + 6px);right:0;min-width:230px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:9999;display:none;overflow:hidden; }
@@ -117,6 +121,7 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
 .dropdown-item { display:block;padding:.55rem 1rem;font-size:.85rem;color:#374151;text-decoration:none;transition:background .12s; }
 .dropdown-item:hover { background:#f1f5f9;color:var(--color-primary); }
 .dropdown-divider { height:1px;background:#f1f5f9;margin:.25rem 0; }
+.dropdown-item:has(.dd-count) { display:flex;align-items:center;gap:.5rem; }
 .dropdown-danger { color:#dc2626 !important; }
 .dropdown-danger:hover { background:#fff5f5 !important; }
 .btn-nav-login{display:inline-flex;align-items:center;padding:.4rem .875rem;border-radius:8px;border:1.5px solid var(--color-primary);color:var(--color-primary);font-size:.875rem;font-weight:600;text-decoration:none;transition:all .15s}
@@ -226,13 +231,14 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
 
     <div class="nav-actions">
 
-      <?php if (Auth::check() && ($u = Auth::user())): ?>
+      <?php if (Auth::check() && ($u = Auth::user())): $ccN = class_exists('Community') ? Community::counts((int)$u['id']) : ['pm' => 0, 'club' => 0, 'notif' => 0, 'total' => 0]; ?>
         <div class="nav-user-menu" id="user-menu">
-          <button class="nav-avatar-btn" onclick="toggleUserMenu()">
+          <button class="nav-avatar-btn" onclick="toggleUserMenu()"<?= $ccN['total'] ? ' aria-label="' . $ccN['total'] . ' nouveauté' . ($ccN['total'] > 1 ? 's' : '') . '"' : '' ?>>
+            <?php if ($ccN['total']): ?><span class="nav-av-dot"><?= $ccN['total'] > 9 ? '9+' : $ccN['total'] ?></span><?php endif; ?>
             <?php if ($u['avatar']): ?>
               <img src="<?=asset(Helpers::e($u['avatar']))?>" alt="" class="nav-avatar-img">
             <?php else: ?>
-              <span class="nav-avatar-initials"><?= mb_strtoupper(mb_substr($u['firstname']??'M',0,1).mb_substr($u['lastname']??'',0,1)) ?></span>
+              <span class="nav-avatar-initials"><?= Helpers::e(Helpers::initials($u)) ?></span>
             <?php endif; ?>
             <span class="nav-username"><?= Helpers::e($u['firstname']??'Membre') ?></span>
             <span class="nav-chevron">▾</span>
@@ -246,6 +252,12 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
             <a href="<?= u('/membre/carte') ?>" class="dropdown-item"><?= Theme::icon('card',16) ?> Ma carte membre</a>
             <a href="<?= u('/membre/carte/telecharger') ?>" class="dropdown-item"><?= Theme::icon('download',16) ?> Télécharger ma carte PDF</a>
             <a href="<?= u('/membre/commandes') ?>" class="dropdown-item"><?= Theme::icon('box',16) ?> Mes commandes</a>
+            <a href="<?= u('/membre/notifications') ?>" class="dropdown-item"><?= Theme::icon('bell',16) ?> Notifications<?php if ($ccN['notif']): ?><span class="dd-count"><?= $ccN['notif'] > 99 ? '99+' : $ccN['notif'] ?></span><?php endif; ?></a>
+            <?php if (class_exists('Community') && Community::enabled()): ?>
+            <div class="dropdown-divider"></div>
+            <a href="<?= u('/membre/messages') ?>" class="dropdown-item"><?= Theme::icon('chat',16) ?> Messages<?php if ($ccN['pm'] || $ccN['club']): ?><span class="dd-count<?= $ccN['pm'] ? '' : ' soft' ?>"><?= ($ccN['pm'] ?: $ccN['club']) > 99 ? '99+' : ($ccN['pm'] ?: $ccN['club']) ?></span><?php endif; ?></a>
+            <a href="<?= u('/membre/annuaire') ?>" class="dropdown-item"><?= Theme::icon('users',16) ?> Membres du club</a>
+            <?php endif; ?>
             <?php if (Auth::canAccessBenevole()): ?>
               <div class="dropdown-divider"></div>
               <a href="<?= u('/benevole') ?>" class="dropdown-item" style="color:#7c3aed;font-weight:600"><?= Theme::icon('hands',16) ?> Espace bénévoles</a>
@@ -408,7 +420,7 @@ async function subNl(e){
   const j=await r.json();
   const msg=document.getElementById('nl-msg');
   f.style.display='none'; msg.style.display='block';
-  msg.textContent=j.success?'✅ Merci, vous êtes inscrit !':(j.error||'Erreur.');
+  msg.textContent=j.success?'Merci, vous êtes inscrit !':(j.error||'Erreur.');
   if(!j.success)msg.style.color='#fca5a5';
 }
 </script>
@@ -462,16 +474,16 @@ body{top:0!important}
   </button>
   <div id="lang-widget-panel">
     <?php foreach([
-      ['fr',  '🇫🇷', 'FR', 'Français'],
-      ['en',  '🇬🇧', 'EN', 'English'],
-      ['es',  '🇪🇸', 'ES', 'Español'],
-      ['de',  '🇩🇪', 'DE', 'Deutsch'],
-      ['it',  '🇮🇹', 'IT', 'Italiano'],
-      ['pt',  '🇵🇹', 'PT', 'Português'],
-      ['nl',  '🇳🇱', 'NL', 'Nederlands'],
-      ['ar',  '🇸🇦', 'AR', 'العربية'],
-      ['zh-CN','🇨🇳','ZH', '中文'],
-      ['ru',  '🇷🇺', 'RU', 'Русский'],
+      ['fr',  '', 'FR', 'Français'],
+      ['en',  '', 'EN', 'English'],
+      ['es',  '', 'ES', 'Español'],
+      ['de',  '', 'DE', 'Deutsch'],
+      ['it',  '', 'IT', 'Italiano'],
+      ['pt',  '', 'PT', 'Português'],
+      ['nl',  '', 'NL', 'Nederlands'],
+      ['ar',  '', 'AR', 'العربية'],
+      ['zh-CN','','ZH', '中文'],
+      ['ru',  '', 'RU', 'Русский'],
     ] as [$code, $flag, $short, $name]): ?>
     <button class="lang-item" onclick="lwTranslate('<?=$code?>')">
       <span style="font-weight:700;width:26px;color:#64748b"><?=$short?></span>
@@ -492,9 +504,9 @@ function googleTranslateElementInit(){
 
 <script>
 var lwLangs = {
-  'fr':['🇫🇷','FR'],'en':['🇬🇧','EN'],'es':['🇪🇸','ES'],'de':['🇩🇪','DE'],
-  'it':['🇮🇹','IT'],'pt':['🇵🇹','PT'],'nl':['🇳🇱','NL'],'ar':['🇸🇦','AR'],
-  'zh-CN':['🇨🇳','ZH'],'ru':['🇷🇺','RU']
+  'fr':['','FR'],'en':['','EN'],'es':['','ES'],'de':['','DE'],
+  'it':['','IT'],'pt':['','PT'],'nl':['','NL'],'ar':['','AR'],
+  'zh-CN':['','ZH'],'ru':['','RU']
 };
 
 function lwTranslate(lang) {

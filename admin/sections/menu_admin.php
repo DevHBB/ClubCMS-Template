@@ -78,18 +78,18 @@ if (empty($menuItems)) {
 
 // Pages et articles disponibles pour suggestion
 $suggestions = [
-    ['🏠', 'Accueil',     '/'],
-    ['📰', 'Actualités',  '/actualites'],
-    ['💬', 'Forum',       '/forum'],
-    ['🛒', 'Boutique',    '/boutique'],
-    ['📸', 'Galerie',     '/galerie'],
-    ['🎬', 'Vidéos',      '/videos'],
-    ['🏆', 'Résultats',  '/resultats'],
-    ['📅', 'Planning',    '/planning'],
-    ['👤', 'Mon compte',  '/membre'],
-    ['📝', 'Inscription', '/register'],
-    ['📬', 'Contact',     '/contact'],
-    ['🎰', 'Tombola',     '/tombola'],
+    ['home', 'Accueil',     '/'],
+    ['news', 'Actualités',  '/actualites'],
+    ['chat', 'Forum',       '/forum'],
+    ['cart', 'Boutique',    '/boutique'],
+    ['image', 'Galerie',     '/galerie'],
+    ['video', 'Vidéos',      '/videos'],
+    ['trophy', 'Résultats',  '/resultats'],
+    ['calendar', 'Planning',    '/planning'],
+    ['user', 'Mon compte',  '/membre'],
+    ['edit', 'Inscription', '/register'],
+    ['mail', 'Contact',     '/contact'],
+    ['ticket', 'Tombola',     '/tombola'],
 ];
 $pages = Database::all("SELECT title, slug, type FROM cc_articles WHERE published=1 ORDER BY type, title");
 
@@ -599,8 +599,8 @@ ob_start();
     <div class="add-modal-list" id="modal-list">
       <div class="add-modal-section">Modules &amp; Pages</div>
       <?php foreach ($suggestions as [$icon,$label,$url]): ?>
-      <div class="add-modal-item" onclick="addFromModal('<?=addslashes($label)?>','<?=addslashes($url)?>')">
-        <span class="add-modal-item-icon"><?=$icon?></span>
+      <div class="add-modal-item" onclick="addFromModal(<?=Helpers::js($label)?>,<?=Helpers::js($url)?>)">
+        <span class="add-modal-item-icon"><?=Theme::icon($icon,16)?></span>
         <span class="add-modal-item-label"><?=htmlspecialchars($label)?></span>
         <span class="add-modal-item-url"><?=htmlspecialchars($url)?></span>
       </div>
@@ -608,7 +608,7 @@ ob_start();
       <?php if ($pages): ?>
       <div class="add-modal-section">Pages &amp; Articles créés</div>
       <?php foreach ($pages as $p): ?>
-      <div class="add-modal-item" onclick="addFromModal('<?=addslashes(htmlspecialchars($p['title'],ENT_QUOTES))?>','/<?=addslashes($p['slug'])?>')">
+      <div class="add-modal-item" onclick="addFromModal(<?=Helpers::js($p['title'])?>,<?=Helpers::js('/'.$p['slug'])?>)">
         <span class="add-modal-item-icon"><?=$p['type']==='article'?Theme::icon('news',16):Theme::icon('file',16)?></span>
         <span class="add-modal-item-label"><?=Helpers::e($p['title'])?></span>
         <span class="add-modal-item-url">/<?=Helpers::e($p['slug'])?></span>

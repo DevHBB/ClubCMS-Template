@@ -4,7 +4,7 @@
  */
 try {
     Database::run("INSERT IGNORE INTO cc_modules (slug,label,enabled,require_login) VALUES ('results','Résultats',1,0)");
-    Database::run("CREATE TABLE IF NOT EXISTS cc_results_categories (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(200) NOT NULL, slug VARCHAR(200) NOT NULL UNIQUE, icon VARCHAR(10) DEFAULT '🏆', `order` INT DEFAULT 0)");
+    Database::run("CREATE TABLE IF NOT EXISTS cc_results_categories (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(200) NOT NULL, slug VARCHAR(200) NOT NULL UNIQUE, icon VARCHAR(10) DEFAULT '', `order` INT DEFAULT 0)");
     Database::run("CREATE TABLE IF NOT EXISTS cc_results (id INT AUTO_INCREMENT PRIMARY KEY, category_id INT NOT NULL, title VARCHAR(200) NOT NULL, date DATE, source_type VARCHAR(20) DEFAULT 'manual', iframe_url VARCHAR(500), content TEXT, published TINYINT(1) DEFAULT 1, created_by INT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)");
 } catch(Exception $e) {}
 
@@ -27,7 +27,7 @@ $ph_s = Config::get('ph_results_subtitle','');
 ?>
 <div class="gallery-hero">
   <div class="container">
-    <h1 class="forum-title"><?=$ph_t?Helpers::e($ph_t):'🏆 Résultats & Classements'?></h1>
+    <h1 class="forum-title"><?=$ph_t?Helpers::e($ph_t):'Résultats & Classements'?></h1>
     <p class="forum-subtitle"><?=$ph_s?Helpers::e($ph_s):'Retrouvez tous nos résultats et classements'?></p>
   </div>
 </div>
@@ -38,7 +38,7 @@ $ph_s = Config::get('ph_results_subtitle','');
 <!-- Liste des catégories -->
 <?php if(empty($categories)): ?>
 <div style="text-align:center;padding:4rem;color:#94a3b8;background:#f8fafc;border-radius:12px;border:2px dashed #e2e8f0">
-  <div style="font-size:3rem;margin-bottom:.75rem">🏆</div>
+  <div style="font-size:3rem;margin-bottom:.75rem"><?=Theme::icon('trophy',40)?></div>
   <div style="font-weight:600">Aucun résultat disponible pour le moment.</div>
 </div>
 <?php else: ?>
@@ -49,7 +49,7 @@ $ph_s = Config::get('ph_results_subtitle','');
   ?>
   <a href="<?=u('/resultats/'.$c['slug'])?>" style="display:block;text-decoration:none;border:1.5px solid #e2e8f0;border-radius:12px;padding:1.5rem;background:#fff;transition:all .15s;text-align:center"
     onmouseover="this.style.borderColor='var(--color-primary)';this.style.transform='translateY(-2px)'" onmouseout="this.style.borderColor='#e2e8f0';this.style.transform='none'">
-    <div style="font-size:2.5rem;margin-bottom:.5rem"><?=$c['icon']?></div>
+    <div style="font-size:2.5rem;margin-bottom:.5rem;display:flex;justify-content:center;color:var(--color-primary)"><?=($c['icon']??'')!==''?Helpers::e($c['icon']):Theme::icon('trophy',40)?></div>
     <div style="font-weight:700;font-size:1rem;color:#1e293b;margin-bottom:.25rem"><?=Helpers::e($c['name'])?></div>
     <div style="font-size:.78rem;color:#94a3b8"><?=$count?> résultat<?=$count>1?'s':''?></div>
     <?php if($last): ?><div style="font-size:.72rem;color:#64748b;margin-top:.35rem">Dernier : <?=Helpers::e(mb_substr($last['title'],0,30))?></div><?php endif; ?>
@@ -63,7 +63,7 @@ $ph_s = Config::get('ph_results_subtitle','');
 <nav style="font-size:.82rem;color:#94a3b8;margin-bottom:1.25rem">
   <a href="<?=u('/resultats')?>" style="color:var(--color-primary);text-decoration:none">Résultats</a> › <?=Helpers::e($cat['name'])?>
 </nav>
-<h2 style="font-size:1.35rem;font-weight:800;margin-bottom:1.25rem"><?=$cat['icon']?> <?=Helpers::e($cat['name'])?></h2>
+<h2 style="font-size:1.35rem;font-weight:800;margin-bottom:1.25rem"><?=($cat['icon']??'')!==''?Helpers::e($cat['icon']).' ':''?><?=Helpers::e($cat['name'])?></h2>
 
 <?php foreach($results as $r): ?>
 <div style="border:1.5px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#fff;margin-bottom:1.25rem">

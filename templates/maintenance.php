@@ -16,7 +16,7 @@ p{color:#94a3b8;font-size:1rem;max-width:420px;line-height:1.6}
 </head>
 <body>
 <div>
-  <div class="icon">🔧</div>
+  <div class="icon"><?=Theme::icon('settings',40)?></div>
   <h1>Site en maintenance</h1>
   <p>Nous effectuons une mise à jour. Le site sera de retour très prochainement.<br>Merci de votre compréhension.</p>
 </div>

@@ -263,7 +263,7 @@ ob_start(); ?>
           <?php if($v['thumbnail']): ?>
           <img src="<?=asset('/uploads/videos/thumbs/'.$v['thumbnail'])?>" style="width:100%;height:100%;object-fit:cover">
           <?php elseif($v['embed_url']): ?>
-          <div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:2rem">▶️</div>
+          <div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:2rem"><?=Theme::icon('play',27)?></div>
           <?php elseif($v['filename']): ?>
           <div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:2rem"><?=Theme::icon('video',16)?></div>
           <?php endif; ?>

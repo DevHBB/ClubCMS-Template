@@ -141,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reserver') {
                 $critRecap2 .= "<li><strong>".htmlspecialchars($cd['label'])."</strong> : ".htmlspecialchars($cd['value'])."</li>";
             }
             $critBlock2 = $critRecap2 ? "<p><strong>Vos informations enregistrées :</strong><ul>{$critRecap2}</ul></p>" : '';
-            $body    = "<h2>📋 Vous êtes sur liste d'attente</h2>
+            $body    = "<h2>Vous êtes sur liste d'attente</h2>
                 <p>Bonjour <strong>{$emailName}</strong>,</p>
                 <p>Le créneau <strong>{$slotTitle}</strong> ({$slotDate}) est complet.</p>
                 <p>Vous avez été ajouté(e) à la liste d'attente. Vous recevrez un email si une place se libère.</p>
@@ -153,7 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reserver') {
                 $critRecap3 .= "<li><strong>".htmlspecialchars($cd['label'])."</strong> : ".htmlspecialchars($cd['value'])."</li>";
             }
             $critBlock3 = $critRecap3 ? "<p><strong>Vos informations :</strong><ul>{$critRecap3}</ul></p>" : '';
-            $body    = "<h2>⏳ Demande en cours d'examen</h2>
+            $body    = "<h2>Demande en cours d'examen</h2>
                 <p>Bonjour <strong>{$emailName}</strong>,</p>
                 <p>Votre demande d'inscription pour <strong>{$slotTitle}</strong> ({$slotDate}) a bien été reçue.</p>
                 <p>Elle sera examinée par un administrateur. Vous recevrez un email de confirmation ou de refus.</p>
@@ -165,10 +165,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reserver') {
                 $critRecap .= "<li><strong>".htmlspecialchars($cd['label'])."</strong> : ".htmlspecialchars($cd['value'])."</li>";
             }
             $critBlock = $critRecap ? "<p><strong>Vos informations :</strong><ul>{$critRecap}</ul></p>" : '';
-            $body    = "<h2>✅ Réservation confirmée</h2>
+            $body    = "<h2>Réservation confirmée</h2>
                 <p>Bonjour <strong>{$emailName}</strong>,</p>
                 <p>Votre réservation pour <strong>{$slotTitle}</strong> est confirmée.</p>
-                <p>📅 {$slotDate}</p>
+                <p>{$slotDate}</p>
                 {$critBlock}";
         }
         if (!class_exists('Notify') || Notify::on('member_booking')) Mailer::send($emailTo, $emailName, $subject, $body);
@@ -464,7 +464,7 @@ ob_start();?>
   <div class="container planning-top">
     <div class="planning-left">
       <?php $ph_t=Config::get('ph_planning_title',''); $ph_s=Config::get('ph_planning_subtitle',''); ?>
-      <h1 class="planning-title"><?=$ph_t?Helpers::e($ph_t):'📅 Planning'?></h1>
+      <h1 class="planning-title"><?=$ph_t?Helpers::e($ph_t):'Planning'?></h1>
       <?php if($ph_s): ?><p style="color:rgba(255,255,255,.75);font-size:.875rem;margin:.2rem 0 0"><?=Helpers::e($ph_s)?></p><?php endif; ?>
       <span class="planning-period-label"><?= $periodLabel ?></span>
     </div>
@@ -551,7 +551,7 @@ ob_start();?>
       $grouped[$day][] = $s;
   }
   if (empty($grouped)): ?>
-    <div class="plan-empty">📅 Aucun créneau ce mois-ci.</div>
+    <div class="plan-empty">Aucun créneau ce mois-ci.</div>
   <?php endif;
   foreach ($grouped as $day => $daySlots):
     $dt = new DateTime($day);
@@ -567,7 +567,7 @@ ob_start();?>
     <div class="pls-time"><?= (new DateTime($s['date_start']))->format('H:i') ?> – <?= (new DateTime($s['date_end']))->format('H:i') ?></div>
     <div class="pls-info">
       <div class="pls-title"><?= Helpers::e($s['title']) ?></div>
-      <?php if ($s['coach_firstname']): ?><div class="pls-meta">👤 <?= Helpers::e($s['coach_firstname'] . ' ' . $s['coach_lastname']) ?></div><?php endif; ?>
+      <?php if ($s['coach_firstname']): ?><div class="pls-meta"><?= Helpers::e($s['coach_firstname'] . ' ' . $s['coach_lastname']) ?></div><?php endif; ?>
     </div>
     <div class="pls-right">
       <?php if ($s['max_participants']): ?>
@@ -578,11 +578,11 @@ ob_start();?>
       if (!$isLoggedIn && !empty($s['members_message'])):
       ?>
         <span style="font-size:.75rem;color:#f59e0b;font-weight:600;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:.25rem .6rem;display:inline-block;max-width:140px;text-align:center;line-height:1.3">
-          🔒 <?=Helpers::e($s['members_msg_text'] ?? 'Il faut être membre pour participer.')?>
+          <?=Helpers::e($s['members_msg_text'] ?? 'Il faut être membre pour participer.')?>
         </span>
       <?php elseif ($s['require_booking'] && !$full): ?>
         <?php if ($s['booking_form']==='external' && $s['external_url']): ?>
-          <a href="<?= Helpers::e($s['external_url']) ?>" target="_blank" class="pls-book">S'inscrire ↗</a>
+          <a href="<?= Helpers::e($s['external_url']) ?>" target="_blank" class="pls-book">S'inscrire</a>
         <?php else: ?>
           <a href="<?=u('/planning/reserver/'.$s['id'])?>" class="pls-book">Réserver</a>
         <?php endif; ?>
@@ -730,9 +730,9 @@ $customFields = json_decode($slot['custom_form_fields'] ?? '[]', true) ?? [];
     <a href="<?=u('/planning')?>" class="plan-modal-close">✕</a>
     <h2 class="plan-modal-title"><?= Helpers::e($slot['title']) ?></h2>
     <div class="plan-modal-meta">
-      <span>📅 <?= Helpers::dateTimeFormat($slot['date_start']) ?> – <?= (new DateTime($slot['date_end']))->format('H:i') ?></span>
-      <?php if ($slot['cn']): ?><span>👤 <?= Helpers::e($slot['cn'].' '.$slot['cl']) ?></span><?php endif; ?>
-      <?php if ($slot['max_participants']): ?><span>🎯 <?= $taken ?>/<?= $slot['max_participants'] ?> inscrits</span><?php endif; ?>
+      <span><?= Helpers::dateTimeFormat($slot['date_start']) ?> – <?= (new DateTime($slot['date_end']))->format('H:i') ?></span>
+      <?php if ($slot['cn']): ?><span><?= Helpers::e($slot['cn'].' '.$slot['cl']) ?></span><?php endif; ?>
+      <?php if ($slot['max_participants']): ?><span><?= $taken ?>/<?= $slot['max_participants'] ?> inscrits</span><?php endif; ?>
     </div>
     <?php if (strtotime($slot['date_end']) > time()): ?>
     <div class="plan-cal-add">
@@ -751,10 +751,10 @@ $customFields = json_decode($slot['custom_form_fields'] ?? '[]', true) ?? [];
         <p style="color:#94a3b8;font-style:italic">Aucune inscription requise pour ce créneau.</p>
       <?php endif; ?>
     <?php elseif ($booked): ?>
-      <div class="alert alert-success">✅ Inscription confirmée ! Un email de confirmation vous a été envoyé.</div>
+      <div class="alert alert-success">Inscription confirmée ! Un email de confirmation vous a été envoyé.</div>
     <?php elseif ($showMembersMsg): ?>
       <div style="background:#fffbeb;border:1.5px solid #fde68a;border-radius:10px;padding:1.25rem;text-align:center">
-        <div style="font-size:1.5rem;margin-bottom:.5rem">🔒</div>
+        <div style="font-size:1.5rem;margin-bottom:.5rem"><?=Theme::icon('lock',20)?></div>
         <div style="font-weight:700;color:#92400e;margin-bottom:.5rem"><?=Helpers::e($slot['members_msg_text'] ?? 'Il faut être membre pour participer.')?></div>
         <a href="<?=u('/login')?>" class="btn btn-primary" style="margin-top:.5rem">Se connecter</a>
       <?php if (Config::get('allow_register', '1')): ?><a href="<?=u('/register')?>" class="btn btn-ghost" style="margin-top:.5rem">S'inscrire</a><?php endif; ?>
@@ -762,11 +762,11 @@ $customFields = json_decode($slot['custom_form_fields'] ?? '[]', true) ?? [];
     <?php elseif (isset($bookingError)): ?>
       <div class="alert alert-error"><?= Helpers::e($bookingError) ?></div>
     <?php elseif ($alreadyBooked): ?>
-      <div class="alert alert-success">✅ Vous êtes déjà inscrit à ce créneau.</div>
+      <div class="alert alert-success">Vous êtes déjà inscrit à ce créneau.</div>
     <?php elseif ($full && !(int)Config::get('booking_waitlist',0)): ?>
-      <div class="alert alert-warning">🔴 Ce créneau est complet.</div>
+      <div class="alert alert-warning">Ce créneau est complet.</div>
     <?php elseif ($slot['booking_form']==='external' && $slot['external_url']): ?>
-      <a href="<?= Helpers::e($slot['external_url']) ?>" target="_blank" class="btn btn-primary" style="display:block;text-align:center;margin-top:1rem">S'inscrire via le formulaire ↗</a>
+      <a href="<?= Helpers::e($slot['external_url']) ?>" target="_blank" class="btn btn-primary" style="display:block;text-align:center;margin-top:1rem">S'inscrire via le formulaire</a>
     <?php else:
       // Charger les critères de ce créneau
       if(!class_exists('CriteriaRenderer'))require_once CC_ROOT.'/core/CriteriaRenderer.php';
@@ -799,7 +799,7 @@ $customFields = json_decode($slot['custom_form_fields'] ?? '[]', true) ?? [];
 
     <?php if ($full): ?>
     <div class="alert alert-warning" style="background:#fef3c7;border:1.5px solid #fde68a;border-radius:10px;padding:.875rem 1rem;margin-bottom:1rem">
-      📋 Ce créneau est complet — vous serez inscrit(e) sur <strong>liste d'attente</strong>.
+      Ce créneau est complet — vous serez inscrit(e) sur <strong>liste d'attente</strong>.
     </div>
     <?php endif; ?>
 
@@ -822,7 +822,7 @@ $customFields = json_decode($slot['custom_form_fields'] ?? '[]', true) ?? [];
         <?php foreach ($customFields as $f): ?>
           <div class="form-group"><label><?= Helpers::e($f['label']) ?></label><input type="text" name="<?= Helpers::e($f['name']) ?>" <?= !empty($f['required'])?'required':'' ?>></div>
         <?php endforeach; ?>
-        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:.75rem">✅ Confirmer<?=$waitlistMsg2?></button>
+        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:.75rem">Confirmer<?=$waitlistMsg2?></button>
       </form>
     <?php else: // Membre connecté ?>
       <form method="post" action="<?=u('/planning/reserver/'.$slotId)?>">
@@ -846,7 +846,7 @@ $customFields = json_decode($slot['custom_form_fields'] ?? '[]', true) ?? [];
         <?php foreach ($customFields as $f): ?>
           <div class="form-group"><label><?= Helpers::e($f['label']) ?></label><input type="text" name="<?= Helpers::e($f['name']) ?>" <?= !empty($f['required'])?'required':'' ?>></div>
         <?php endforeach; ?>
-        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:.75rem">✅ Confirmer l'inscription<?=$waitlistMsg2?></button>
+        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:.75rem">Confirmer l'inscription<?=$waitlistMsg2?></button>
       </form>
     <?php endif; ?>
     <?php endif; // require_booking ?>
@@ -980,11 +980,11 @@ $customFields = json_decode($slot['custom_form_fields'] ?? '[]', true) ?? [];
     </div>
     <div class="slot-modal-body">
       <div class="slot-modal-row" id="smi-time-row">
-        <span class="slot-modal-icon">🕐</span>
+        <span class="slot-modal-icon"><?=Theme::icon('clock',18)?></span>
         <span id="smi-time"></span>
       </div>
       <div class="slot-modal-row" id="smi-coach-row">
-        <span class="slot-modal-icon">👤</span>
+        <span class="slot-modal-icon"><?=Theme::icon('user',18)?></span>
         <span id="smi-coach"></span>
       </div>
       <div id="smi-desc" class="slot-modal-desc" style="display:none"></div>

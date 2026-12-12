@@ -47,7 +47,7 @@ ob_start();
       <?php if($heroBtn1L): ?><a href="<?=u($heroBtn1U)?>" style="background:#fff;color:var(--color-primary);padding:.875rem 2.25rem;border-radius:10px;font-weight:700;font-size:1rem;text-decoration:none;transition:opacity .2s" onmouseover="this.style.opacity='.9'" onmouseout="this.style.opacity='1'"><?=Helpers::e($heroBtn1L)?></a><?php endif; ?>
       <?php if($heroBtn2L): ?><a href="<?=u($heroBtn2U)?>" style="background:transparent;color:#fff;border:2px solid rgba(255,255,255,.7);padding:.875rem 2.25rem;border-radius:10px;font-weight:700;font-size:1rem;text-decoration:none" onmouseover="this.style.borderColor='#fff'" onmouseout="this.style.borderColor='rgba(255,255,255,.7)'"><?=Helpers::e($heroBtn2L)?></a><?php endif; ?>
     </div>
-    <p style="margin-top:2rem;opacity:.65;font-size:.875rem">👥 <?=$stats['members']?> membre<?=$stats['members']>1?'s':''?> nous ont rejoints</p>
+    <p style="margin-top:2rem;opacity:.65;font-size:.875rem"><?=$stats['members']?> membre<?=$stats['members']>1?'s':''?> nous ont rejoints</p>
   </div>
 </div>
 <?php endif; ?>
@@ -141,10 +141,10 @@ if($statsEnabled && Theme::on()):
       <?php else: ?>
       <?php if(Perm::can('pages')): ?>
       <div style="background:#f8fafc;border:2px dashed #e2e8f0;border-radius:12px;padding:3rem;text-align:center">
-        <div style="font-size:2.5rem;margin-bottom:.75rem">🏠</div>
+        <div style="font-size:2.5rem;margin-bottom:.75rem"><?=Theme::icon('home',34)?></div>
         <h2 style="font-family:var(--font-heading);font-size:1.5rem;margin-bottom:.5rem">Personnalisez votre accueil</h2>
         <p style="color:#64748b;margin-bottom:1.25rem">Ajoutez des blocs dans Pages & Accueil pour personnaliser cette page.</p>
-        <a href="<?=u('/admin/pages?tab=homepage')?>" class="btn btn-primary">✏️ Modifier l'accueil</a>
+        <a href="<?=u('/admin/pages?tab=homepage')?>" class="btn btn-primary">Modifier l'accueil</a>
       </div>
       <?php endif; ?>
       <?php endif; ?>
@@ -155,10 +155,10 @@ if($statsEnabled && Theme::on()):
       <?php if (Auth::check()): ?>
       <div style="background:#fff;border:1px solid var(--color-border);border-radius:12px;padding:1.25rem;margin-bottom:1.25rem">
         <div style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--color-muted);margin-bottom:.875rem">Accès rapide</div>
-        <a href="<?=u('/membre')?>" style="display:flex;align-items:center;gap:.6rem;padding:.55rem 0;border-bottom:1px solid #f1f5f9;text-decoration:none;color:var(--color-text);font-size:.875rem">👤 Mon profil</a>
-        <?php if(in_array('planning',$activeSlugs)): ?><a href="<?=u('/planning')?>" style="display:flex;align-items:center;gap:.6rem;padding:.55rem 0;border-bottom:1px solid #f1f5f9;text-decoration:none;color:var(--color-text);font-size:.875rem">📅 Planning</a><?php endif; ?>
-        <?php if(in_array('forum',$activeSlugs)): ?><a href="<?=u('/forum')?>" style="display:flex;align-items:center;gap:.6rem;padding:.55rem 0;border-bottom:1px solid #f1f5f9;text-decoration:none;color:var(--color-text);font-size:.875rem">💬 Forum</a><?php endif; ?>
-        <?php if(in_array('gallery',$activeSlugs)): ?><a href="<?=u('/galerie')?>" style="display:flex;align-items:center;gap:.6rem;padding:.55rem 0;text-decoration:none;color:var(--color-text);font-size:.875rem">📸 Galerie</a><?php endif; ?>
+        <a href="<?=u('/membre')?>" style="display:flex;align-items:center;gap:.6rem;padding:.55rem 0;border-bottom:1px solid #f1f5f9;text-decoration:none;color:var(--color-text);font-size:.875rem">Mon profil</a>
+        <?php if(in_array('planning',$activeSlugs)): ?><a href="<?=u('/planning')?>" style="display:flex;align-items:center;gap:.6rem;padding:.55rem 0;border-bottom:1px solid #f1f5f9;text-decoration:none;color:var(--color-text);font-size:.875rem">Planning</a><?php endif; ?>
+        <?php if(in_array('forum',$activeSlugs)): ?><a href="<?=u('/forum')?>" style="display:flex;align-items:center;gap:.6rem;padding:.55rem 0;border-bottom:1px solid #f1f5f9;text-decoration:none;color:var(--color-text);font-size:.875rem">Forum</a><?php endif; ?>
+        <?php if(in_array('gallery',$activeSlugs)): ?><a href="<?=u('/galerie')?>" style="display:flex;align-items:center;gap:.6rem;padding:.55rem 0;text-decoration:none;color:var(--color-text);font-size:.875rem">Galerie</a><?php endif; ?>
       </div>
       <?php endif; ?>
 
@@ -166,7 +166,7 @@ if($statsEnabled && Theme::on()):
       <?php $nextSlots = Database::all("SELECT * FROM cc_planning_slots WHERE published=1 AND date_start>=NOW() ORDER BY date_start ASC LIMIT 5"); ?>
       <?php if($nextSlots): ?>
       <div style="background:#fff;border:1px solid var(--color-border);border-radius:12px;padding:1.25rem">
-        <div style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--color-muted);margin-bottom:.875rem">📅 Prochains créneaux</div>
+        <div style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--color-muted);margin-bottom:.875rem">Prochains créneaux</div>
         <?php foreach($nextSlots as $s): ?>
         <div style="display:flex;align-items:center;gap:.75rem;padding:.5rem 0;border-bottom:1px solid #f1f5f9">
           <div style="background:var(--color-primary);color:#fff;border-radius:6px;padding:.25rem .5rem;font-size:.72rem;font-weight:700;white-space:nowrap"><?=Helpers::dateFormat($s['date_start'])?></div>

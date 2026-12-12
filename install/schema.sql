@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS `cc_users` (
   `password`                 varchar(255) NOT NULL,
   `role`                     varchar(20) NOT NULL DEFAULT 'member',
   `admin_perms`              text DEFAULT NULL,
+  `public_profile`           tinyint(1) NOT NULL DEFAULT 1,
+  `chat_seen_id`             int NOT NULL DEFAULT 0,
   `status`                   enum('pending','active','suspended','banned') NOT NULL DEFAULT 'pending',
   `firstname`                varchar(100) DEFAULT NULL,
   `lastname`                 varchar(100) DEFAULT NULL,
@@ -540,7 +542,7 @@ CREATE TABLE IF NOT EXISTS `cc_results_categories` (
   `id`    int(11) NOT NULL AUTO_INCREMENT,
   `name`  varchar(200) NOT NULL,
   `slug`  varchar(200) NOT NULL UNIQUE,
-  `icon`  varchar(10)  DEFAULT '🏆',
+  `icon`  varchar(10)  DEFAULT '',
   `order` int(11) DEFAULT 0,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -823,3 +825,45 @@ CREATE TABLE IF NOT EXISTS `cc_wa_messages` (
   UNIQUE KEY `uq_wamid` (`wamid`),
   KEY `idx_wa` (`wa_id`, `created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ── Espace membres : messages privés, discussion du club, notifications ──
+CREATE TABLE IF NOT EXISTS `cc_pm` (
+  `id`         int NOT NULL AUTO_INCREMENT,
+  `from_id`    int NOT NULL,
+  `to_id`      int NOT NULL,
+  `body`       text NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `read_at`    datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_to` (`to_id`,`read_at`),
+  KEY `idx_pair` (`from_id`,`to_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_member_chat` (
+  `id`         int NOT NULL AUTO_INCREMENT,
+  `user_id`    int NOT NULL,
+  `body`       text NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `deleted`    tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_notifications` (
+  `id`         int NOT NULL AUTO_INCREMENT,
+  `user_id`    int NOT NULL,
+  `type`       varchar(30) NOT NULL DEFAULT 'info',
+  `title`      varchar(255) NOT NULL,
+  `url`        varchar(255) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `read_at`    datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_user` (`user_id`,`read_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_user_blocks` (
+  `user_id`    int NOT NULL,
+  `blocked_id` int NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`user_id`,`blocked_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

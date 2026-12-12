@@ -132,13 +132,13 @@ function getMailDefaultSubject(string $key): string {
 function getMailDefaultBody(string $key): string {
     return match($key) {
         'welcome'     => "<h2>Bienvenue {firstname} !</h2>\n<p>Votre compte sur <strong>{club_name}</strong> a été créé avec succès.</p>\n<p><a href=\"{verify_url}\">Cliquez ici pour vérifier votre email</a></p>",
-        'order'       => "<h2>Commande confirmée ✅</h2>\n<p>Bonjour {firstname}, votre commande #{order_id} pour un total de {total} a bien été reçue.</p>",
-        'forum_reply' => "<h2>Nouvelle réponse 💬</h2>\n<p>Bonjour {firstname}, quelqu'un a répondu à votre sujet <strong>{topic_title}</strong>.</p>\n<p><a href=\"{topic_url}\">Voir la réponse</a></p>",
-        'gallery_new' => "<h2>Nouvelle galerie 📸</h2>\n<p>Bonjour {firstname}, un nouvel album <strong>{folder_name}</strong> vient d'être publié.</p>\n<p><a href=\"{folder_url}\">Voir les photos</a></p>",
-        'booking_ok'  => "<h2>Réservation confirmée ✅</h2>\n<p>Bonjour {firstname}, votre inscription pour <strong>{slot_title}</strong> le {slot_date} est confirmée.</p>",
-        'booking_wait'=> "<h2>Liste d'attente ⏳</h2>\n<p>Bonjour {firstname}, vous êtes sur liste d'attente pour <strong>{slot_title}</strong>. Vous serez notifié si une place se libère.</p>",
-        'member_card' => "<h2>Votre carte membre 🪪</h2>\n<p>Bonjour {firstname} {lastname}, votre carte de membre #{member_id} de <strong>{club_name}</strong> est disponible dans votre espace personnel.</p>",
-        'reset_pass'  => "<h2>Réinitialisation du mot de passe 🔑</h2>\n<p>Bonjour {firstname}, <a href=\"{reset_url}\">cliquez ici</a> pour choisir un nouveau mot de passe. Ce lien expire dans 1 heure.</p>",
+        'order'       => "<h2>Commande confirmée</h2>\n<p>Bonjour {firstname}, votre commande #{order_id} pour un total de {total} a bien été reçue.</p>",
+        'forum_reply' => "<h2>Nouvelle réponse</h2>\n<p>Bonjour {firstname}, quelqu'un a répondu à votre sujet <strong>{topic_title}</strong>.</p>\n<p><a href=\"{topic_url}\">Voir la réponse</a></p>",
+        'gallery_new' => "<h2>Nouvelle galerie</h2>\n<p>Bonjour {firstname}, un nouvel album <strong>{folder_name}</strong> vient d'être publié.</p>\n<p><a href=\"{folder_url}\">Voir les photos</a></p>",
+        'booking_ok'  => "<h2>Réservation confirmée</h2>\n<p>Bonjour {firstname}, votre inscription pour <strong>{slot_title}</strong> le {slot_date} est confirmée.</p>",
+        'booking_wait'=> "<h2>Liste d'attente</h2>\n<p>Bonjour {firstname}, vous êtes sur liste d'attente pour <strong>{slot_title}</strong>. Vous serez notifié si une place se libère.</p>",
+        'member_card' => "<h2>Votre carte membre</h2>\n<p>Bonjour {firstname} {lastname}, votre carte de membre #{member_id} de <strong>{club_name}</strong> est disponible dans votre espace personnel.</p>",
+        'reset_pass'  => "<h2>Réinitialisation du mot de passe</h2>\n<p>Bonjour {firstname}, <a href=\"{reset_url}\">cliquez ici</a> pour choisir un nouveau mot de passe. Ce lien expire dans 1 heure.</p>",
         'newsletter'  => "<h2>Actualités de {club_name}</h2>\n<p>Bonjour {firstname},</p>\n<p>Voici les dernières actualités du club.</p>\n<p style=\"font-size:.75em\"><a href=\"{unsubscribe_url}\">Se désabonner</a></p>",
         default       => "<p>Message de {club_name}</p>",
     };

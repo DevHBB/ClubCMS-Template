@@ -82,7 +82,7 @@ ob_start();?>
 <div class="forum-hero">
   <div class="container">
     <?php $ph_t=Config::get('ph_forum_title',''); $ph_s=Config::get('ph_forum_subtitle',''); ?>
-    <h1 class="forum-title"><?=$ph_t?Helpers::e($ph_t):'💬 Forum'?></h1>
+    <h1 class="forum-title"><?=$ph_t?Helpers::e($ph_t):'Forum'?></h1>
     <?php if($ph_s): ?><p class="forum-subtitle"><?=Helpers::e($ph_s)?></p>
     <?php else: ?><p class="forum-subtitle">Échangez avec les membres du club</p><?php endif; ?>
   </div>
@@ -91,7 +91,7 @@ ob_start();?>
 <div class="container forum-wrap">
   <?php if (Auth::check()): ?>
     <div class="forum-topbar">
-      <a href="<?=u('/forum/nouveau')?>" class="btn btn-primary">✏️ Nouveau sujet</a>
+      <a href="<?=u('/forum/nouveau')?>" class="btn btn-primary">Nouveau sujet</a>
     </div>
   <?php endif; ?>
 
@@ -112,7 +112,7 @@ ob_start();?>
     );
   ?>
   <div class="forum-category card">
-    <div class="fc-icon"><?= Helpers::e($cat['icon'] ?? '💬') ?></div>
+    <div class="fc-icon"><?= ($cat['icon'] ?? '') !== '' ? Helpers::e($cat['icon']) : Theme::icon('chat', 26) ?></div>
     <div class="fc-info">
       <a href="<?=u('/forum/categorie/' . (Helpers::e($cat['slug'])))?>" class="fc-name"><?= Helpers::e($cat['name']) ?></a>
       <?php if ($cat['description']): ?>
@@ -139,7 +139,7 @@ ob_start();?>
 
   <?php if (empty($categories)): ?>
     <div class="empty-state">
-      <div class="empty-icon">💬</div>
+      <div class="empty-icon"><?=Theme::icon('chat',18)?></div>
       <p>Aucune catégorie créée pour le moment.</p>
       <?php if (Perm::can('forum')): ?>
         <a href="<?=u('/admin/forum')?>" class="btn btn-primary">Créer une catégorie</a>
@@ -175,7 +175,7 @@ $pageTitle = Helpers::e($cat['name']) . ' — Forum — ' . Config::get('club_na
     <nav class="breadcrumb">
       <a href="<?=u('/forum')?>">Forum</a> <span>›</span> <span><?= Helpers::e($cat['name']) ?></span>
     </nav>
-    <h1 class="forum-title"><?= Helpers::e($cat['icon'] ?? '💬') ?> <?= Helpers::e($cat['name']) ?></h1>
+    <h1 class="forum-title"><?= ($cat['icon'] ?? '') !== '' ? Helpers::e($cat['icon']) . ' ' : '' ?><?= Helpers::e($cat['name']) ?></h1>
     <?php if ($cat['description']): ?><p class="forum-subtitle"><?= Helpers::e($cat['description']) ?></p><?php endif; ?>
   </div>
 </div>
@@ -184,7 +184,7 @@ $pageTitle = Helpers::e($cat['name']) . ' — Forum — ' . Config::get('club_na
   <?php if (Auth::check()): ?>
     <div class="forum-topbar">
       <span style="color:var(--color-muted);font-size:.875rem"><?= $total ?> sujet<?= $total > 1 ? 's' : '' ?></span>
-      <a href="<?=u('/forum/nouveau?cat=' . ($cat['id']))?>" class="btn btn-primary">✏️ Nouveau sujet</a>
+      <a href="<?=u('/forum/nouveau?cat=' . ($cat['id']))?>" class="btn btn-primary">Nouveau sujet</a>
     </div>
   <?php endif; ?>
 
@@ -192,7 +192,7 @@ $pageTitle = Helpers::e($cat['name']) . ' — Forum — ' . Config::get('club_na
     <?php foreach ($topics as $t): ?>
     <div class="topic-item <?= $t['pinned'] ? 'pinned' : '' ?> <?= $t['locked'] ? 'locked' : '' ?>">
       <div class="topic-icon">
-        <?= $t['pinned'] ? '📌' : ($t['locked'] ? '🔒' : '💬') ?>
+        <?= $t['pinned'] ? '' : ($t['locked'] ? '' : '') ?>
       </div>
       <div class="topic-info">
         <a href="<?=u('/forum/topic/' . (Helpers::e($t['slug'])))?>" class="topic-title">
@@ -217,7 +217,7 @@ $pageTitle = Helpers::e($cat['name']) . ' — Forum — ' . Config::get('club_na
     <?php endforeach; ?>
 
     <?php if (empty($topics)): ?>
-      <div class="empty-state"><div class="empty-icon">💬</div><p>Aucun sujet dans cette catégorie.</p></div>
+      <div class="empty-state"><div class="empty-icon"><?=Theme::icon('chat',18)?></div><p>Aucun sujet dans cette catégorie.</p></div>
     <?php endif; ?>
   </div>
 
@@ -263,7 +263,7 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
 
   <div class="topic-header">
     <h1 class="topic-page-title">
-      <?= $topic['pinned'] ? '📌 ' : '' ?><?= $topic['locked'] ? '🔒 ' : '' ?>
+      <?= $topic['pinned'] ? '' : '' ?><?= $topic['locked'] ? '' : '' ?>
       <?= Helpers::e($topic['title']) ?>
     </h1>
     <div class="topic-page-meta">
@@ -284,7 +284,7 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
           <img src="<?=asset(Helpers::e($post['avatar']))?>" class="post-avatar" alt="">
         <?php else: ?>
           <div class="post-avatar-placeholder">
-            <?= mb_strtoupper(mb_substr($post['firstname'], 0, 1) . mb_substr($post['lastname'], 0, 1)) ?>
+            <?= Helpers::e(Helpers::initials($post)) ?>
           </div>
         <?php endif; ?>
         <div class="post-author-name"><?= Helpers::e($post['firstname'] . ' ' . $post['lastname']) ?></div>
@@ -304,10 +304,10 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
         <?php if (Perm::can('forum') || Auth::id() === (int)$post['user_id']): ?>
         <div class="post-actions">
           <?php if (Auth::id() === (int)$post['user_id'] && !$topic['locked']): ?>
-            <button class="post-action-btn" onclick="editPost(<?= $post['id'] ?>, this)">✏️ Modifier</button>
+            <button class="post-action-btn" onclick="editPost(<?= $post['id'] ?>, this)">Modifier</button>
           <?php endif; ?>
           <?php if (Perm::can('forum')): ?>
-            <button class="post-action-btn danger" onclick="deletePost(<?= $post['id'] ?>)">🗑️ Supprimer</button>
+            <button class="post-action-btn danger" onclick="deletePost(<?= $post['id'] ?>)">Supprimer</button>
           <?php endif; ?>
         </div>
         <?php endif; ?>
@@ -332,14 +332,14 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
       <a href="<?=u('/login')?>">Connectez-vous</a> pour répondre à ce sujet.
     </div>
   <?php elseif (($topic['reply_mode'] ?? 'members') === 'admin' && !Perm::can('forum')): ?>
-    <div class="card" style="text-align:center;color:var(--color-muted);padding:1.5rem">🔒 Seuls les administrateurs peuvent répondre à ce sujet.</div>
+    <div class="card" style="text-align:center;color:var(--color-muted);padding:1.5rem">Seuls les administrateurs peuvent répondre à ce sujet.</div>
   <?php elseif (($topic['reply_mode'] ?? 'members') === 'members' && !Auth::check()): ?>
-    <div class="card" style="text-align:center;color:var(--color-muted);padding:1.5rem">🔑 <a href="<?=u('/login')?>">Connectez-vous</a> pour répondre à ce sujet.</div>
+    <div class="card" style="text-align:center;color:var(--color-muted);padding:1.5rem"><a href="<?=u('/login')?>">Connectez-vous</a> pour répondre à ce sujet.</div>
   <?php elseif ($topic['locked']): ?>
-    <div class="alert alert-warning" style="margin-top:2rem">🔒 Ce sujet est verrouillé.</div>
+    <div class="alert alert-warning" style="margin-top:2rem">Ce sujet est verrouillé.</div>
   <?php else: ?>
     <div class="reply-form card" style="margin-top:2rem">
-      <h3 style="margin-bottom:1rem;font-size:1rem;font-weight:700">✏️ Votre réponse</h3>
+      <h3 style="margin-bottom:1rem;font-size:1rem;font-weight:700">Votre réponse</h3>
       <form method="post">
         <?= Auth::csrfField() ?>
         <div class="form-group">
@@ -347,7 +347,7 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
                     style="font-size:.9rem"><?= isset($formError) ? Helpers::e($_POST['content'] ?? '') : '' ?></textarea>
         </div>
         <div style="display:flex;justify-content:flex-end;margin-top:.75rem">
-          <button type="submit" class="btn btn-primary">📤 Publier la réponse</button>
+          <button type="submit" class="btn btn-primary">Publier la réponse</button>
         </div>
       </form>
     </div>
@@ -356,15 +356,15 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
   <!-- Boutons admin -->
   <?php if (Perm::can('forum')): ?>
   <div class="admin-topic-actions card" style="margin-top:1rem">
-    <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#64748b;margin-bottom:.75rem">⚙️ Administration du topic</div>
+    <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#64748b;margin-bottom:.75rem">Administration du topic</div>
     <div style="display:flex;gap:.75rem;flex-wrap:wrap;align-items:center;margin-bottom:1rem">
       <button class="btn btn-sm" onclick="toggleLock(<?= $topic['id'] ?>, <?= $topic['locked'] ?>)">
-        <?= $topic['locked'] ? '🔓 Déverrouiller' : '🔒 Verrouiller' ?>
+        <?= $topic['locked'] ? 'Déverrouiller' : 'Verrouiller' ?>
       </button>
       <button class="btn btn-sm" onclick="togglePin(<?= $topic['id'] ?>, <?= $topic['pinned'] ?>)">
-        <?= $topic['pinned'] ? '📌 Désépingler' : '📌 Épingler' ?>
+        <?= $topic['pinned'] ? 'Désépingler' : 'Épingler' ?>
       </button>
-      <button class="btn btn-sm danger" onclick="deleteTopic(<?= $topic['id'] ?>)">🗑️ Supprimer le sujet</button>
+      <button class="btn btn-sm danger" onclick="deleteTopic(<?= $topic['id'] ?>)">Supprimer le sujet</button>
     </div>
     <!-- Contrôles d'accès -->
     <form method="post" style="display:flex;gap:1rem;flex-wrap:wrap;align-items:flex-end;padding-top:.875rem;border-top:1px solid #f1f5f9">
@@ -372,14 +372,14 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
       <input type="hidden" name="update_topic_access" value="1">
       <input type="hidden" name="topic_id" value="<?=$topic['id']?>">
       <div>
-        <label style="display:block;font-size:.72rem;font-weight:700;text-transform:uppercase;color:#64748b;margin-bottom:.3rem">👁 Qui peut lire</label>
+        <label style="display:block;font-size:.72rem;font-weight:700;text-transform:uppercase;color:#64748b;margin-bottom:.3rem">Qui peut lire</label>
         <select name="read_mode" style="border:1.5px solid #e2e8f0;border-radius:8px;padding:.4rem .75rem;font-size:.875rem;font-family:inherit">
           <option value="public"  <?=($topic['read_mode']??'public')==='public'?'selected':''?>>Tout le monde</option>
           <option value="members" <?=($topic['read_mode']??'public')==='members'?'selected':''?>>Membres uniquement</option>
         </select>
       </div>
       <div>
-        <label style="display:block;font-size:.72rem;font-weight:700;text-transform:uppercase;color:#64748b;margin-bottom:.3rem">✏️ Qui peut répondre</label>
+        <label style="display:block;font-size:.72rem;font-weight:700;text-transform:uppercase;color:#64748b;margin-bottom:.3rem">Qui peut répondre</label>
         <select name="reply_mode" style="border:1.5px solid #e2e8f0;border-radius:8px;padding:.4rem .75rem;font-size:.875rem;font-family:inherit">
           <option value="members" <?=($topic['reply_mode']??'members')==='members'?'selected':''?>>Membres uniquement</option>
           <option value="all"     <?=($topic['reply_mode']??'members')==='all'?'selected':''?>>Tout le monde</option>
@@ -400,7 +400,7 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
   <nav class="breadcrumb" style="margin-bottom:1.5rem">
     <a href="<?=u('/forum')?>">Forum</a> <span>›</span> <span>Nouveau sujet</span>
   </nav>
-  <h1 class="forum-title" style="font-size:2rem;margin-bottom:1.5rem">✏️ Nouveau sujet</h1>
+  <h1 class="forum-title" style="font-size:2rem;margin-bottom:1.5rem">Nouveau sujet</h1>
 
   <?php if (isset($formError)): ?>
     <div class="alert alert-error"><?= Helpers::e($formError) ?></div>
@@ -418,7 +418,7 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
           foreach ($cats as $c):
           ?>
             <option value="<?= $c['id'] ?>" <?= (($_GET['cat'] ?? '') == $c['id']) ? 'selected' : '' ?>>
-              <?= Helpers::e($c['icon'] ?? '') ?> <?= Helpers::e($c['name']) ?>
+              <?= ($c['icon'] ?? '') !== '' ? Helpers::e($c['icon']) . ' ' : '' ?><?= Helpers::e($c['name']) ?>
             </option>
           <?php endforeach; ?>
         </select>
@@ -435,7 +435,7 @@ $pageTitle = Helpers::e($topic['title']) . ' — Forum — ' . Config::get('club
       </div>
       <div style="display:flex;gap:1rem;justify-content:flex-end;margin-top:1rem">
         <a href="<?=u('/forum')?>" class="btn btn-ghost">Annuler</a>
-        <button type="submit" class="btn btn-primary">📤 Publier le sujet</button>
+        <button type="submit" class="btn btn-primary">Publier le sujet</button>
       </div>
     </form>
   </div>

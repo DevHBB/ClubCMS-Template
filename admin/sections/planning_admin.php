@@ -106,14 +106,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_booking_status
         $slotDate  = Helpers::dateTimeFormat($oldBooking['date_start'] ?? '');
 
         if ($emailTo && $status === 'confirmed') {
-            $body = "<h2>✅ Inscription confirmée</h2>
+            $body = "<h2>Inscription confirmée</h2>
                 <p>Bonjour <strong>{$emailName}</strong>,</p>
                 <p>Votre inscription pour <strong>{$slotTitle}</strong> ({$slotDate}) a été <strong>confirmée</strong> par un administrateur.</p>";
             if (!class_exists('Notify') || Notify::on('member_booking')) Mailer::send($emailTo, $emailName, "Inscription confirmée — {$slotTitle}", $body);
 
             // Promouvoir automatiquement depuis la liste d'attente si besoin
         } elseif ($emailTo && $status === 'cancelled') {
-            $body = "<h2>❌ Inscription annulée</h2>
+            $body = "<h2>Inscription annulée</h2>
                 <p>Bonjour <strong>{$emailName}</strong>,</p>
                 <p>Votre inscription pour <strong>{$slotTitle}</strong> ({$slotDate}) a été <strong>annulée</strong>.</p>
                 <p>Si vous pensez qu'il s'agit d'une erreur, contactez le club.</p>";
@@ -136,7 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_booking_status
                             $ne = $next['ue'] ?? $next['guest_email'] ?? '';
                             $nn = $next['fn'] ?? $next['guest_name'] ?? 'Membre';
                             if ($ne) {
-                                $prBody = "<h2>✅ Une place s'est libérée !</h2>
+                                $prBody = "<h2>Une place s'est libérée !</h2>
                                     <p>Bonjour <strong>{$nn}</strong>,</p>
                                     <p>Bonne nouvelle ! Une place s'est libérée pour <strong>{$slotTitle}</strong> ({$slotDate}).</p>
                                     <p>Votre inscription est maintenant <strong>confirmée</strong>.</p>";

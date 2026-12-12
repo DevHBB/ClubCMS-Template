@@ -7,7 +7,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_cat'])) {
     $data = [
         'name'        => Helpers::sanitize($_POST['name'] ?? ''),
         'description' => Helpers::sanitize($_POST['description'] ?? ''),
-        'icon'        => Helpers::sanitize($_POST['icon'] ?? '💬'),
+        'icon'        => Helpers::sanitize($_POST['icon'] ?? ''),
         'require_login'=> (int)($_POST['require_login'] ?? 1),
         'order'       => (int)($_POST['order'] ?? 0),
     ];
@@ -50,7 +50,7 @@ ob_start();
       <tbody>
         <?php foreach($cats as $c): ?>
         <tr>
-          <td style="font-size:1.2rem"><?=Helpers::e($c['icon']??'💬')?></td>
+          <td style="font-size:1.2rem"><?=($c['icon']??'')!==''?Helpers::e($c['icon']):Theme::icon('chat',18)?></td>
           <td><strong><?=Helpers::e($c['name'])?></strong><br><small style="color:#64748b"><?=Helpers::e($c['description']??'')?></small></td>
           <td><?=$c['nb_topics']?></td>
           <td><?=$c['order']?></td>
@@ -78,7 +78,7 @@ ob_start();
         <?php if($editCat): ?><input type="hidden" name="cat_id" value="<?=$editCat['id']?>"><?php endif; ?>
         <div class="fg"><label>Nom *</label><input type="text" name="name" value="<?=Helpers::e($editCat['name']??'')?>" required></div>
         <div class="fg"><label>Description</label><input type="text" name="description" value="<?=Helpers::e($editCat['description']??'')?>"></div>
-        <div class="fg"><label>Icône (emoji)</label><input type="text" name="icon" value="<?=Helpers::e($editCat['icon']??'💬')?>" maxlength="4" style="width:80px"></div>
+        <div class="fg"><label>Icône (facultatif)</label><input type="text" name="icon" value="<?=Helpers::e($editCat['icon']??'')?>" maxlength="4" style="width:80px"></div>
         <div class="fg"><label>Ordre</label><input type="number" name="order" value="<?=$editCat['order']??0?>" style="width:80px"></div>
         <div class="fg">
           <label style="display:flex;align-items:center;gap:.5rem;text-transform:none;font-size:.875rem">

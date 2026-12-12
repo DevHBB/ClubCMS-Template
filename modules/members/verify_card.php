@@ -31,8 +31,8 @@ ob_start();
   <div style="max-width:480px;width:100%;text-align:center">
 
     <?php if ($valid): ?>
-      <!-- ✅ Carte valide -->
-      <div style="font-size:4rem;margin-bottom:1rem">✅</div>
+      <!-- Carte valide -->
+      <div style="font-size:4rem;margin-bottom:1rem"><?=Theme::icon('check',54)?></div>
       <h1 style="font-family:var(--font-heading);font-size:2.2rem;letter-spacing:.08em;color:var(--color-success);margin-bottom:.5rem">Carte authentique</h1>
       <p style="color:var(--color-muted);margin-bottom:2rem">Cette carte membre a bien été émise par <strong><?= Helpers::e($club) ?></strong>.</p>
 
@@ -57,7 +57,7 @@ ob_start();
             <td style="padding:.6rem 0">
               <?php $ls = $member['license_status']; ?>
               <span class="badge badge-<?= match($ls) { 'valid'=>'success','pending'=>'warning', default=>'error' } ?>">
-                <?= match($ls) { 'valid'=>'✅ Valide','pending'=>'⏳ En cours','expired'=>'❌ Expirée','rejected'=>'🚫 Refusée',default=>'— Aucune' } ?>
+                <?= match($ls) { 'valid'=>'Valide','pending'=>'En cours','expired'=>'Expirée','rejected'=>'Refusée',default=>'— Aucune' } ?>
               </span>
               <?php if ($ls === 'valid' && $member['license_expiry']): ?>
                 <span style="font-size:.75rem;color:var(--color-muted);margin-left:.4rem">jusqu'au <?= Helpers::dateFormat($member['license_expiry']) ?></span>
@@ -72,20 +72,20 @@ ob_start();
       </div>
 
       <div style="background:color-mix(in srgb,var(--color-success) 8%,transparent);border:1px solid color-mix(in srgb,var(--color-success) 25%,transparent);border-radius:var(--radius-sm);padding:.875rem;font-size:.8rem;color:var(--color-muted)">
-        🔒 Cette vérification est sécurisée par signature numérique HMAC-SHA256.<br>
+        Cette vérification est sécurisée par signature numérique HMAC-SHA256.<br>
         Toute carte modifiée serait détectée comme invalide.
       </div>
 
     <?php else: ?>
-      <!-- ❌ Carte invalide -->
-      <div style="font-size:4rem;margin-bottom:1rem">❌</div>
+      <!-- Carte invalide -->
+      <div style="font-size:4rem;margin-bottom:1rem"><?=Theme::icon('close',54)?></div>
       <h1 style="font-family:var(--font-heading);font-size:2.2rem;letter-spacing:.08em;color:var(--color-error);margin-bottom:.5rem">Carte invalide</h1>
       <p style="color:var(--color-muted);margin-bottom:2rem">
         Cette carte n'a pas pu être vérifiée.<br>
         Elle n'a peut-être pas été émise par <strong><?= Helpers::e($club) ?></strong>, ou a été modifiée.
       </p>
       <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:var(--radius-sm);padding:.875rem;font-size:.875rem;color:#991b1b">
-        ⚠️ En cas de doute, contactez directement le club.<br>
+        En cas de doute, contactez directement le club.<br>
         <?php if (Config::get('club_email')): ?>
           <a href="mailto:<?= Helpers::e(Config::get('club_email')) ?>" style="color:#991b1b"><?= Helpers::e(Config::get('club_email')) ?></a>
         <?php endif; ?>

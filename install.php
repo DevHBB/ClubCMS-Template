@@ -6,6 +6,7 @@
 
 // TOUJOURS en premier, avant tout output et tout traitement
 session_start();
+require_once __DIR__ . '/core/Theme.php'; // icônes SVG de l'assistant
 
 define('INSTALL_MODE', true);
 $step  = (int)($_GET['step'] ?? 0);
@@ -361,7 +362,7 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
 </head>
 <body>
 <div class="wrap">
-  <div class="logo">⚡ ClubCMS</div>
+  <div class="logo">ClubCMS</div>
   <div class="sub">Assistant d'installation — Configurez votre site en 5 minutes</div>
 
   <?php if (!$success): ?>
@@ -370,12 +371,12 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
     <?php foreach (['Vérif.','BDD','Club','Admin','Intégr.','Finaliser'] as $i=>$lbl):
       $n=$i; $cls=$n<$step?'done':($n===$step?'active':'');
     ?>
-    <div class="step <?=$cls?>"><div class="step-c"><?=$n<$step?'✓':($n===0?'🔍':$n)?></div><div class="step-l"><?=$lbl?></div></div>
+    <div class="step <?=$cls?>"><div class="step-c"><?=$n<$step?'✓':($n===0?'':$n)?></div><div class="step-l"><?=$lbl?></div></div>
     <?php endforeach; ?>
   </div>
   <?php endif; ?>
 
-  <?php if ($error): ?><div class="alert err">⚠️ <?=$error?></div><?php endif; ?>
+  <?php if ($error): ?><div class="alert err"><?=$error?></div><?php endif; ?>
 
   <?php if ($step===0 && !$success): ?>
   <!-- ══ ÉTAPE 0 : VÉRIFICATION ENVIRONNEMENT ══ -->
@@ -430,9 +431,9 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
           || str_contains(strtolower(__DIR__), 'laragon');
 
   $extMsg = "<br><span style='display:inline-block;margin-top:.4rem;line-height:1.9'>"
-           . "🖥️ <strong>XAMPP</strong> : XAMPP Control Panel → Config → <code>php.ini</code> → retirez le <code>;</code> devant l'extension → redémarrez Apache.<br>"
-           . "🌐 <strong>Hébergeur</strong> (OVH, o2switch, Infomaniak…) : panneau de contrôle → <em>Version PHP</em> ou <em>Extensions PHP</em> → activez l'extension.<br>"
-           . "❓ Pas d'accès ? Contactez votre hébergeur en demandant d'activer cette extension PHP."
+           . "<strong>XAMPP</strong> : XAMPP Control Panel → Config → <code>php.ini</code> → retirez le <code>;</code> devant l'extension → redémarrez Apache.<br>"
+           . "<strong>Hébergeur</strong> (OVH, o2switch, Infomaniak…) : panneau de contrôle → <em>Version PHP</em> ou <em>Extensions PHP</em> → activez l'extension.<br>"
+           . "Pas d'accès ? Contactez votre hébergeur en demandant d'activer cette extension PHP."
            . "</span>";
 
   $checks = [
@@ -476,43 +477,43 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   ?>
 
   <div class="card">
-    <div class="card-title"><span>🔍</span> Vérification de votre environnement</div>
+    <div class="card-title"><span><?=Theme::icon('search',18)?></span> Vérification de votre environnement</div>
     <div class="card-desc">ClubCMS vérifie que votre serveur est correctement configuré avant de commencer.</div>
 
     <div style="display:flex;flex-direction:column;gap:0">
       <?php foreach ($checks as [$label,$ok,$msgOk,$msgFail]): ?>
       <div style="display:flex;align-items:flex-start;gap:.875rem;padding:.75rem 0;border-bottom:1px solid var(--border)">
-        <span style="font-size:1.1rem;flex-shrink:0;margin-top:.05rem"><?=$ok?'✅':($label==='mod_rewrite Apache'?'⚠️':'❌')?></span>
+        <span style="font-size:1.1rem;flex-shrink:0;margin-top:.05rem"><?=Theme::icon($ok?'check':($label==='mod_rewrite Apache'?'alert':'close'),18)?></span>
         <div style="flex:1">
           <div style="font-weight:600;font-size:.875rem"><?=$label?></div>
           <div style="font-size:.78rem;color:<?=$ok?'var(--success)':($label==='mod_rewrite Apache'?'#f59e0b':'var(--error)')?>">
             <?=$ok?$msgOk:$msgFail?>
           </div>
         </div>
-        <span style="font-size:1rem;flex-shrink:0"><?=$ok?'':'→'?></span>
+        <span style="font-size:1rem;flex-shrink:0"><?=$ok?Theme::icon('check',16):'→'?></span>
       </div>
       <?php endforeach; ?>
     </div>
 
     <?php if ($criticalFail): ?>
     <div style="background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);border-radius:8px;padding:1rem;margin-top:1.25rem">
-      <strong style="color:var(--error)">❌ Des problèmes critiques empêchent l'installation.</strong><br>
-      <span style="font-size:.82rem;color:var(--muted)">Corrigez les éléments marqués ❌ ci-dessus, puis rechargez cette page.</span>
+      <strong style="color:var(--error)">Des problèmes critiques empêchent l'installation.</strong><br>
+      <span style="font-size:.82rem;color:var(--muted)">Corrigez les éléments marqués ci-dessus, puis rechargez cette page.</span>
     </div>
     <?php elseif ($allOk): ?>
     <div style="background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.3);border-radius:8px;padding:1rem;margin-top:1.25rem">
-      <strong style="color:var(--success)">✅ Tout est parfait ! Votre serveur est prêt.</strong><br>
+      <strong style="color:var(--success)">Tout est parfait ! Votre serveur est prêt.</strong><br>
       <span style="font-size:.82rem;color:var(--muted)">Cliquez sur "Commencer l'installation" pour configurer votre site.</span>
     </div>
     <?php else: ?>
     <div style="background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);border-radius:8px;padding:1rem;margin-top:1.25rem">
-      <strong style="color:var(--accent2)">⚠️ Quelques points à vérifier, mais vous pouvez continuer.</strong><br>
+      <strong style="color:var(--accent2)">Quelques points à vérifier, mais vous pouvez continuer.</strong><br>
       <span style="font-size:.82rem;color:var(--muted)">L'installation est possible mais certaines fonctionnalités pourraient ne pas fonctionner correctement.</span>
     </div>
     <?php endif; ?>
 
     <div class="actions" style="margin-top:1.5rem">
-      <button type="button" onclick="location.reload()" class="btn btn-ghost">🔄 Revérifier</button>
+      <button type="button" onclick="location.reload()" class="btn btn-ghost">Revérifier</button>
       <?php if (!$criticalFail): ?>
       <a href="install.php?step=1" class="btn btn-primary">Commencer l'installation →</a>
       <?php endif; ?>
@@ -522,7 +523,7 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   <?php if (!$modRewrite && $isLocal): ?>
   <!-- Guide XAMPP mod_rewrite -->
   <div id="xampp-fix" class="card" style="border-color:rgba(245,158,11,.4)">
-    <div class="card-title"><span>🛠️</span> Comment activer mod_rewrite sur XAMPP</div>
+    <div class="card-title"><span><?=Theme::icon('settings',18)?></span> Comment activer mod_rewrite sur XAMPP</div>
     <div class="card-desc">Sans cette configuration, les pages du site (articles, forum, galerie...) retourneront des erreurs 404. Suivez ces 3 étapes — <strong style="color:var(--accent2)">2 minutes</strong> :</div>
 
     <div style="background:rgba(0,0,0,.3);border-radius:8px;padding:1.1rem;font-size:.82rem;line-height:2;font-family:monospace;margin-bottom:1rem">
@@ -547,12 +548,12 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
 
   <!-- Guide Hébergeur mutualisé -->
   <div class="card" style="border-color:rgba(99,102,241,.4);margin-top:1rem">
-    <div class="card-title"><span>🌐</span> Vous êtes sur un hébergeur mutualisé ? (OVH, o2switch, Infomaniak, Hostinger…)</div>
+    <div class="card-title"><span><?=Theme::icon('globe',18)?></span> Vous êtes sur un hébergeur mutualisé ? (OVH, o2switch, Infomaniak, Hostinger…)</div>
     <div class="card-desc">Pas de panneau XAMPP ici. Voici comment résoudre chaque problème selon votre hébergeur :</div>
 
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:.75rem">
       <div style="background:rgba(0,0,0,.2);border-radius:8px;padding:.875rem;font-size:.82rem;line-height:1.9">
-        <div style="color:var(--accent2);font-weight:700;margin-bottom:.5rem">📁 cPanel (OVH mutualisé, HostGator, PlanetHoster…)</div>
+        <div style="color:var(--accent2);font-weight:700;margin-bottom:.5rem">cPanel (OVH mutualisé, HostGator, PlanetHoster…)</div>
         Connectez-vous à votre espace client<br>
         → <strong>cPanel</strong> → rubrique "Logiciels"<br>
         → <strong>Sélectionner une version PHP</strong><br>
@@ -562,7 +563,7 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
         → Cliquez <strong>Enregistrer</strong>
       </div>
       <div style="background:rgba(0,0,0,.2);border-radius:8px;padding:.875rem;font-size:.82rem;line-height:1.9">
-        <div style="color:var(--accent2);font-weight:700;margin-bottom:.5rem">⚙️ Plesk (Infomaniak, LWS, Ionos…)</div>
+        <div style="color:var(--accent2);font-weight:700;margin-bottom:.5rem">Plesk (Infomaniak, LWS, Ionos…)</div>
         Espace client → <strong>Plesk</strong><br>
         → Domaines → votre domaine<br>
         → <strong>Paramètres PHP</strong><br>
@@ -571,15 +572,15 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
         → Cliquez <strong>Appliquer</strong>
       </div>
       <div style="background:rgba(0,0,0,.2);border-radius:8px;padding:.875rem;font-size:.82rem;line-height:1.9">
-        <div style="color:var(--accent2);font-weight:700;margin-bottom:.5rem">🔧 o2switch (hPanel)</div>
+        <div style="color:var(--accent2);font-weight:700;margin-bottom:.5rem">o2switch (hPanel)</div>
         Espace client o2switch<br>
         → <strong>Version PHP multi</strong><br>
         → Sélectionnez PHP 8.1 ou 8.2<br>
         → Activez les extensions nécessaires<br>
-        → <strong>Mod_rewrite</strong> : déjà activé par défaut chez o2switch ✅
+        → <strong>Mod_rewrite</strong> : déjà activé par défaut chez o2switch
       </div>
       <div style="background:rgba(0,0,0,.2);border-radius:8px;padding:.875rem;font-size:.82rem;line-height:1.9">
-        <div style="color:var(--accent2);font-weight:700;margin-bottom:.5rem">🟣 Hostinger</div>
+        <div style="color:var(--accent2);font-weight:700;margin-bottom:.5rem">Hostinger</div>
         Espace client → <strong>Hébergement</strong><br>
         → <strong>Configuration PHP</strong><br>
         → Version : PHP 8.1 ou 8.2<br>
@@ -587,19 +588,19 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
         → Sauvegardez
       </div>
       <div style="background:rgba(0,0,0,.2);border-radius:8px;padding:.875rem;font-size:.82rem;line-height:1.9">
-        <div style="color:var(--accent2);font-weight:700;margin-bottom:.5rem">📄 Via fichier php.ini (tous hébergeurs)</div>
+        <div style="color:var(--accent2);font-weight:700;margin-bottom:.5rem">Via fichier php.ini (tous hébergeurs)</div>
         Créez un fichier <code>php.ini</code> à la racine du site :<br>
         <code style="display:block;background:rgba(0,0,0,.3);padding:.5rem;border-radius:4px;margin-top:.4rem;line-height:1.7">extension=pdo_mysql<br>extension=gd<br>extension=mbstring<br>extension=fileinfo<br>extension=curl<br>extension=zip</code>
       </div>
       <div style="background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.3);border-radius:8px;padding:.875rem;font-size:.82rem;line-height:1.9">
-        <div style="color:var(--accent2);font-weight:700;margin-bottom:.5rem">📞 En dernier recours</div>
+        <div style="color:var(--accent2);font-weight:700;margin-bottom:.5rem">En dernier recours</div>
         Contactez le support de votre hébergeur avec ce message :<br><br>
         <em style="color:rgba(255,255,255,.7)">"Bonjour, j'installe une application PHP 8.1. J'ai besoin que les extensions suivantes soient activées : pdo_mysql, gd, mbstring, fileinfo, curl, zip. Merci également de confirmer que mod_rewrite est activé."</em>
       </div>
     </div>
 
     <div style="background:rgba(99,102,241,.1);border:1px solid rgba(99,102,241,.3);border-radius:8px;padding:.875rem;margin-top:1rem;font-size:.82rem">
-      <strong>💡 Bon à savoir :</strong> Sur la plupart des hébergeurs modernes (o2switch, Infomaniak, Hostinger), toutes les extensions sont déjà activées par défaut avec PHP 8.1+.
+      <strong>Bon à savoir :</strong> Sur la plupart des hébergeurs modernes (o2switch, Infomaniak, Hostinger), toutes les extensions sont déjà activées par défaut avec PHP 8.1+.
       Si vous avez juste une erreur <strong>mod_rewrite</strong>, vérifiez que le fichier <code>.htaccess</code> est bien présent à la racine du site.
     </div>
   </div>
@@ -608,7 +609,7 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   <?php elseif ($step===1 && !$success): ?>
   <!-- ══ ÉTAPE 1 : BDD ══ -->
   <div class="card">
-    <div class="card-title"><span>🗄️</span> Connexion à la base de données</div>
+    <div class="card-title"><span><?=Theme::icon('folder',18)?></span> Connexion à la base de données</div>
     <div class="card-desc">Créez d'abord une base de données MySQL vide dans votre hébergeur, puis renseignez les informations ci-dessous.</div>
     <form method="post">
       <div class="grid2">
@@ -625,7 +626,7 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   <?php elseif ($step===2 && !$success): ?>
   <!-- ══ ÉTAPE 2 : CLUB ══ -->
   <div class="card">
-    <div class="card-title"><span>🏟️</span> Informations du club</div>
+    <div class="card-title"><span><?=Theme::icon('flag',18)?></span> Informations du club</div>
     <div class="card-desc">Ces infos apparaîtront sur le site, les emails et la carte membre PDF.</div>
     <form method="post" enctype="multipart/form-data">
       <div class="grid2">
@@ -643,8 +644,8 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
         <div class="fg"><label>Couleur secondaire</label><div class="color-row"><input type="color" name="secondary_color" value="#f59e0b"><input type="text" value="#f59e0b" style="flex:1" oninput="this.previousElementSibling.value=this.value"></div></div>
         <div class="fg"><label>Police des titres</label><select name="font_heading"><?php foreach($fonts as $f): ?><option value="<?=$f?>" <?=$f==='Bebas Neue'?'selected':''?>><?=$f?></option><?php endforeach; ?></select></div>
         <div class="fg"><label>Police du texte</label><select name="font_body"><?php foreach($fonts as $f): ?><option value="<?=$f?>" <?=$f==='DM Sans'?'selected':''?>><?=$f?></option><?php endforeach; ?></select></div>
-        <div class="fg"><label>Logo du club</label><div class="file-zone"><input type="file" name="logo" accept="image/*"><div class="file-icon">🖼️</div><div class="file-txt">PNG, SVG recommandé</div></div></div>
-        <div class="fg"><label>Image bannière (Hero)</label><div class="file-zone"><input type="file" name="hero" accept="image/*"><div class="file-icon">🌄</div><div class="file-txt">Min. 1920px de large</div></div></div>
+        <div class="fg"><label>Logo du club</label><div class="file-zone"><input type="file" name="logo" accept="image/*"><div class="file-icon"><?=Theme::icon('image',18)?></div><div class="file-txt">PNG, SVG recommandé</div></div></div>
+        <div class="fg"><label>Image bannière (Hero)</label><div class="file-zone"><input type="file" name="hero" accept="image/*"><div class="file-icon"><?=Theme::icon('image',18)?></div><div class="file-txt">Min. 1920px de large</div></div></div>
       </div>
       <div class="actions"><a href="install.php?step=1" class="btn btn-ghost">← Retour</a><button type="submit" class="btn btn-primary">Suivant →</button></div>
     </form>
@@ -653,7 +654,7 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   <?php elseif ($step===3 && !$success): ?>
   <!-- ══ ÉTAPE 3 : ADMIN ══ -->
   <div class="card">
-    <div class="card-title"><span>👑</span> Compte Super Administrateur</div>
+    <div class="card-title"><span><?=Theme::icon('shield',18)?></span> Compte Super Administrateur</div>
     <div class="card-desc">Ce compte aura accès à tout : paiements, modules, configuration avancée.</div>
     <form method="post">
       <div class="grid2">
@@ -670,7 +671,7 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   <?php elseif ($step===4 && !$success): ?>
   <!-- ══ ÉTAPE 4 : INTÉGRATIONS ══ -->
   <div class="card">
-    <div class="card-title"><span>🔌</span> Emails & Clés API <span class="badge">Optionnel</span></div>
+    <div class="card-title"><span><?=Theme::icon('mail',18)?></span> Emails & Clés API <span class="badge">Optionnel</span></div>
     <div class="card-desc">Tout peut être configuré plus tard depuis l'administration du site.</div>
     <form method="post">
       <div class="sdiv"><span>SMTP — ENVOI D'EMAILS</span></div>
@@ -705,9 +706,9 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   <?php elseif ($step===5 && !$success): ?>
   <!-- ══ ÉTAPE 5 : LANCER ══ -->
   <div class="card">
-    <div class="card-title"><span>🚀</span> Lancer l'installation</div>
+    <div class="card-title"><span><?=Theme::icon('bolt',18)?></span> Lancer l'installation</div>
     <div class="card-desc">Tout est prêt. Cliquez pour créer les fichiers de configuration.</div>
-    <div class="alert info">ℹ️ Cette action va créer <code>config/config.php</code> et <code>.htaccess</code>. Le dossier doit être accessible en écriture par Apache.</div>
+    <div class="alert info">Cette action va créer <code>config/config.php</code> et <code>.htaccess</code>. Le dossier doit être accessible en écriture par Apache.</div>
     <form method="post">
       <div class="actions"><a href="install.php?step=4" class="btn btn-ghost">← Retour</a><button type="submit" class="btn btn-success">✓ Lancer l'installation</button></div>
     </form>
@@ -747,7 +748,7 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
 
   <!-- Vérifications système -->
   <div class="card" style="margin-bottom:1rem">
-    <div class="card-title" style="margin-bottom:1.25rem"><span>🔍</span> Vérification de votre environnement</div>
+    <div class="card-title" style="margin-bottom:1.25rem"><span><?=Theme::icon('search',18)?></span> Vérification de votre environnement</div>
 
     <?php
     $checks = [
@@ -787,18 +788,18 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
     foreach ($checks as $c) {
       if (!$c['ok']) $allOk = false;
       echo '<div style="display:flex;align-items:flex-start;gap:.75rem;padding:.65rem 0;border-bottom:1px solid rgba(255,255,255,.05)">';
-      echo '<span style="font-size:1.1rem;flex-shrink:0">'.($c['ok']?'✅':'❌').'</span>';
+      echo '<span style="font-size:1.1rem;flex-shrink:0">'.Theme::icon($c['ok']?'check':'close',18).'</span>';
       echo '<div>';
       echo '<div style="font-weight:600;font-size:.875rem">'.$c['label'].'</div>';
       echo '<div style="font-size:.78rem;color:'.($c['ok']?'var(--success)':'var(--error))').'">';
-      echo $c['ok'] ? $c['msg'] : '⚠️ '.$c['fix'];
+      echo $c['ok'] ? $c['msg'] : ''.$c['fix'];
       echo '</div></div></div>';
     }
     ?>
 
     <!-- Vérification mod_rewrite via JS (seul moyen fiable) -->
     <div style="display:flex;align-items:flex-start;gap:.75rem;padding:.65rem 0" id="rewrite-check">
-      <span style="font-size:1.1rem;flex-shrink:0" id="rewrite-icon">⏳</span>
+      <span style="font-size:1.1rem;flex-shrink:0" id="rewrite-icon"><?=Theme::icon('clock',14)?></span>
       <div>
         <div style="font-weight:600;font-size:.875rem">mod_rewrite Apache (URLs propres)</div>
         <div style="font-size:.78rem;color:var(--muted)" id="rewrite-msg">Vérification en cours...</div>
@@ -809,16 +810,16 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   <!-- Alerte mod_rewrite si XAMPP détecté -->
   <div id="rewrite-ok-block" style="display:none">
     <div class="success-banner">
-      <div style="font-size:3rem;margin-bottom:.75rem">🎉</div>
+      <div style="font-size:3rem;margin-bottom:.75rem"><?=Theme::icon('star',40)?></div>
       <div style="font-family:'Bebas Neue',sans-serif;font-size:2.2rem;letter-spacing:.12em;color:var(--success);margin-bottom:.5rem">Tout est prêt !</div>
       <p style="color:var(--muted);font-size:.9rem;margin-bottom:1.5rem">Le site fonctionne avec des URLs propres. Accédez à votre site :</p>
       <div class="ql-grid" id="links-grid">
-        <a href="<?=$urlSite?>" class="ql-card" target="_blank"><div class="ql-icon">🌐</div><div class="ql-title">Voir le site</div><div class="ql-desc">Page d'accueil</div></a>
-        <a href="<?=$urlAdmin?>" class="ql-card" target="_blank"><div class="ql-icon">⚙️</div><div class="ql-title">Administration</div><div class="ql-desc">Tableau de bord</div></a>
-        <a href="<?=$urlPages?>" class="ql-card" target="_blank"><div class="ql-icon">🏠</div><div class="ql-title">Modifier l'accueil</div><div class="ql-desc">Blocs, hero, texte...</div></a>
-        <a href="<?=$urlAppear?>" class="ql-card" target="_blank"><div class="ql-icon">🎨</div><div class="ql-title">Thème & couleurs</div><div class="ql-desc">Logo, polices...</div></a>
-        <a href="<?=$urlUsers?>" class="ql-card" target="_blank"><div class="ql-icon">👥</div><div class="ql-title">Membres</div><div class="ql-desc">Rôles, licences...</div></a>
-        <a href="<?=$urlPlann?>" class="ql-card" target="_blank"><div class="ql-icon">📅</div><div class="ql-title">Planning</div><div class="ql-desc">Créneaux, réservations</div></a>
+        <a href="<?=$urlSite?>" class="ql-card" target="_blank"><div class="ql-icon"><?=Theme::icon('globe',18)?></div><div class="ql-title">Voir le site</div><div class="ql-desc">Page d'accueil</div></a>
+        <a href="<?=$urlAdmin?>" class="ql-card" target="_blank"><div class="ql-icon"><?=Theme::icon('settings',18)?></div><div class="ql-title">Administration</div><div class="ql-desc">Tableau de bord</div></a>
+        <a href="<?=$urlPages?>" class="ql-card" target="_blank"><div class="ql-icon"><?=Theme::icon('home',18)?></div><div class="ql-title">Modifier l'accueil</div><div class="ql-desc">Blocs, hero, texte...</div></a>
+        <a href="<?=$urlAppear?>" class="ql-card" target="_blank"><div class="ql-icon"><?=Theme::icon('palette',18)?></div><div class="ql-title">Thème & couleurs</div><div class="ql-desc">Logo, polices...</div></a>
+        <a href="<?=$urlUsers?>" class="ql-card" target="_blank"><div class="ql-icon"><?=Theme::icon('users',18)?></div><div class="ql-title">Membres</div><div class="ql-desc">Rôles, licences...</div></a>
+        <a href="<?=$urlPlann?>" class="ql-card" target="_blank"><div class="ql-icon"><?=Theme::icon('calendar',18)?></div><div class="ql-title">Planning</div><div class="ql-desc">Créneaux, réservations</div></a>
       </div>
     </div>
   </div>
@@ -826,10 +827,10 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   <!-- Bloc affiché si mod_rewrite NE FONCTIONNE PAS (XAMPP non configuré) -->
   <div id="rewrite-fail-block" style="display:none">
     <div style="background:rgba(245,158,11,.12);border:2px solid rgba(245,158,11,.5);border-radius:var(--r);padding:1.5rem;margin-bottom:1rem">
-      <div style="font-size:1.1rem;font-weight:700;color:var(--accent2);margin-bottom:.75rem">⚠️ Configuration XAMPP incomplète — 3 étapes requises</div>
+      <div style="font-size:1.1rem;font-weight:700;color:var(--accent2);margin-bottom:.75rem">Configuration XAMPP incomplète — 3 étapes requises</div>
 
       <p style="color:var(--muted);font-size:.875rem;margin-bottom:1.25rem">
-        La base de données est installée ✅ mais le routage des URLs n'est pas activé.
+        La base de données est installée mais le routage des URLs n'est pas activé.
         Sans cette configuration, les pages articles/forum/galerie etc. retourneront une erreur 404.
       </p>
 
@@ -851,35 +852,35 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
         <strong style="color:var(--text)">Puis :</strong> Revenez sur cette page et cliquez "Re-vérifier" ci-dessous.
       </div>
 
-      <button onclick="checkRewrite()" class="btn btn-primary" style="width:100%">🔄 Re-vérifier après redémarrage Apache</button>
+      <button onclick="checkRewrite()" class="btn btn-primary" style="width:100%">Re-vérifier après redémarrage Apache</button>
     </div>
 
     <!-- Les liens fonctionnent quand même avec index.php?route= -->
     <div class="card">
-      <div class="card-title" style="margin-bottom:1rem"><span>✅</span> Ce qui fonctionne déjà maintenant</div>
+      <div class="card-title" style="margin-bottom:1rem"><span><?=Theme::icon('check',18)?></span> Ce qui fonctionne déjà maintenant</div>
       <p style="color:var(--muted);font-size:.85rem;margin-bottom:1.25rem">
         La base de données et le site de base fonctionnent. Ces liens utilisent le format compatible XAMPP (<code>index.php?route=...</code>) :
       </p>
       <div class="ql-grid">
-        <a href="<?=$urlSite?>" class="ql-card" target="_blank"><div class="ql-icon">🌐</div><div class="ql-title">Voir le site</div><div class="ql-desc">index.php?route=home</div></a>
-        <a href="<?=$urlAdmin?>" class="ql-card" target="_blank"><div class="ql-icon">⚙️</div><div class="ql-title">Administration</div><div class="ql-desc">index.php?route=admin</div></a>
-        <a href="<?=$urlPages?>" class="ql-card" target="_blank"><div class="ql-icon">🏠</div><div class="ql-title">Modifier l'accueil</div><div class="ql-desc">Pages & accueil</div></a>
-        <a href="<?=$urlAppear?>" class="ql-card" target="_blank"><div class="ql-icon">🎨</div><div class="ql-title">Thème & couleurs</div><div class="ql-desc">Apparence</div></a>
+        <a href="<?=$urlSite?>" class="ql-card" target="_blank"><div class="ql-icon"><?=Theme::icon('globe',18)?></div><div class="ql-title">Voir le site</div><div class="ql-desc">index.php?route=home</div></a>
+        <a href="<?=$urlAdmin?>" class="ql-card" target="_blank"><div class="ql-icon"><?=Theme::icon('settings',18)?></div><div class="ql-title">Administration</div><div class="ql-desc">index.php?route=admin</div></a>
+        <a href="<?=$urlPages?>" class="ql-card" target="_blank"><div class="ql-icon"><?=Theme::icon('home',18)?></div><div class="ql-title">Modifier l'accueil</div><div class="ql-desc">Pages & accueil</div></a>
+        <a href="<?=$urlAppear?>" class="ql-card" target="_blank"><div class="ql-icon"><?=Theme::icon('palette',18)?></div><div class="ql-title">Thème & couleurs</div><div class="ql-desc">Apparence</div></a>
       </div>
     </div>
   </div>
 
   <!-- FAQ -->
   <div class="card">
-    <div class="card-title" style="margin-bottom:1rem"><span>❓</span> Que faire maintenant ?</div>
+    <div class="card-title" style="margin-bottom:1rem"><span><?=Theme::icon('star',18)?></span> Que faire maintenant ?</div>
     <?php
     $faqs=[
-      ['🎨 Changer les couleurs et le logo', 'Admin → Paramètres → Apparence. Couleur principale, secondaire, police, logo et image de bannière.'],
-      ['📝 Modifier la page d\'accueil', 'Admin → Pages & accueil → Accueil. Modifiez le hero et ajoutez des blocs : texte, boîtes d\'info, carte Google Maps, galerie, planning, FAQ, HTML libre...'],
-      ['👥 Inviter des membres', 'Partagez l\'URL de votre site. Les membres s\'inscrivent eux-mêmes. Gérez-les dans Admin → Membres.'],
-      ['📅 Créer un créneau de planning', 'Admin → Planning → "+ Nouveau créneau". Définissez le type, le coach, si une inscription est requise.'],
-      ['🛒 Activer la boutique', 'Admin → Boutique → Ajouter un produit. Configurez Stripe/PayPal dans Paramètres → Paiements pour le paiement en ligne.'],
-      ['📄 Valider les licences', 'Admin → Licences. Les membres soumettent leur justificatif. Validez ou refusez en un clic.'],
+      ['Changer les couleurs et le logo', 'Admin → Paramètres → Apparence. Couleur principale, secondaire, police, logo et image de bannière.'],
+      ['Modifier la page d\'accueil', 'Admin → Pages & accueil → Accueil. Modifiez le hero et ajoutez des blocs : texte, boîtes d\'info, carte Google Maps, galerie, planning, FAQ, HTML libre...'],
+      ['Inviter des membres', 'Partagez l\'URL de votre site. Les membres s\'inscrivent eux-mêmes. Gérez-les dans Admin → Membres.'],
+      ['Créer un créneau de planning', 'Admin → Planning → "+ Nouveau créneau". Définissez le type, le coach, si une inscription est requise.'],
+      ['Activer la boutique', 'Admin → Boutique → Ajouter un produit. Configurez Stripe/PayPal dans Paramètres → Paiements pour le paiement en ligne.'],
+      ['Valider les licences', 'Admin → Licences. Les membres soumettent leur justificatif. Validez ou refusez en un clic.'],
     ];
     foreach($faqs as $i=>[$q,$a]):
     ?>
@@ -891,7 +892,7 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   </div>
 
   <div class="danger-box">
-    <strong>🔴 SÉCURITÉ — Supprimez install.php maintenant</strong>
+    <strong>SÉCURITÉ — Supprimez install.php maintenant</strong>
     <p>Tant que ce fichier existe, n'importe qui peut réinstaller le site et effacer toutes vos données.<br><br>
     <strong style="color:#fff">FileZilla :</strong> Connexion FTP → clic droit sur <code>install.php</code> → Supprimer<br>
     <strong style="color:#fff">cPanel :</strong> Gestionnaire de fichiers → sélectionner <code>install.php</code> → Supprimer</p>
@@ -907,7 +908,7 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   // Vérification mod_rewrite : on tente d'accéder à une URL réécrite
   // Si mod_rewrite fonctionne, rewrite_test.php sera accessible sans passer par index.php
   async function checkRewrite() {
-    document.getElementById('rewrite-icon').textContent = '⏳';
+    document.getElementById('rewrite-icon').innerHTML = <?=json_encode(Theme::icon('clock',18))?>;
     document.getElementById('rewrite-msg').textContent  = 'Vérification en cours...';
     document.getElementById('rewrite-msg').style.color  = 'var(--muted)';
 
@@ -937,7 +938,7 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   }
 
   function setRewriteOk() {
-    document.getElementById('rewrite-icon').textContent = '✅';
+    document.getElementById('rewrite-icon').innerHTML = <?=json_encode(Theme::icon('check',18))?>;
     document.getElementById('rewrite-msg').textContent  = 'Actif — les URLs propres fonctionnent.';
     document.getElementById('rewrite-msg').style.color  = 'var(--success)';
     document.getElementById('rewrite-ok-block').style.display   = 'block';
@@ -945,7 +946,7 @@ input[type=color]{width:44px;height:38px;border-radius:8px;border:1px solid var(
   }
 
   function setRewriteFail() {
-    document.getElementById('rewrite-icon').textContent = '⚠️';
+    document.getElementById('rewrite-icon').innerHTML = <?=json_encode(Theme::icon('alert',18))?>;
     document.getElementById('rewrite-msg').textContent  = 'Non configuré — les articles/pages retourneront des erreurs 404. Suivez les instructions ci-dessous.';
     document.getElementById('rewrite-msg').style.color  = '#f59e0b';
     document.getElementById('rewrite-ok-block').style.display   = 'none';

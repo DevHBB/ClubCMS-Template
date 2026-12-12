@@ -251,7 +251,7 @@ try {
     foreach ($upcomingReminders as $ev) {
         Database::run("INSERT IGNORE INTO cc_benv_reminders_sent (event_id,user_id) VALUES (?,?)", [$ev['id'],$userId]);
         Mailer::send($user['email'],$user['firstname'],"Rappel bénévole — ".$ev['title'],
-            "<h2>⏰ Rappel demain !</h2><p>Vous participez à <strong>".htmlspecialchars($ev['title'])."</strong> le ".date('d/m/Y H:i',strtotime($ev['date_start'])).".</p>");
+            "<h2>Rappel demain !</h2><p>Vous participez à <strong>".htmlspecialchars($ev['title'])."</strong> le ".date('d/m/Y H:i',strtotime($ev['date_start'])).".</p>");
     }
 } catch(Exception $e) {}
 
@@ -267,11 +267,12 @@ if ($action === 'chat' && isset($_GET['poll'])) {
             echo json_encode(['messages'=>[],'closed'=>true]); exit;
         }
         $msgs = Database::all(
-            "SELECT c.*,u.firstname,u.lastname FROM cc_benv_chat c
+            "SELECT c.*,u.firstname,u.lastname,u.avatar FROM cc_benv_chat c
              LEFT JOIN cc_users u ON c.user_id=u.id
              WHERE c.channel=? AND c.id>? ORDER BY c.created_at ASC LIMIT 30",
             [$ch,$since]
         );
+        foreach ($msgs as &$mm) { $mm['avatar_url'] = Helpers::avatarUrl($mm); unset($mm['avatar']); } unset($mm);
         echo json_encode(['messages'=>$msgs,'closed'=>false]);
     } catch(Exception $e) {
         echo json_encode(['messages'=>[],'error'=>$e->getMessage()]);
@@ -322,7 +323,7 @@ if (isset($_POST['join_event'])) {
         if ($ev) {
             $admins = Database::all("SELECT email,firstname FROM cc_users WHERE role IN ('admin','superadmin')");
             foreach ($admins as $a) Mailer::send($a['email'],$a['firstname'],"Bénévole inscrit — ".$ev['title'],
-                "<h2>🙋 Nouveau bénévole</h2><p><strong>".htmlspecialchars($user['firstname'].' '.$user['lastname'])."</strong> participe à <strong>".htmlspecialchars($ev['title'])."</strong>.</p>");
+                "<h2>Nouveau bénévole</h2><p><strong>".htmlspecialchars($user['firstname'].' '.$user['lastname'])."</strong> participe à <strong>".htmlspecialchars($ev['title'])."</strong>.</p>");
         }
     } catch(Exception $e) {}
     Helpers::redirect(u('/benevole/planning'));
@@ -614,27 +615,27 @@ if (isset($_GET['benv_verify_qr']) && $canVerifCarte) {
 $cardVerifyResult = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['verify_card_pdf']) && $canVerifCarte) {
     if (empty($_FILES['card_pdf']['tmp_name']) || $_FILES['card_pdf']['size'] === 0) {
-        $cardVerifyResult = ['type'=>'warning','msg'=>'⚠️ Aucun fichier reçu.'];
+        $cardVerifyResult = ['type'=>'warning','msg'=>'Aucun fichier reçu.'];
     } else {
         $pdfContent = @file_get_contents($_FILES['card_pdf']['tmp_name']);
         if (!$pdfContent || substr($pdfContent,0,4) !== '%PDF') {
-            $cardVerifyResult = ['type'=>'error','msg'=>"❌ Fichier invalide — ce n'est pas un PDF."];
+            $cardVerifyResult = ['type'=>'error','msg'=>"Fichier invalide — ce n'est pas un PDF."];
         } else {
             $hashFromPdf = null; $memberIdFromPdf = null;
             if (preg_match('/CLUBCMS-HASH:([a-f0-9]{12})/i', $pdfContent, $mh)) $hashFromPdf = strtolower($mh[1]);
             if (preg_match('/clubcms-verify:[a-f0-9]+:member:([0-9]+)/i', $pdfContent, $mi)) $memberIdFromPdf = (int)$mi[1];
             if (!$hashFromPdf || !$memberIdFromPdf) {
-                $cardVerifyResult = ['type'=>'error','msg'=>"❌ <strong>Document non authentique</strong> — Ce PDF n'a pas été généré par ce site."];
+                $cardVerifyResult = ['type'=>'error','msg'=>"<strong>Document non authentique</strong> — Ce PDF n'a pas été généré par ce site."];
             } else {
                 $member = Database::one("SELECT id,firstname,lastname,member_card_hash FROM cc_users WHERE id=?",[$memberIdFromPdf]);
                 if (!$member) {
-                    $cardVerifyResult = ['type'=>'error','msg'=>'❌ <strong>Membre introuvable</strong>.'];
+                    $cardVerifyResult = ['type'=>'error','msg'=>'<strong>Membre introuvable</strong>.'];
                 } elseif (!$member['member_card_hash']) {
-                    $cardVerifyResult = ['type'=>'error','msg'=>'❌ <strong>Carte jamais générée</strong>.'];
+                    $cardVerifyResult = ['type'=>'error','msg'=>'<strong>Carte jamais générée</strong>.'];
                 } elseif (strtolower($member['member_card_hash']) !== $hashFromPdf) {
-                    $cardVerifyResult = ['type'=>'error','msg'=>"❌ <strong>Carte INVALIDE</strong> — La signature ne correspond pas. Document falsifié."];
+                    $cardVerifyResult = ['type'=>'error','msg'=>"<strong>Carte INVALIDE</strong> — La signature ne correspond pas. Document falsifié."];
                 } else {
-                    $cardVerifyResult = ['type'=>'success','msg'=>'✅ <strong>Carte AUTHENTIQUE</strong> — '.Helpers::e($member['firstname'].' '.$member['lastname']).' (membre #'.$memberIdFromPdf.').'];
+                    $cardVerifyResult = ['type'=>'success','msg'=>'<strong>Carte AUTHENTIQUE</strong> — '.Helpers::e($member['firstname'].' '.$member['lastname']).' (membre #'.$memberIdFromPdf.').'];
                 }
             }
         }
@@ -728,7 +729,8 @@ body{font-family:'DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-seri
 .bp-inprog{background:#fef3c7;color:#d97706}
 .bp-todo{background:#f1f5f9;color:#64748b}
 /* Avatar */
-.bav{border-radius:50%;background:var(--bp);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;flex-shrink:0}
+.bav{border-radius:50%;background:var(--bp);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;flex-shrink:0;overflow:hidden}
+.av-img{width:100%;height:100%;object-fit:cover;display:block;border-radius:inherit}
 /* Inputs */
 .bi{width:100%;border:1.5px solid #e2e8f0;border-radius:8px;padding:.55rem .875rem;font-size:.875rem;font-family:inherit;outline:none;transition:border-color .15s}
 .bi:focus{border-color:var(--bp)}
@@ -790,7 +792,7 @@ try { $benevoles = Database::all("SELECT u.*,p.skills,p.blacklisted FROM cc_user
       <strong style="font-size:1.05rem"><?php foreach($pages as $k=>[$ico,$lbl,$url]): if($action===$k||($k==='dashboard'&&$action==='index')): echo Helpers::e($lbl); endif; endforeach; ?></strong>
     </div>
     <div style="display:flex;align-items:center;gap:.625rem;font-size:.82rem;color:#64748b">
-      <div class="bav" style="width:32px;height:32px;font-size:.8rem"><?=$initials?></div>
+      <div class="bav" style="width:32px;height:32px;font-size:.8rem"><?=Helpers::avatar($user)?></div>
       <?=Helpers::e($user['firstname']??'')?>
     </div>
   </div>
@@ -816,17 +818,17 @@ if ($action==='dashboard'||$action==='index'):
     ];
     $nextEvts = Database::all("SELECT e.*,COUNT(p.id) AS nb_parts,MAX(CASE WHEN p.user_id=? AND p.status='confirmed' THEN 1 ELSE 0 END) AS i_join FROM cc_benv_events e LEFT JOIN cc_benv_participations p ON p.event_id=e.id WHERE e.date_start>=NOW() GROUP BY e.id ORDER BY e.date_start LIMIT 3",[$userId]);
     $myTasks  = Database::all("SELECT * FROM cc_benv_tasks WHERE assigned_to=? AND status!='done' ORDER BY due_date LIMIT 5",[$userId]);
-    $lastChat = Database::all("SELECT c.*,u.firstname,u.lastname FROM cc_benv_chat c LEFT JOIN cc_users u ON c.user_id=u.id ORDER BY c.created_at DESC LIMIT 4");
+    $lastChat = Database::all("SELECT c.*,u.firstname,u.lastname,u.avatar FROM cc_benv_chat c LEFT JOIN cc_users u ON c.user_id=u.id ORDER BY c.created_at DESC LIMIT 4");
   } catch(Exception $e) { $stats=[0,0,0,0];$nextEvts=[];$myTasks=[];$lastChat=[]; }
 ?>
 <div class="bg4" style="margin-bottom:1.25rem">
-  <?php foreach([['📅',$stats[0],'Événements'],['✅',$stats[1],'Tâches actives'],['👥',$stats[2],'Bénévoles'],['📁',$stats[3],'Documents']] as [$i,$n,$l]): ?>
-  <div class="bstat"><div style="font-size:1.4rem"><?=$i?></div><div class="bstat-n"><?=$n?></div><div class="bstat-l"><?=$l?></div></div>
+  <?php foreach([['calendar',$stats[0],'Événements'],['check',$stats[1],'Tâches actives'],['users',$stats[2],'Bénévoles'],['folder',$stats[3],'Documents']] as [$i,$n,$l]): ?>
+  <div class="bstat"><div style="font-size:1.4rem;display:flex;justify-content:center;color:var(--color-primary)"><?=Theme::icon($i,22)?></div><div class="bstat-n"><?=$n?></div><div class="bstat-l"><?=$l?></div></div>
   <?php endforeach; ?>
 </div>
 <div class="bg2">
   <div class="bcard">
-    <div class="bcard-h"><h2>📅 Prochains événements</h2><a href="<?=u('/benevole/planning')?>" class="bbt bbt-g" style="font-size:.75rem;padding:.3rem .6rem">Tout →</a></div>
+    <div class="bcard-h"><h2>Prochains événements</h2><a href="<?=u('/benevole/planning')?>" class="bbt bbt-g" style="font-size:.75rem;padding:.3rem .6rem">Tout →</a></div>
     <div class="bcard-b">
       <?php if(empty($nextEvts)): ?><p style="color:#94a3b8;text-align:center;padding:.75rem">Aucun événement</p>
       <?php else: foreach($nextEvts as $ev): $dt=new DateTime($ev['date_start']); ?>
@@ -842,12 +844,12 @@ if ($action==='dashboard'||$action==='index'):
     </div>
   </div>
   <div class="bcard">
-    <div class="bcard-h"><h2>💬 Derniers messages</h2><a href="<?=u('/benevole/chat')?>" class="bbt bbt-g" style="font-size:.75rem;padding:.3rem .6rem">Chat →</a></div>
+    <div class="bcard-h"><h2>Derniers messages</h2><a href="<?=u('/benevole/chat')?>" class="bbt bbt-g" style="font-size:.75rem;padding:.3rem .6rem">Chat →</a></div>
     <div class="bcard-b">
       <?php if(empty($lastChat)): ?><p style="color:#94a3b8;text-align:center;padding:.75rem">Aucun message</p>
       <?php else: foreach(array_reverse($lastChat) as $cm): ?>
       <div style="display:flex;gap:.5rem;margin-bottom:.625rem">
-        <div class="bav" style="width:26px;height:26px;font-size:.65rem"><?=strtoupper(substr($cm['firstname'],0,1).substr($cm['lastname'],0,1))?></div>
+        <div class="bav" style="width:26px;height:26px;font-size:.65rem"><?=Helpers::avatar($cm)?></div>
         <div><div style="font-size:.7rem;color:#94a3b8"><?=Helpers::e($cm['firstname'])?></div><div style="font-size:.875rem"><?=Helpers::e(Helpers::excerpt($cm['message'],60))?></div></div>
       </div>
       <?php endforeach; endif; ?>
@@ -917,7 +919,8 @@ elseif($action==='planning'):
 ?>
 <style>
 .pl-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;margin-bottom:1rem}
-.pl-nav{display:flex;align-items:center;gap:.5rem}
+.pl-nav{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;max-width:100%}
+@media(max-width:600px){.pl-nav{width:100%}.pl-nav h2{min-width:0;flex:1;font-size:1.05rem}}
 .pl-nav h2{font-size:1.25rem;font-weight:800;min-width:170px;text-align:center}
 .pl-acts{display:flex;gap:.5rem;flex-wrap:wrap}
 .pl-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:1px;background:#e2e8f0;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden}
@@ -1142,7 +1145,7 @@ elseif($action==='chat'):
   $channel = Helpers::sanitize($_GET['channel'] ?? ($channels[0]['slug'] ?? 'general'));
   $msgs = [];
   try { $msgs = Database::all(
-      "SELECT c.*,u.firstname,u.lastname FROM cc_benv_chat c LEFT JOIN cc_users u ON c.user_id=u.id WHERE c.channel=? ORDER BY c.created_at ASC LIMIT 80",
+      "SELECT c.*,u.firstname,u.lastname,u.avatar FROM cc_benv_chat c LEFT JOIN cc_users u ON c.user_id=u.id WHERE c.channel=? ORDER BY c.created_at ASC LIMIT 80",
       [$channel]
   ); } catch(Exception $e) {}
   $lastId = !empty($msgs) ? (int)end($msgs)['id'] : 0;
@@ -1154,12 +1157,12 @@ elseif($action==='chat'):
 ?>
 <div style="display:grid;grid-template-columns:180px 1fr;gap:1.25rem">
   <div class="bcard" style="height:fit-content">
-    <div class="bcard-h"><h2>Canaux</h2><?php if($isAdmin): ?><a href="<?=u('/admin/benevole?tab=channels')?>" class="bbt bbt-g" style="font-size:.7rem;padding:.2rem .4rem">⚙️</a><?php endif; ?></div>
+    <div class="bcard-h"><h2>Canaux</h2><?php if($isAdmin): ?><a href="<?=u('/admin/benevole?tab=channels')?>" class="bbt bbt-g" style="font-size:.7rem;padding:.2rem .4rem"></a><?php endif; ?></div>
     <div class="bcard-b" style="padding:.5rem">
       <?php foreach($channels as $ch): ?>
       <a href="<?=u('/benevole/chat?channel='.urlencode($ch['slug']))?>"
         style="display:block;padding:.5rem .75rem;border-radius:8px;text-decoration:none;font-size:.85rem;font-weight:600;margin-bottom:.2rem;background:<?=$channel===$ch['slug']?'var(--bp)':'transparent'?>;color:<?=$channel===$ch['slug']?'#fff':'#475569'?>">
-        <?=$ch['open']?'💬':'🔒'?> <?=Helpers::e($ch['name'])?>
+        <?=Theme::icon($ch['open']?'chat':'lock',14)?> <?=Helpers::e($ch['name'])?>
       </a>
       <?php endforeach; ?>
     </div>
@@ -1170,7 +1173,7 @@ elseif($action==='chat'):
       <form method="post" action="<?=u('/admin/benevole')?>"><?=Auth::csrfField()?>
         <input type="hidden" name="channel_id" value="<?=$curChan['id']?>">
         <input type="hidden" name="channel_open" value="<?=$curChan['open']?0:1?>">
-        <button type="submit" name="toggle_channel" class="bbt bbt-g" style="font-size:.75rem;padding:.3rem .6rem"><?=$curChan['open']?'🔒 Fermer':'🔓 Ouvrir'?></button>
+        <button type="submit" name="toggle_channel" class="bbt bbt-g" style="font-size:.75rem;padding:.3rem .6rem"><?=$curChan['open']?'Fermer':'Ouvrir'?></button>
       </form>
       <?php endif; ?>
     </div>
@@ -1178,7 +1181,7 @@ elseif($action==='chat'):
       <div class="chatbox" id="chatbox">
         <?php foreach($msgs as $cm): $mine=$cm['user_id']==$userId; ?>
         <div class="cmsg <?=$mine?'mine':'other'?>">
-          <?php if(!$mine): ?><div class="bav" style="width:26px;height:26px;font-size:.65rem;align-self:flex-end"><?=strtoupper(substr($cm['firstname'],0,1).substr($cm['lastname'],0,1))?></div><?php endif; ?>
+          <?php if(!$mine): ?><div class="bav" style="width:26px;height:26px;font-size:.65rem;align-self:flex-end"><?=Helpers::avatar($cm)?></div><?php endif; ?>
           <div><?php if(!$mine): ?><div class="cmeta"><?=Helpers::e($cm['firstname'])?></div><?php endif; ?>
           <div class="cbub"><?=nl2br(Helpers::e($cm['message']))?></div>
           <div class="cmeta" style="text-align:<?=$mine?'right':'left'?>"><?=(new DateTime($cm['created_at']))->format('H:i')?></div></div>
@@ -1186,9 +1189,9 @@ elseif($action==='chat'):
         <?php endforeach; ?>
       </div>
       <?php if($isMuted): ?>
-      <p style="text-align:center;color:#dc2626;font-size:.875rem;padding:.75rem;background:#fee2e2;border-radius:8px">🔇 Vous êtes muté.</p>
+      <p style="text-align:center;color:#dc2626;font-size:.875rem;padding:.75rem;background:#fee2e2;border-radius:8px">Vous êtes muté.</p>
       <?php elseif($curChan&&!$curChan['open']&&!$isAdmin): ?>
-      <p style="text-align:center;color:#64748b;font-size:.875rem;padding:.75rem;background:#f1f5f9;border-radius:8px">🔒 Canal fermé.</p>
+      <p style="text-align:center;color:#64748b;font-size:.875rem;padding:.75rem;background:#f1f5f9;border-radius:8px">Canal fermé.</p>
       <?php else: ?>
       <form id="chat-form" method="post" action="<?=u('/benevole/chat')?>" style="display:flex;gap:.5rem;margin-top:.5rem">
         <?=Auth::csrfField()?>
@@ -1212,7 +1215,7 @@ var chatUrl='<?=str_replace("'","\'",u('/benevole/chat'))?>';
 var chatTok='<?=str_replace("'","\'",Auth::getCsrfToken())?>';
 var chatBox=document.getElementById('chatbox');
 if(chatBox)chatBox.scrollTop=chatBox.scrollHeight;
-function chatAddMsg(id,uid,fn,ln,msg,ts){
+function chatAddMsg(id,uid,fn,ln,msg,ts,av){
     if(document.getElementById('cm'+id))return;
     var mine=(uid==chatMyId);
     var ini=((fn||'?')[0]+((ln||'')[0]||'')).toUpperCase().replace(/[^A-Za-zÀ-ÿ0-9?]/g,'');
@@ -1220,7 +1223,8 @@ function chatAddMsg(id,uid,fn,ln,msg,ts){
     var txt=String(msg).replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c];}).replace(/\n/g,'<br>');
     var d=document.createElement('div');
     d.id='cm'+id;d.className='cmsg '+(mine?'mine':'other');
-    d.innerHTML=(mine?'':'<div class="bav" style="width:26px;height:26px;font-size:.65rem;align-self:flex-end">'+ini+'</div>')
+    var avh=(av&&/^[\w\/.:\-?=&%]+$/.test(av))?'<img src="'+av+'" alt="" class="av-img">':ini;
+    d.innerHTML=(mine?'':'<div class="bav" style="width:26px;height:26px;font-size:.65rem;align-self:flex-end">'+avh+'</div>')
         +'<div>'+(mine?'':'<div class="cmeta">'+String(fn).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];})+'</div>')
         +'<div class="cbub">'+txt+'</div>'
         +'<div class="cmeta" style="text-align:'+(mine?'right':'left')+'">'+hm+'</div></div>';
@@ -1233,7 +1237,7 @@ function chatPoll(){
     x.setRequestHeader('X-Requested-With','XMLHttpRequest');
     x.onload=function(){
         if(x.status!==200)return;
-        try{var r=JSON.parse(x.responseText);if(r&&r.messages)r.messages.forEach(function(m){chatAddMsg(m.id,m.user_id,m.firstname||'?',m.lastname||'',m.message,m.created_at);});}catch(e){}
+        try{var r=JSON.parse(x.responseText);if(r&&r.messages)r.messages.forEach(function(m){chatAddMsg(m.id,m.user_id,m.firstname||'?',m.lastname||'',m.message,m.created_at,m.avatar_url||'');});}catch(e){}
     };x.send();
 }
 setInterval(chatPoll,3000);
@@ -1281,12 +1285,12 @@ elseif($action==='documents'):
   if ($editDoc && (!$benvDocVisible($editDoc) || !($isAdmin || $isCoach || (int)$editDoc['created_by'] === (int)$userId))) $editDoc = null;
 
   // Icônes selon extension
-  $docIcons = ['pdf'=>'📄','doc'=>'📝','docx'=>'📝','xls'=>'📊','xlsx'=>'📊',
-    'ppt'=>'📋','pptx'=>'📋','jpg'=>'🖼','jpeg'=>'🖼','png'=>'🖼','gif'=>'🖼',
-    'webp'=>'🖼','svg'=>'🖼','zip'=>'🗜','txt'=>'📃','csv'=>'📊','mp4'=>'🎬'];
+  $docIcons = ['pdf'=>'file','doc'=>'file','docx'=>'file','xls'=>'chart','xlsx'=>'chart',
+    'ppt'=>'list','pptx'=>'list','jpg'=>'image','jpeg'=>'image','png'=>'image','gif'=>'image',
+    'webp'=>'image','svg'=>'image','zip'=>'box','txt'=>'file','csv'=>'chart','mp4'=>'video'];
   function docIcon($filename, $icons) {
       $ext = strtolower(pathinfo($filename??'',PATHINFO_EXTENSION));
-      return $icons[$ext] ?? '📎';
+      return $icons[$ext] ?? 'file';
   }
   function isImage($filename) {
       return in_array(strtolower(pathinfo($filename??'',PATHINFO_EXTENSION)),['jpg','jpeg','png','gif','webp','svg']);
@@ -1300,14 +1304,14 @@ elseif($action==='documents'):
     <!-- Dossiers -->
     <div class="bcard" style="margin-bottom:1rem">
       <div class="bcard-h">
-        <h2>📁 <?=$folder?Helpers::e($folder['name']):'Dossiers'?></h2>
+        <h2><?=$folder?Helpers::e($folder['name']):'Dossiers'?></h2>
         <?php if($folder): ?><a href="<?=u('/benevole/documents')?>" class="bbt bbt-g" style="font-size:.75rem;padding:.3rem .6rem">↑ Racine</a><?php endif; ?>
       </div>
       <div class="bcard-b">
         <?php foreach($subFolders as $sf): ?>
         <a href="<?=u('/benevole/documents?folder='.$sf['id'])?>" style="display:flex;align-items:center;gap:.625rem;padding:.625rem .875rem;border-radius:8px;border:1.5px solid #e2e8f0;background:#fff;text-decoration:none;color:#1e293b;margin-bottom:.4rem;transition:border-color .15s" onmouseover="this.style.borderColor='var(--bp)'" onmouseout="this.style.borderColor='#e2e8f0'">
-          <span style="font-size:1.1rem">📂</span><span style="font-weight:600;flex:1"><?=Helpers::e($sf['name'])?></span>
-          <?php if($isAdmin): ?><form method="post" onsubmit="return confirm('Supprimer ce dossier et son contenu ?')"><?=Auth::csrfField()?><input type="hidden" name="folder_id" value="<?=$sf['id']?>"><button type="submit" name="delete_folder" style="background:none;border:none;cursor:pointer;color:#dc2626;opacity:.4" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.4">🗑</button></form><?php endif; ?>
+          <span style="font-size:1.1rem"><?=Theme::icon('folder',14)?></span><span style="font-weight:600;flex:1"><?=Helpers::e($sf['name'])?></span>
+          <?php if($isAdmin): ?><form method="post" onsubmit="return confirm('Supprimer ce dossier et son contenu ?')"><?=Auth::csrfField()?><input type="hidden" name="folder_id" value="<?=$sf['id']?>"><button type="submit" name="delete_folder" style="background:none;border:none;cursor:pointer;color:#dc2626;opacity:.4" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.4"><?=Theme::icon('trash',18)?></button></form><?php endif; ?>
         </a>
         <?php endforeach; ?>
         <?php if(empty($subFolders)&&!$folder): ?><p style="color:#94a3b8;font-size:.82rem;text-align:center;padding:.5rem">Aucun sous-dossier</p><?php endif; ?>
@@ -1338,7 +1342,7 @@ elseif($action==='documents'):
     ?>
     <?php if($canUploadDoc): ?>
     <div class="bcard" style="margin-bottom:1rem">
-      <div class="bcard-h"><h2>📤 Uploader un fichier</h2></div>
+      <div class="bcard-h"><h2>Uploader un fichier</h2></div>
       <div class="bcard-b">
         <form method="post" enctype="multipart/form-data">
           <?=Auth::csrfField()?>
@@ -1355,7 +1359,7 @@ elseif($action==='documents'):
           <?php if($isAdmin||$isCoach): ?>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.5rem">
             <div>
-              <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">👁 Visible par</label>
+              <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">Visible par</label>
               <select name="visibility" class="bi" id="sel-vis" onchange="toggleSpecific()">
                 <option value="all">Tous les bénévoles</option>
                 <option value="coach">Coachs + Admins</option>
@@ -1364,7 +1368,7 @@ elseif($action==='documents'):
               </select>
             </div>
             <div>
-              <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">⬇️ Téléchargeable par</label>
+              <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">Téléchargeable par</label>
               <select name="can_download" class="bi">
                 <option value="all">Tous les bénévoles</option>
                 <option value="coach">Coachs + Admins</option>
@@ -1375,7 +1379,7 @@ elseif($action==='documents'):
           </div>
           <!-- Sélection bénévoles spécifiques -->
           <div id="specific-users" style="display:none;background:#f8fafc;border-radius:8px;padding:.75rem;margin-bottom:.75rem;border:1.5px solid #e2e8f0">
-            <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.5rem">🙋 Choisir les bénévoles autorisés</label>
+            <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.5rem">Choisir les bénévoles autorisés</label>
             <div style="display:flex;flex-wrap:wrap;gap:.35rem">
               <?php foreach($benevoles as $bv): ?>
               <label style="display:inline-flex;align-items:center;gap:.35rem;padding:.3rem .625rem;border-radius:6px;border:1.5px solid #e2e8f0;cursor:pointer;font-size:.8rem;background:#fff">
@@ -1393,7 +1397,7 @@ elseif($action==='documents'):
           }
           </script>
           <?php endif; ?>
-          <button type="submit" name="upload_doc" class="bbt bbt-p">📤 Uploader</button>
+          <button type="submit" name="upload_doc" class="bbt bbt-p">Uploader</button>
         </form>
       </div>
     </div>
@@ -1401,14 +1405,14 @@ elseif($action==='documents'):
 
     <!-- Nouvelle note texte -->
     <div class="bcard">
-      <div class="bcard-h"><h2><?=$editDoc?'✏️ Modifier la note':'📝 Nouvelle note'?></h2></div>
+      <div class="bcard-h"><h2><?=$editDoc?'Modifier la note':'Nouvelle note'?></h2></div>
       <div class="bcard-b">
         <form method="post"><?=Auth::csrfField()?>
           <?php if($editDoc): ?><input type="hidden" name="doc_id" value="<?=$editDoc['id']?>"><?php endif; ?>
           <input type="hidden" name="folder_id" value="<?=$folderId??''?>">
           <input type="text" name="doc_title" class="bi" value="<?=Helpers::e($editDoc['title']??'')?>" placeholder="Titre de la note" required style="margin-bottom:.5rem">
           <textarea name="doc_content" class="bi" rows="4" placeholder="Contenu de la note…" style="margin-bottom:.75rem;resize:vertical"><?=Helpers::e($editDoc['content']??'')?></textarea>
-          <button type="submit" name="<?=$editDoc?'update_note':'create_note'?>" class="bbt bbt-p"><?=$editDoc?'💾 Enregistrer':'+ Créer la note'?></button>
+          <button type="submit" name="<?=$editDoc?'update_note':'create_note'?>" class="bbt bbt-p"><?=$editDoc?'Enregistrer':'+ Créer la note'?></button>
           <?php if($editDoc): ?><a href="<?=u('/benevole/documents'.($folderId?'?folder='.$folderId:''))?>" class="bbt bbt-g" style="margin-left:.4rem">Annuler</a><?php endif; ?>
         </form>
       </div>
@@ -1417,14 +1421,14 @@ elseif($action==='documents'):
 
   <!-- Colonne droite : liste des documents -->
   <div class="bcard">
-    <div class="bcard-h"><h2>📄 Documents & Notes (<?=count($docs)?>)</h2></div>
+    <div class="bcard-h"><h2>Documents & Notes (<?=count($docs)?>)</h2></div>
     <div class="bcard-b">
       <?php if(empty($docs)): ?>
       <p style="color:#94a3b8;text-align:center;padding:2rem">Aucun document dans ce dossier</p>
       <?php else: foreach($docs as $doc):
         $isFile = $doc['type']==='file';
         $ext    = $isFile ? strtolower(pathinfo($doc['filename']??'',PATHINFO_EXTENSION)) : '';
-        $icon   = $isFile ? docIcon($doc['filename'], $docIcons) : '📝';
+        $icon   = Theme::icon($isFile ? docIcon($doc['filename'], $docIcons) : 'edit', 22);
         $isImg  = $isFile && isImage($doc['filename']??'');
         $isPdf  = ($ext==='pdf');
         $visLabels = ['all'=>'Tous','coach'=>'Coachs+','admin'=>'Admin'];
@@ -1474,10 +1478,10 @@ elseif($action==='documents'):
             }
             ?>
             <div style="display:flex;gap:.35rem;margin-top:.4rem;flex-wrap:wrap">
-              <span style="font-size:.65rem;padding:.1rem .4rem;border-radius:4px;background:#eff6ff;color:#2563eb">👁 <?=$visLabels2[$vis]??$vis?></span>
-              <span style="font-size:.65rem;padding:.1rem .4rem;border-radius:4px;background:#f0fdf4;color:#16a34a">⬇️ <?=$dlLabels2[$dl]??$dl?></span>
+              <span style="font-size:.65rem;padding:.1rem .4rem;border-radius:4px;background:#eff6ff;color:#2563eb"><?=$visLabels2[$vis]??$vis?></span>
+              <span style="font-size:.65rem;padding:.1rem .4rem;border-radius:4px;background:#f0fdf4;color:#16a34a"><?=$dlLabels2[$dl]??$dl?></span>
               <?php if(!empty($allowedList)): ?>
-              <span style="font-size:.65rem;padding:.1rem .4rem;border-radius:4px;background:#fef3c7;color:#92400e">🙋 <?=Helpers::e(implode(', ',$allowedList))?></span>
+              <span style="font-size:.65rem;padding:.1rem .4rem;border-radius:4px;background:#fef3c7;color:#92400e"><?=Helpers::e(implode(', ',$allowedList))?></span>
               <?php endif; ?>
             </div>
             <?php endif; ?>
@@ -1485,16 +1489,16 @@ elseif($action==='documents'):
           <!-- Actions -->
           <div style="display:flex;gap:.3rem;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end">
             <?php if($isFile&&$canDl): ?>
-            <a href="<?=u('/benevole/documents?download='.$doc['id'].($folderId?'&folder='.$folderId:''))?>" class="bbt bbt-p" style="font-size:.72rem;padding:.25rem .5rem">⬇️</a>
+            <a href="<?=u('/benevole/documents?download='.$doc['id'].($folderId?'&folder='.$folderId:''))?>" class="bbt bbt-p" style="font-size:.72rem;padding:.25rem .5rem"></a>
             <?php endif; ?>
             <?php if(!$isFile): ?>
-            <a href="<?=u('/benevole/documents?'.($folderId?'folder='.$folderId.'&':'').'edit='.$doc['id'])?>" class="bbt bbt-g" style="font-size:.72rem;padding:.25rem .4rem">✏️</a>
+            <a href="<?=u('/benevole/documents?'.($folderId?'folder='.$folderId.'&':'').'edit='.$doc['id'])?>" class="bbt bbt-g" style="font-size:.72rem;padding:.25rem .4rem"></a>
             <?php endif; ?>
             <?php if($canDeleteNotes||$isAdmin||$isCoach): ?>
             <form method="post" onsubmit="return confirm('Supprimer ce document ?')"><?=Auth::csrfField()?>
               <input type="hidden" name="doc_id" value="<?=$doc['id']?>">
               <input type="hidden" name="folder_id" value="<?=$folderId??''?>">
-              <button type="submit" name="delete_doc" class="bbt bbt-d" style="font-size:.72rem;padding:.25rem .4rem">🗑</button>
+              <button type="submit" name="delete_doc" class="bbt bbt-d" style="font-size:.72rem;padding:.25rem .4rem"><?=Theme::icon('trash',14)?></button>
             </form>
             <?php endif; ?>
           </div>
@@ -1512,26 +1516,26 @@ elseif($action==='annuaire'):
   $myProf=Database::one("SELECT * FROM cc_benv_profiles WHERE user_id=?",[$userId])??[];
 ?>
 <div class="bcard" style="margin-bottom:1.25rem">
-  <div class="bcard-h"><h2>👤 Mon profil</h2></div>
+  <div class="bcard-h"><h2>Mon profil</h2></div>
   <div class="bcard-b">
     <form method="post" style="display:flex;gap:.75rem;align-items:flex-end"><?=Auth::csrfField()?>
       <div style="flex:1"><label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">Mes compétences</label>
         <input type="text" name="skills" class="bi" value="<?=Helpers::e($myProf['skills']??'')?>" placeholder="Ex: Logistique, Photographie…"></div>
-      <button type="submit" name="save_benv_profile" class="bbt bbt-p">💾 Enregistrer</button>
+      <button type="submit" name="save_benv_profile" class="bbt bbt-p">Enregistrer</button>
     </form>
   </div>
 </div>
 <div class="bcard">
-  <div class="bcard-h"><h2>👥 Bénévoles (<?=count($benevoles)?>)</h2></div>
+  <div class="bcard-h"><h2>Bénévoles (<?=count($benevoles)?>)</h2></div>
   <div class="bcard-b">
     <div class="bg3">
       <?php foreach($benevoles as $b): $ini=strtoupper(substr($b['firstname'],0,1).substr($b['lastname'],0,1)); ?>
       <div class="bmem" style="<?=($isAdmin&&$b['blacklisted'])?'border-color:#fecaca;background:#fff5f5':''?>">
-        <div class="bav" style="width:42px;height:42px;font-size:.9rem;margin:0 auto .5rem"><?=Helpers::e($ini)?></div>
+        <div class="bav" style="width:42px;height:42px;font-size:.9rem;margin:0 auto .5rem"><?=Helpers::avatar($b)?></div>
         <div style="font-weight:700;font-size:.875rem"><?=Helpers::e($b['firstname'].' '.$b['lastname'])?></div>
         <?php if($b['email']): ?><div style="font-size:.72rem;color:#94a3b8"><?=Helpers::e($b['email'])?></div><?php endif; ?>
         <?php if($b['skills']): ?><div style="font-size:.75rem;color:#64748b;margin-top:.3rem"><?=Helpers::e($b['skills'])?></div><?php endif; ?>
-        <?php if($isAdmin&&$b['blacklisted']): ?><span class="btag" style="background:#fee2e2;color:#dc2626;margin-top:.4rem;display:inline-block">⚠ Attention</span><?php endif; ?>
+        <?php if($isAdmin&&$b['blacklisted']): ?><span class="btag" style="background:#fee2e2;color:#dc2626;margin-top:.4rem;display:inline-block">Attention</span><?php endif; ?>
       </div>
       <?php endforeach; ?>
     </div>
@@ -1542,14 +1546,14 @@ elseif($action==='annuaire'):
 $benvVerifUrl = u('/benevole/verif');
 ?>
 <div class="bcard" style="max-width:560px;margin:0 auto">
-  <div class="bcard-h"><h2>🔍 Vérification de carte membre</h2></div>
+  <div class="bcard-h"><h2>Vérification de carte membre</h2></div>
   <div class="bcard-b">
 
     <!-- Onglets internes -->
     <?php $vtab = $_GET['vtab'] ?? 'qr'; ?>
     <div style="display:flex;gap:.35rem;margin-bottom:1.25rem">
-      <a href="<?=u('/benevole/verif?vtab=qr')?>"  class="bbt <?=$vtab==='qr'?'bbt-p':'bbt-g'?>">📷 Scanner QR</a>
-      <a href="<?=u('/benevole/verif?vtab=pdf')?>" class="bbt <?=$vtab==='pdf'?'bbt-p':'bbt-g'?>">📄 Vérifier PDF</a>
+      <a href="<?=u('/benevole/verif?vtab=qr')?>"  class="bbt <?=$vtab==='qr'?'bbt-p':'bbt-g'?>">Scanner QR</a>
+      <a href="<?=u('/benevole/verif?vtab=pdf')?>" class="bbt <?=$vtab==='pdf'?'bbt-p':'bbt-g'?>">Vérifier PDF</a>
     </div>
 
     <?php if($vtab==='qr'): ?>
@@ -1557,8 +1561,8 @@ $benvVerifUrl = u('/benevole/verif');
     <p style="font-size:.875rem;color:#64748b;margin-bottom:1rem">Scannez le QR code de la carte membre pour vérifier son authenticité.</p>
     <div id="benv-qr-result" style="display:none;border-radius:10px;padding:.875rem;margin-bottom:1rem;font-size:.9rem;font-weight:600;text-align:center"></div>
     <div style="display:flex;gap:.5rem;margin-bottom:1rem;flex-wrap:wrap">
-      <button type="button" id="benv-qr-start" onclick="benvQrStart()" class="bbt bbt-p" style="flex:1;justify-content:center">📷 Démarrer</button>
-      <button type="button" id="benv-qr-stop"  onclick="benvQrStop()"  class="bbt bbt-g" style="flex:1;justify-content:center;display:none">⏹ Arrêter</button>
+      <button type="button" id="benv-qr-start" onclick="benvQrStart()" class="bbt bbt-p" style="flex:1;justify-content:center">Démarrer</button>
+      <button type="button" id="benv-qr-stop"  onclick="benvQrStop()"  class="bbt bbt-g" style="flex:1;justify-content:center;display:none">Arrêter</button>
     </div>
     <div id="benv-qr-reader" style="width:100%;border-radius:10px;overflow:hidden;background:#000"></div>
     <p style="font-size:.75rem;color:#94a3b8;margin-top:.75rem;text-align:center">Pointez la caméra vers le QR code. Résultat instantané.</p>
@@ -1620,7 +1624,7 @@ $benvVerifUrl = u('/benevole/verif');
         <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.35rem">Fichier PDF de la carte membre</label>
         <input type="file" name="card_pdf" accept="application/pdf" required class="bi" style="padding:.4rem">
       </div>
-      <button type="submit" name="verify_card_pdf" value="1" class="bbt bbt-p">🔍 Vérifier l'authenticité</button>
+      <button type="submit" name="verify_card_pdf" value="1" class="bbt bbt-p">Vérifier l'authenticité</button>
     </form>
     <?php endif; ?>
 
@@ -1646,6 +1650,6 @@ function dismissAlert(id){
 <?php
 // Panneau autonome (pas d'en-tête ni de pied de page du site) ; emoji remplacés / retirés
 $html = ob_get_clean();
-$html = str_replace(['>🗑<', '>🗑️<'], '>' . Theme::icon('trash', 14) . '<', $html);
+$html = str_replace(['><', '><'], '>' . Theme::icon('trash', 14) . '<', $html);
 echo Theme::removeEmoji($html);
 exit;

@@ -121,7 +121,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
         $invoiceNote = $method === 'offline'
             ? "<p style='background:#fff7ed;border-left:4px solid #f97316;padding:.875rem;border-radius:6px;color:#9a3412;margin:1rem 0'><strong>Paiement par virement / sur place :</strong> votre commande sera traitée dès réception du règlement.</p>"
             : "<p style='background:#eff6ff;border-left:4px solid #3b82f6;padding:.875rem;border-radius:6px;color:#1e3a8a;margin:1rem 0'>Paiement en ligne : vous recevrez un second email dès que le paiement sera confirmé. S'il n'a pas abouti, vous pouvez le relancer depuis « Mes commandes ».</p>";
-        $invoiceRef = $invNumber ? "<p style='color:#374151'>🧾 <strong>Facture :</strong> " . htmlspecialchars($invNumber) . "</p>" : '';
+        $invoiceRef = $invNumber ? "<p style='color:#374151'><strong>Facture :</strong> " . htmlspecialchars($invNumber) . "</p>" : '';
         
         $itemsHtml = '';
         foreach ($items as $it) {
@@ -138,7 +138,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
         }
 
         $emailBody = "
-<h2 style='color:#111827;margin-top:0'>Commande confirmée ✅</h2>
+<h2 style='color:#111827;margin-top:0'>Commande confirmée</h2>
 <p style='color:#374151'>Bonjour <strong>" . htmlspecialchars((string)$user['firstname']) . "</strong>,</p>
 <p style='color:#374151'>Votre commande <strong>#{$orderId}</strong> a bien été enregistrée.</p>
 {$invoiceNote}
@@ -148,7 +148,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
   <tbody>{$itemsHtml}</tbody>
   <tfoot><tr style='font-weight:700'><td colspan='2' style='padding:.6rem .75rem;border-top:2px solid #e2e8f0'>Total</td><td style='padding:.6rem .75rem;border-top:2px solid #e2e8f0;text-align:right'>" . Helpers::price($total) . "</td></tr></tfoot>
 </table>
-" . ($pdfData ? "<p style='color:#64748b;font-size:.875rem'>📎 Votre facture est jointe à cet email.</p>" : '') . "
+" . ($pdfData ? "<p style='color:#64748b;font-size:.875rem'>Votre facture est jointe à cet email.</p>" : '') . "
 <p style='color:#94a3b8;font-size:.8rem;margin-top:1.5rem'>Merci de votre confiance — {$club}</p>";
 
         // Envoyer avec pièce jointe si PDF disponible (si l'email de confirmation est activé)
@@ -238,7 +238,7 @@ ob_start();?>
 <div class="shop-hero">
   <div class="container">
     <?php $ph_t=Config::get('ph_boutique_title',''); $ph_s=Config::get('ph_boutique_subtitle',''); ?>
-    <h1 class="forum-title"><?=$ph_t?Helpers::e($ph_t):'🛒 Boutique'?></h1>
+    <h1 class="forum-title"><?=$ph_t?Helpers::e($ph_t):'Boutique'?></h1>
     <?php if($ph_s): ?><p class="forum-subtitle"><?=Helpers::e($ph_s)?></p>
     <?php else: ?><p class="forum-subtitle"><?=Helpers::e(Config::get('club_name'))?> — Articles officiels</p><?php endif; ?>
   </div>
@@ -253,7 +253,7 @@ ob_start();?>
   <?php if ($categories): ?>
   <div class="shop-filters">
     <a href="<?=u('/boutique')?>" class="filter-btn <?= !$activeCat ? 'active' : '' ?>">
-      🏷️ Tout voir
+      Tout voir
     </a>
     <?php foreach ($categories as $c):
       $nbC = (int)Database::scalar("SELECT COUNT(*) FROM cc_shop_products WHERE published=1 AND category_id=?",[$c['id']]);
@@ -290,7 +290,7 @@ ob_start();?>
         <?php if ($img): ?>
           <img src="<?=asset(Helpers::e($img))?>" alt="<?= Helpers::e($p['name']) ?>" class="product-img" loading="lazy">
         <?php else: ?>
-          <div class="product-img-placeholder">🏷️</div>
+          <div class="product-img-placeholder"><?=Theme::icon('tag',18)?></div>
         <?php endif; ?>
         <?php if ($p['stock'] === 0): ?>
           <span class="product-stock-badge">Épuisé</span>
@@ -307,7 +307,7 @@ ob_start();?>
           <span class="product-price"><?= Helpers::price((float)$p['price']) ?></span>
           <?php if ($p['stock'] !== 0): ?>
             <button class="btn-add-cart"
-              onclick="addToCart(<?= $p['id'] ?>, '<?= Helpers::e($p['name']) ?>', this)"
+              onclick="addToCart(<?= (int)$p['id'] ?>, <?= Helpers::js($p['name']) ?>, this)"
               data-id="<?= $p['id'] ?>"
               <?= $p['stock'] === 0 ? 'disabled' : '' ?>>
               Ajouter
@@ -322,7 +322,7 @@ ob_start();?>
 
     <?php if (empty($products)): ?>
       <div class="empty-state" style="grid-column:1/-1">
-        <div class="empty-icon">🛒</div>
+        <div class="empty-icon"><?=Theme::icon('cart',18)?></div>
         <p>Aucun produit disponible pour le moment.</p>
       </div>
     <?php endif; ?>
@@ -358,7 +358,7 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
         <?php if ($images): ?>
           <img src="<?=asset(Helpers::e($images[0]))?>" alt="<?= Helpers::e($p['name']) ?>" id="main-product-img" class="pmi-img">
         <?php else: ?>
-          <div class="product-img-placeholder big">🏷️</div>
+          <div class="product-img-placeholder big"><?=Theme::icon('tag',18)?></div>
         <?php endif; ?>
       </div>
       <?php if (count($images) > 1): ?>
@@ -376,9 +376,9 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
       <div class="product-detail-price"><?= Helpers::price((float)$p['price']) ?></div>
 
       <?php if ($p['stock'] === 0): ?>
-        <div class="alert alert-warning">⚠️ Rupture de stock</div>
+        <div class="alert alert-warning">Rupture de stock</div>
       <?php elseif ($p['stock'] !== -1): ?>
-        <p class="stock-info">📦 <?= $p['stock'] ?> en stock</p>
+        <p class="stock-info"><?= $p['stock'] ?> en stock</p>
       <?php endif; ?>
 
       <?php if ($p['description']): ?>
@@ -443,7 +443,7 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
       <button class="btn btn-primary btn-add-cart-full" id="add-to-cart-btn"
               onclick="addToCartFull(<?= $p['id'] ?>)"
               <?= $p['stock'] === 0 ? 'disabled' : '' ?>>
-        🛒 Ajouter au panier
+        Ajouter au panier
       </button>
 
       <?php if ($p['stock'] === 0): ?>
@@ -456,11 +456,11 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
 <?php elseif ($action === 'panier'): ?>
 <!-- ═══════════════════════════════════════ PANIER -->
 <div class="container" style="padding:2.5rem 1.5rem;max-width:900px">
-  <h1 style="font-family:var(--font-heading);font-size:2rem;letter-spacing:.05em;margin-bottom:2rem">🛒 Mon panier</h1>
+  <h1 style="font-family:var(--font-heading);font-size:2rem;letter-spacing:.05em;margin-bottom:2rem">Mon panier</h1>
 
   <?php if (empty($_SESSION['cart'])): ?>
     <div class="empty-state">
-      <div class="empty-icon">🛒</div>
+      <div class="empty-icon"><?=Theme::icon('cart',18)?></div>
       <p>Votre panier est vide.</p>
       <a href="<?=u('/boutique')?>" class="btn btn-primary">Continuer les achats</a>
     </div>
@@ -474,7 +474,7 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
           <?php if ($item['image']): ?>
             <img src="<?=asset(Helpers::e($item['image']))?>" alt="">
           <?php else: ?>
-            <div style="background:var(--color-surface);display:flex;align-items:center;justify-content:center;height:100%;font-size:1.5rem">🏷️</div>
+            <div style="background:var(--color-surface);display:flex;align-items:center;justify-content:center;height:100%;font-size:1.5rem"><?=Theme::icon('tag',20)?></div>
           <?php endif; ?>
         </div>
         <div class="cart-item-info">
@@ -486,13 +486,13 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
         </div>
         <div class="cart-item-qty">
           <div class="qty-control sm">
-            <button onclick="updateCart('<?= Helpers::e($key) ?>', <?= $item['qty'] - 1 ?>)">−</button>
+            <button onclick="updateCart(<?= Helpers::js((string)$key) ?>, <?= (int)$item['qty'] - 1 ?>)">−</button>
             <span><?= $item['qty'] ?></span>
-            <button onclick="updateCart('<?= Helpers::e($key) ?>', <?= $item['qty'] + 1 ?>)">+</button>
+            <button onclick="updateCart(<?= Helpers::js((string)$key) ?>, <?= (int)$item['qty'] + 1 ?>)">+</button>
           </div>
         </div>
         <div class="cart-item-subtotal"><?= Helpers::price($item['price'] * $item['qty']) ?></div>
-        <button class="cart-remove" onclick="updateCart('<?= Helpers::e($key) ?>', 0)">✕</button>
+        <button class="cart-remove" onclick="updateCart(<?= Helpers::js((string)$key) ?>, 0)">✕</button>
       </div>
       <?php endforeach; ?>
     </div>
@@ -515,7 +515,7 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
 <?php Auth::require('member'); $u = Auth::user(); ?>
 <?php if (empty($_SESSION['cart'])): Helpers::redirect(u('/boutique')); endif; ?>
 <div class="container" style="padding:2.5rem 1.5rem;max-width:900px">
-  <h1 style="font-family:var(--font-heading);font-size:2rem;letter-spacing:.05em;margin-bottom:2rem">📦 Finaliser la commande</h1>
+  <h1 style="font-family:var(--font-heading);font-size:2rem;letter-spacing:.05em;margin-bottom:2rem">Finaliser la commande</h1>
 
   <?php if (isset($formError)): ?><div class="alert alert-error"><?= Helpers::e($formError) ?></div><?php endif; ?>
 
@@ -524,7 +524,7 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
       <form method="post" id="checkout-form">
         <?= Auth::csrfField() ?>
         <div class="card" style="padding:1.5rem;margin-bottom:1.5rem">
-          <h3 style="margin-bottom:1rem;font-size:1rem;font-weight:700">📍 Adresse de livraison</h3>
+          <h3 style="margin-bottom:1rem;font-size:1rem;font-weight:700">Adresse de livraison</h3>
           <div class="form-row">
             <div class="form-group"><label>Prénom</label><input type="text" name="firstname" value="<?= Helpers::e($u['firstname'] ?? '') ?>" required></div>
             <div class="form-group"><label>Nom</label><input type="text" name="lastname" value="<?= Helpers::e($u['lastname'] ?? '') ?>" required></div>
@@ -577,7 +577,7 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
 
     <!-- Récapitulatif -->
     <div class="checkout-summary card" style="padding:1.5rem;align-self:start;position:sticky;top:80px">
-      <h3 style="margin-bottom:1rem;font-size:1rem;font-weight:700">📋 Récapitulatif</h3>
+      <h3 style="margin-bottom:1rem;font-size:1rem;font-weight:700">Récapitulatif</h3>
       <?php $total = 0; foreach ($_SESSION['cart'] as $item): $total += $item['price'] * $item['qty']; ?>
         <div style="display:flex;justify-content:space-between;margin-bottom:.5rem;font-size:.875rem">
           <span><?= Helpers::e($item['name']) ?> ×<?= $item['qty'] ?></span>
@@ -626,7 +626,7 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
 <?php elseif ($action === 'confirmation'): ?>
 <!-- ═══════════════════════════════════════ CONFIRMATION -->
 <div class="container" style="padding:4rem 1.5rem;max-width:600px;text-align:center">
-  <div style="font-size:4rem;margin-bottom:1.5rem">🎉</div>
+  <div style="font-size:4rem;margin-bottom:1.5rem"><?=Theme::icon('star',54)?></div>
   <h1 style="font-family:var(--font-heading);font-size:2.5rem;letter-spacing:.08em;color:var(--color-success);margin-bottom:.5rem">Commande confirmée !</h1>
   <p style="color:var(--color-muted);margin-bottom:2rem">
     Merci pour votre commande #<?= (int)($_GET['order'] ?? 0) ?>.<br>
@@ -642,7 +642,7 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
 <script>
 function addToCart(id, name, btn) {
   btn.disabled = true;
-  btn.textContent = '⏳';
+  btn.textContent = '…';
   fetch('<?=u('/boutique/panier')?>', {
     method: 'POST',
     headers: {'Content-Type':'application/x-www-form-urlencoded','X-Requested-With':'XMLHttpRequest'},

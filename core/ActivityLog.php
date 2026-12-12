@@ -95,7 +95,7 @@ class ActivityLog {
             $keys = array_values(array_filter(array_keys($post), fn($k) => !preg_match('/^(csrf_token|_token|g-recaptcha-response|website|hp_)/', (string)$k)));
             if (!$keys && empty($_FILES) && !self::$changes) return;
             // l'action de fond d'une publication (une étape) est déjà résumée par la publication elle-même
-            if (isset($post['job_run'])) return;
+            if (isset($post['job_run']) || isset($post['preview'])) return; // exécution de tâche, aperçu : rien n'est modifié
             [$verb, $btn] = self::verb(array_merge(array_values(array_filter($keys, fn($k) => !in_array($k, ['id', 'tab', 'acc', 'f'], true))), $keys));
             $d = [];
             $ids = [];

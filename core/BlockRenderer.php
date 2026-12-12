@@ -187,10 +187,10 @@ class BlockRenderer {
     private static function p_alert(array $b, string $wrap): string {
         $type  = $b['alert_type'] ?? 'info';
         $styles= [
-            'info'    => ['bg'=>'#eff6ff','border'=>'#bfdbfe','text'=>'#1d4ed8','icon'=>'ℹ️'],
-            'success' => ['bg'=>'#f0fdf4','border'=>'#bbf7d0','text'=>'#15803d','icon'=>'✅'],
-            'warning' => ['bg'=>'#fefce8','border'=>'#fef08a','text'=>'#a16207','icon'=>'⚠️'],
-            'error'   => ['bg'=>'#fef2f2','border'=>'#fecaca','text'=>'#dc2626','icon'=>'❌'],
+            'info'    => ['bg'=>'#eff6ff','border'=>'#bfdbfe','text'=>'#1d4ed8','icon'=>Theme::icon('info',18)],
+            'success' => ['bg'=>'#f0fdf4','border'=>'#bbf7d0','text'=>'#15803d','icon'=>Theme::icon('check',18)],
+            'warning' => ['bg'=>'#fefce8','border'=>'#fef08a','text'=>'#a16207','icon'=>Theme::icon('alert',18)],
+            'error'   => ['bg'=>'#fef2f2','border'=>'#fecaca','text'=>'#dc2626','icon'=>Theme::icon('close',18)],
         ];
         $s      = $styles[$type] ?? $styles['info'];
         $title  = htmlspecialchars($b['title'] ?? '');
@@ -289,7 +289,7 @@ class BlockRenderer {
         $html .= '</div>';
         if ($address || $extraInfo) {
             $html .= '<div style="margin-top:.75rem;font-size:.875rem;color:var(--color-muted);display:flex;gap:.5rem;align-items:center">';
-            $html .= '<span>📍</span><span>'.$address.($extraInfo?' &nbsp;·&nbsp; '.$extraInfo:'').'</span></div>';
+            $html .= '<span>'.Theme::icon('pin',18).'</span><span>'.$address.($extraInfo?' &nbsp;·&nbsp; '.$extraInfo:'').'</span></div>';
         }
         $html .= '</div>';
         return $html;
@@ -354,7 +354,7 @@ class BlockRenderer {
         if ($coaches) {
             $html .= '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:1.25rem">';
             foreach ($coaches as $m) {
-                $initials = mb_strtoupper(mb_substr($m['firstname'],0,1).mb_substr($m['lastname'],0,1));
+                $initials = Helpers::e(Helpers::initials($m));
                 $html .= '<div style="text-align:center">';
                 if ($m['avatar']) {
                     $html .= '<img src="'.asset($m['avatar']).'" style="width:72px;height:72px;border-radius:50%;object-fit:cover;margin:0 auto .5rem;display:block">';
@@ -446,12 +446,12 @@ class BlockRenderer {
     private static function p_highlight_box(array $b, string $wrap): string {
         $bg     = htmlspecialchars($b['bg_color'] ?? '#fef3c7');
         $border = htmlspecialchars($b['border_color'] ?? '#f59e0b');
-        $icon   = htmlspecialchars($b['icon'] ?? '⭐');
+        $icon   = htmlspecialchars($b['icon'] ?? '');
         $title  = htmlspecialchars($b['title'] ?? '');
         $content= $b['content'] ?? '';
         return '<div style="margin-bottom:1.75rem;background:'.$bg.';border:2px solid '.$border.';border-radius:12px;padding:1.25rem 1.5rem">'
             . '<div style="display:flex;gap:.875rem;align-items:flex-start">'
-            . '<span style="font-size:1.8rem;flex-shrink:0">'.$icon.'</span>'
+            . '<span style="font-size:1.8rem;flex-shrink:0;display:flex;color:'.$border.'">'.($icon !== '' ? $icon : Theme::icon('star', 28)).'</span>'
             . '<div>'.($title ? '<div style="font-weight:700;font-size:1rem;margin-bottom:.4rem">'.$title.'</div>' : '')
             . '<div style="line-height:1.7;font-size:.95rem">'.$content.'</div>'
             . '</div></div></div>';
@@ -723,10 +723,10 @@ class BlockRenderer {
     private static function p_contact_info(array $b, string $wrap): string {
         $title = htmlspecialchars($b['title'] ?? '');
         $items = [
-            '📞' => htmlspecialchars($b['phone'] ?? ''),
-            '✉️' => htmlspecialchars($b['email'] ?? ''),
-            '📍' => htmlspecialchars($b['address'] ?? ''),
-            '🕐' => htmlspecialchars($b['hours'] ?? ''),
+            '' => htmlspecialchars($b['phone'] ?? ''),
+            '' => htmlspecialchars($b['email'] ?? ''),
+            '' => htmlspecialchars($b['address'] ?? ''),
+            '' => htmlspecialchars($b['hours'] ?? ''),
         ];
         $out = '<div '.$wrap.'>';
         if ($title) $out .= '<h2 style="font-family:var(--font-heading);font-size:1.6rem;margin-bottom:1.25rem">'.$title.'</h2>';
@@ -771,7 +771,7 @@ class BlockRenderer {
             $curl  = $b['custom'.$sn.'_url'] ?? '';
             $clabel= $b['custom'.$sn.'_label'] ?? '';
             if (!$curl) continue;
-            $out .= '<a href="'.htmlspecialchars($curl).'" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:.5rem;padding:.6rem 1.25rem;background:#64748b;color:#fff;border-radius:8px;text-decoration:none;font-weight:600;font-size:.875rem">🔗 '.htmlspecialchars($clabel ?: 'Lien').'</a>';
+            $out .= '<a href="'.htmlspecialchars($curl).'" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:.5rem;padding:.6rem 1.25rem;background:#64748b;color:#fff;border-radius:8px;text-decoration:none;font-weight:600;font-size:.875rem">'.htmlspecialchars($clabel ?: 'Lien').'</a>';
         }
         $out .= '</div></div>';
         return $out;
@@ -955,12 +955,12 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
         if ($style === 'card') {
             $out  = '<div '.$wrap.' style="text-align:center;padding:1rem">';
             $out .= '<div id="'.$id.'" style="display:inline-block;background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:12px;padding:1rem 1.5rem;font-size:.95rem;color:#0369a1">';
-            $out .= '<span style="font-size:1.25rem">🌤</span> <strong>'.htmlspecialchars($city).'</strong> : <span id="'.$id.'-data">Chargement…</span>';
+            $out .= '<span style="font-size:1.25rem">'.Theme::icon('sun',17).'</span> <strong>'.htmlspecialchars($city).'</strong> : <span id="'.$id.'-data">Chargement…</span>';
             $out .= '</div></div>';
         } else {
             $out  = '<div '.$wrap.' style="padding:.5rem 0">';
             $out .= '<div id="'.$id.'" style="font-size:.85rem;color:#0369a1;display:flex;align-items:center;gap:.4rem">';
-            $out .= '<span>🌤</span> <strong>'.htmlspecialchars($city).'</strong> : <span id="'.$id.'-data">…</span>';
+            $out .= '<span>'.Theme::icon('sun',18).'</span> <strong>'.htmlspecialchars($city).'</strong> : <span id="'.$id.'-data">…</span>';
             $out .= '</div></div>';
         }
         $out .= '<script>fetch("https://wttr.in/'.rawurlencode($city).'?format=%C+%t+%w&lang=fr").then(r=>r.text()).then(t=>document.getElementById("'.$id.'-data").textContent=t.trim()).catch(()=>document.getElementById("'.$id.'").style.display="none");</script>';

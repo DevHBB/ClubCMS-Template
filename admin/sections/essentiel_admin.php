@@ -5,7 +5,7 @@
 Auth::require('admin');
 
 // Réglages Oui/Non autorisés sur cette page (clé => valeur par défaut)
-$essToggles = ['allow_register' => '1', 'gallery_submit_on' => '1', 'booking_auto' => '1', 'home_news_on' => '1'];
+$essToggles = ['allow_register' => '1', 'gallery_submit_on' => '1', 'booking_auto' => '1', 'home_news_on' => '1', 'community_enabled' => '1'];
 foreach (Notify::DEFAULTS as $k => $d) $essToggles['notif_' . $k] = $d;
 
 // ── Enregistrement automatique (un réglage à la fois) ──────────
@@ -15,7 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ess_key'])) {
     if (isset($essToggles[$k])) {
         $v = $v === '1' ? '1' : '0';
         if ($k === 'booking_auto') Config::set('booking_mode', $v === '1' ? 'auto' : 'manual', 'planning');
-        else Config::set($k, $v, str_starts_with($k, 'notif_') ? 'notify' : ($k === 'allow_register' ? 'auth' : ($k === 'home_news_on' ? 'social' : 'gallery')));
+        else Config::set($k, $v, str_starts_with($k, 'notif_') ? 'notify' : ($k === 'allow_register' ? 'auth' : ($k === 'home_news_on' ? 'social' : ($k === 'community_enabled' ? 'community' : 'gallery'))));
         Helpers::json(['ok' => true]);
     }
     if ($k === 'register_mode' && in_array($v, ['instant', 'email', 'admin'], true)) {
@@ -76,6 +76,7 @@ ob_start(); ?>
 <div class="ess-card">
   <div class="ess-h"><span class="ess-ic"><?=Theme::icon('users', 22)?></span><div><h2>Inscriptions</h2><p>Qui peut créer un compte, et comment il est activé.</p></div></div>
   <?php $tog('allow_register', 'Les visiteurs peuvent créer un compte', 'Si c\'est sur « Non », le bouton « S\'inscrire » disparaît de tout le site.'); ?>
+  <?php $tog('community_enabled', 'Les membres peuvent se voir et s\'écrire', 'Liste des membres du club et messages (privés et discussion du club) dans leur espace. Chacun peut se rendre invisible dans son profil.'); ?>
   <div class="ess-q">Quand quelqu'un s'inscrit, son compte est activé…</div>
   <div class="ess-choices" role="radiogroup">
     <?php foreach (['instant' => ['Tout de suite', 'La personne peut se connecter immédiatement.'],

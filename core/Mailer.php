@@ -214,7 +214,7 @@ class Mailer {
 <p style='color:#374151'>Vous avez demandé à réinitialiser votre mot de passe.</p>
 <p style='text-align:center;margin:28px 0'>
   <a href='{$url}' style='background:#dc2626;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:bold'>
-    🔑 Réinitialiser mon mot de passe
+    Réinitialiser mon mot de passe
   </a>
 </p>
 <p style='color:#6b7280;font-size:13px'>Ce lien est valable <strong>1 heure</strong>. Si vous n'avez pas fait cette demande, ignorez cet email.</p>";
@@ -274,13 +274,13 @@ class Mailer {
         $club  = Config::get('club_name', 'Mon Club');
         $total = Helpers::price($order['total']);
 
-        $content = "<h2 style='color:#111827;margin-top:0'>Commande confirmée ✅</h2>
+        $content = "<h2 style='color:#111827;margin-top:0'>Commande confirmée</h2>
 <p style='color:#374151'>Bonjour <strong>{$name}</strong>,</p>
 <p style='color:#374151'>Votre commande <strong>#{$order['id']}</strong> a bien été reçue.</p>
 <p style='color:#374151'><strong>Montant total :</strong> {$total}</p>
 <p style='text-align:center;margin:28px 0'>
   <a href='" . self::baseUrl() . "/membre/commandes/{$order['id']}' style='background:#059669;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:bold'>
-    📦 Voir ma commande
+    Voir ma commande
   </a>
 </p>";
         self::send($email, $name, "Commande #{$order['id']} confirmée — {$club}", self::template("Confirmation de commande", $content));
@@ -290,12 +290,12 @@ class Mailer {
         $club = Config::get('club_name', 'Mon Club');
         $url  = self::baseUrl() . "/forum/" . $topic['slug'];
 
-        $content = "<h2 style='color:#111827;margin-top:0'>Nouvelle réponse sur votre topic 💬</h2>
+        $content = "<h2 style='color:#111827;margin-top:0'>Nouvelle réponse sur votre topic</h2>
 <p style='color:#374151'>Bonjour <strong>{$name}</strong>,</p>
 <p style='color:#374151'>Quelqu'un a répondu à votre discussion : <strong>{$topic['title']}</strong></p>
 <p style='text-align:center;margin:28px 0'>
   <a href='{$url}' style='background:#7c3aed;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:bold'>
-    💬 Voir la réponse
+    Voir la réponse
   </a>
 </p>";
         self::send($email, $name, "Nouvelle réponse — {$topic['title']}", self::template("Réponse forum", $content));
@@ -305,12 +305,12 @@ class Mailer {
         $club = Config::get('club_name', 'Mon Club');
         $url  = self::baseUrl() . "/galerie/" . $folder['slug'];
 
-        $content = "<h2 style='color:#111827;margin-top:0'>Nouvelle galerie publiée 📸</h2>
+        $content = "<h2 style='color:#111827;margin-top:0'>Nouvelle galerie publiée</h2>
 <p style='color:#374151'>Bonjour <strong>{$name}</strong>,</p>
 <p style='color:#374151'>Un nouvel album photos a été ajouté : <strong>{$folder['name']}</strong></p>
 <p style='text-align:center;margin:28px 0'>
   <a href='{$url}' style='background:#db2777;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:bold'>
-    📷 Voir la galerie
+    Voir la galerie
   </a>
 </p>";
         self::send($email, $name, "Nouvelle galerie : {$folder['name']} — {$club}", self::template("Nouvelle galerie", $content));

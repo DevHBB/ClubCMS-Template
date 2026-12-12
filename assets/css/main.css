@@ -462,7 +462,7 @@ textarea { resize: vertical; min-height: 100px; }
   cursor: pointer;
 }
 .nav-link-teaser::after {
-  content: ' 🔒';
+  content: '';
   font-size: .75em;
 }
 .nav-link-teaser:hover { opacity: 1; }

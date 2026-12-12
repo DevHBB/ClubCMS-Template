@@ -185,6 +185,7 @@ class Payments
         if (!Database::run("UPDATE cc_shop_orders SET status='paid' WHERE id=? AND status='pending'", [$orderId])) return;
         try { Database::run("UPDATE cc_invoices SET status='paid' WHERE order_id=?", [$orderId]); } catch (Throwable $e) {}
         Helpers::tombolaFromOrder($orderId);
+        if (class_exists('Community')) Community::orderStatus($orderId, 'paid');
         try {
             $o = Database::one("SELECT o.total, u.email, u.firstname FROM cc_shop_orders o JOIN cc_users u ON u.id=o.user_id WHERE o.id=?", [$orderId]);
             if ($o && class_exists('Mailer') && (!class_exists('Notify') || Notify::on('member_order'))) {

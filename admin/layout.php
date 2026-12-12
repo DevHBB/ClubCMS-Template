@@ -201,6 +201,7 @@ body.adm{background:#f3f5f8;color:#0f172a}
 .adm-me{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .adm-av{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:.8rem;flex:none}
 .adm-av-sm{width:32px;height:32px;font-size:.72rem}
+.adm-av,.db-av{overflow:hidden}.av-img{width:100%;height:100%;object-fit:cover;display:block;border-radius:inherit}
 .adm-me-t{display:flex;flex-direction:column;min-width:0}
 .adm-me-t b{color:#fff;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .adm-me-t small{color:rgba(255,255,255,.45);font-size:.72rem}
@@ -326,7 +327,7 @@ $admLogo = Theme::navLogoUrl();
   </nav>
   <div class="admin-side-foot">
     <div class="adm-me">
-      <span class="adm-av"><?=Helpers::e(mb_strtoupper(mb_substr($au['firstname'] ?? '?', 0, 1) . mb_substr($au['lastname'] ?? '', 0, 1)))?></span>
+      <span class="adm-av"><?=Helpers::avatar($au)?></span>
       <span class="adm-me-t"><b><?=Helpers::e(trim(($au['firstname'] ?? '') . ' ' . ($au['lastname'] ?? '')))?></b><small><?=Auth::ROLE_LABELS[$au['role']] ?? ucfirst($au['role'])?></small></span>
     </div>
     <div class="adm-foot-links">
@@ -344,7 +345,7 @@ $admLogo = Theme::navLogoUrl();
     <span class="admin-topbar-left"><?=Helpers::e(Theme::removeEmoji($pageTitle ?? 'Admin'))?></span>
     <div class="admin-topbar-right">
       <a class="adm-top-btn" href="<?=u('/')?>" target="_blank" rel="noopener"><?=Theme::icon('eye', 16)?><span>Voir le site</span></a>
-      <span class="adm-av adm-av-sm"><?=Helpers::e(mb_strtoupper(mb_substr($au['firstname'] ?? '?', 0, 1) . mb_substr($au['lastname'] ?? '', 0, 1)))?></span>
+      <span class="adm-av adm-av-sm"><?=Helpers::avatar($au)?></span>
     </div>
   </div>
   <div class="admin-content">

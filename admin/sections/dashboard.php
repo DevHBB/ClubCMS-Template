@@ -242,7 +242,7 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
       <?php if (!$lastUsers): ?><div class="db-empty">Aucun membre pour l'instant.</div><?php endif; ?>
       <?php foreach ($lastUsers as $u): $st = $stUser[$u['status']] ?? [ucfirst((string)$u['status']), 'mute']; ?>
       <div class="db-row">
-        <span class="db-av"><?=Helpers::e(mb_strtoupper(mb_substr($u['firstname'] ?? '?', 0, 1) . mb_substr($u['lastname'] ?? '', 0, 1)))?></span>
+        <span class="db-av"><?=Helpers::avatar($u)?></span>
         <div class="db-row-t"><b><?=Helpers::e(trim($u['firstname'] . ' ' . $u['lastname']))?></b><small><?=Helpers::e($u['email'])?> · <?=Helpers::dateFormat($u['created_at'])?></small></div>
         <span class="db-st <?=$st[1]?>"><?=Helpers::e($st[0])?></span>
       </div>

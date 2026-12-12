@@ -47,6 +47,29 @@ class Helpers {
         return htmlspecialchars($s ?? '', ENT_QUOTES|ENT_SUBSTITUTE, 'UTF-8');
     }
 
+    /** Initiales d'une personne (2 lettres, accents compris) */
+    public static function initials(?array $u): string {
+        $i = mb_substr(trim((string)($u['firstname'] ?? '')), 0, 1) . mb_substr(trim((string)($u['lastname'] ?? '')), 0, 1);
+        return mb_strtoupper($i !== '' ? $i : '?');
+    }
+
+    /** Adresse publique de la photo de profil (ou chaîne vide) */
+    public static function avatarUrl(?array $u): string {
+        $a = (string)($u['avatar'] ?? '');
+        return ($a !== '' && preg_match('~^assets/uploads/avatars/[\w.-]+$~', $a) && is_file(CC_ROOT . '/' . $a)) ? asset($a) : '';
+    }
+
+    /** Contenu d'une pastille d'avatar : la photo si la personne en a mis une, sinon ses initiales */
+    public static function avatar(?array $u): string {
+        $url = self::avatarUrl($u);
+        return $url !== '' ? '<img src="' . self::e($url) . '" alt="" loading="lazy" class="av-img">' : self::e(self::initials($u));
+    }
+
+    /** Valeur pour du JavaScript placé dans un attribut HTML (onclick="f(<?=Helpers::js($x)?>)") — guillemets inclus */
+    public static function js(mixed $v): string {
+        return htmlspecialchars(json_encode($v, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES, 'UTF-8');
+    }
+
     public static function sanitize(string $s): string {
         return trim(strip_tags($s));
     }

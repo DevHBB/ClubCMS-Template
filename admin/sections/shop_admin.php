@@ -121,8 +121,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_order_status']
     $oid = (int)($_POST['order_id'] ?? 0);
     $s   = in_array($_POST['new_status'],['pending','paid','shipped','cancelled','refunded']) ? $_POST['new_status'] : null;
     if ($oid && $s) {
+        $prevS = (string)Database::scalar("SELECT status FROM cc_shop_orders WHERE id=?", [$oid]);
         Database::run("UPDATE cc_shop_orders SET status=? WHERE id=?",[$s,$oid]);
         if ($s === 'paid') Helpers::tombolaFromOrder($oid);
+        if ($prevS !== $s && class_exists('Community')) Community::orderStatus($oid, $s);
     }
     adminFlash('success','Commande mise à jour.');
     Helpers::redirect(u('/admin/shop?tab=orders'));
@@ -243,6 +245,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
     // ── Mettre à jour le statut ───────────────────────────────
     $newStatus = $refundResult['status'] === 'paypal_ok' ? 'refunded' : 'cancelled';
     Database::run("UPDATE cc_shop_orders SET status=? WHERE id=?", [$newStatus, $oid]);
+    if (class_exists('Community')) Community::orderStatus($oid, $newStatus);
 
     // ── Envoyer l'email au client ─────────────────────────────
     if ($clientEmail) {
@@ -261,7 +264,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
         $emailBody = '
 <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden">
   <div style="background:var(--color-primary,#1d4ed8);color:#fff;padding:1.5rem;text-align:center">
-    <h1 style="margin:0;font-size:1.25rem">🔄 Commande annulée et remboursée</h1>
+    <h1 style="margin:0;font-size:1.25rem">Commande annulée et remboursée</h1>
   </div>
   <div style="padding:1.5rem">
     <p>Bonjour <strong>' . htmlspecialchars($clientName) . '</strong>,</p>
