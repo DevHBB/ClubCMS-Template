@@ -15,6 +15,14 @@ if (!$canBackup && ($tab === 'backups' || isset($_GET['download']) || isset($_PO
     $tab = 'logs';
 }
 
+// ── Signalements des membres (une discussion n'est lisible ici QUE si un membre l'a signalée) ──
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['report_done']) && Auth::verifyCsrf()) {
+    $rid = (int)$_POST['report_done'];
+    Database::run("UPDATE cc_reports SET status=IF(status='open','closed','open'), handled_by=?, handled_at=NOW() WHERE id=?", [Auth::id(), $rid]);
+    adminFlash('success', 'Signalement mis à jour.');
+    Helpers::redirect(u('/admin/logs?tab=reports&r=' . $rid));
+}
+
 // ── Sauvegarde BDD ────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['backup_now']) && Auth::verifyCsrf()) {
     try {
@@ -74,15 +82,19 @@ if (is_dir($backupDir)) {
     }
 }
 
-$pageTitle = 'Logs & Sauvegardes';
+$pageTitle = 'Journal';
 ob_start();
 ?>
-<div class="page-head"><h1>Logs & Sauvegardes</h1></div>
+<div class="page-head"><h1>Journal</h1></div>
 
 <div style="display:flex;gap:.35rem;margin-bottom:1.5rem">
-  <a href="<?=u('/admin/logs')?>"             class="btn <?=$tab!=='backups'?'btn-primary':'btn-ghost'?>">Journal d'activité</a>
+  <a href="<?=u('/admin/logs')?>"             class="btn <?=!in_array($tab, ['backups', 'reports'], true)?'btn-primary':'btn-ghost'?>">Journal d'activité</a>
+<?php $nRep = class_exists('Community') ? Community::openReports() : 0; ?>
+  <a href="<?=u('/admin/logs?tab=reports')?>" class="btn <?=$tab==='reports'?'btn-primary':'btn-ghost'?>">Signalements<?=$nRep ? ' (' . $nRep . ')' : ''?></a>
 <?php if ($canBackup): ?><a href="<?=u('/admin/logs?tab=backups')?>" class="btn <?=$tab==='backups'?'btn-primary':'btn-ghost'?>">Sauvegardes</a><?php endif; ?>
 </div>
+
+<?php if ($tab === 'reports'): include __DIR__ . '/reports_view.php'; else: ?>
 
 <?php if($tab==='backups'): ?>
 <!-- Sauvegardes -->
@@ -202,6 +214,7 @@ ob_start();
 </style>
 <?php endif; ?>
 
+<?php endif; // signalements ?>
 <?php
 $content = ob_get_clean();
 include CC_ROOT . '/admin/layout.php';

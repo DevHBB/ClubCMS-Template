@@ -261,9 +261,12 @@ class Helpers {
                 if (!$t) continue;
                 if (!$t['multi_entry'] && Database::scalar("SELECT COUNT(*) FROM cc_tombola_participants WHERE tombola_id=? AND user_id=?", [$t['id'], $o['user_id']])) continue;
                 $n = $t['multi_entry'] ? max(1, (int)($item['qty'] ?? 1)) : 1;
+                // réponses aux conditions données avant l'achat
+                $ack = null;
+                try { $ack = Database::scalar("SELECT answers FROM cc_tombola_acks WHERE tombola_id=? AND user_id=?", [$t['id'], $o['user_id']]) ?: null; } catch (Throwable $e) {}
                 for ($k = 0; $k < $n; $k++) {
-                    Database::run("INSERT INTO cc_tombola_participants (tombola_id,user_id,name,email,order_id) VALUES (?,?,?,?,?)",
-                        [$t['id'], $o['user_id'], trim($u['firstname'] . ' ' . $u['lastname']), $u['email'], $orderId]);
+                    Database::run("INSERT INTO cc_tombola_participants (tombola_id,user_id,name,email,order_id,extra_data) VALUES (?,?,?,?,?,?)",
+                        [$t['id'], $o['user_id'], trim($u['firstname'] . ' ' . $u['lastname']), $u['email'], $orderId, $ack]);
                 }
             }
         } catch (Throwable $e) {}

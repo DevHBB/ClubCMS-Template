@@ -20,53 +20,56 @@ $isAdmin   = Perm::can('tombola');
 $isLogged  = Auth::check();
 $userId    = Auth::id();
 
+Tombola::migrate();
+
+// ── Conditions acceptées avant d'acheter un ticket (tombola payante) ──
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accept_conditions']) && Auth::verifyCsrf()) {
+    $tid = (int)($_POST['tombola_id'] ?? 0);
+    $t   = Database::one("SELECT * FROM cc_tombola WHERE id=? AND status='active'", [$tid]);
+    $prod = $t && $t['product_id'] ? Database::one("SELECT slug FROM cc_shop_products WHERE id=?", [(int)$t['product_id']]) : null;
+    if (!$t || !$prod || !$isLogged) Helpers::redirect(u('/tombola/' . $tid));
+    [$ok, $why] = Tombola::eligible($t, Auth::user());
+    [$ans, $err] = Tombola::answers($t, $_POST);
+    if (!$ok || $err !== '') { $_SESSION['tb_err'] = $ok ? $err : $why; Helpers::redirect(u('/tombola/' . $tid)); }
+    Database::run("INSERT INTO cc_tombola_acks (tombola_id, user_id, answers) VALUES (?,?,?) ON DUPLICATE KEY UPDATE answers=VALUES(answers), created_at=NOW()", [$tid, $userId, json_encode($ans, JSON_UNESCAPED_UNICODE)]);
+    Helpers::redirect(u('/boutique/produit/' . $prod['slug']));
+}
+
 // ── Inscription gratuite ──────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['join_tombola']) && Auth::verifyCsrf()) {
     $tid = (int)($_POST['tombola_id'] ?? 0);
-    $t   = Database::one("SELECT * FROM cc_tombola WHERE id=? AND status IN ('active','closed')", [$tid]);
-    if ($t && !$t['paid'] && $t['status'] !== 'closed') {
-        $partRestricted = ($t['participation'] ?? 'all') === 'members';
-        $closeAt = $t['close_at'] ? strtotime($t['close_at']) : null;
-        $isClosed2 = $closeAt && $closeAt < time();
-        if (!$isClosed2) {
-            if ($isLogged) {
-                // Membre connecté
-                if (!$partRestricted) {
-                    $user = Auth::user();
-                    $exists = !$t['multi_entry']
-                        ? Database::scalar("SELECT id FROM cc_tombola_participants WHERE tombola_id=? AND user_id=?", [$tid, $userId])
-                        : false;
-                    if (!$exists) {
-                        Database::run("INSERT INTO cc_tombola_participants (tombola_id,user_id,name,email) VALUES (?,?,?,?)",
-                            [$tid, $userId, $user['firstname'].' '.$user['lastname'], $user['email']]);
-                    } elseif ($t['multi_entry']) {
-                        Database::run("INSERT INTO cc_tombola_participants (tombola_id,user_id,name,email) VALUES (?,?,?,?)",
-                            [$tid, $userId, $user['firstname'].' '.$user['lastname'], $user['email']]);
-                    }
-                }
-            } elseif (!$partRestricted) {
-                // Visiteur non connecté + participation ouverte à tous
-                $guestName  = Helpers::sanitize($_POST['guest_name'] ?? '');
-                $guestEmail = Helpers::sanitize($_POST['guest_email'] ?? '');
-                if ($guestName) {
-                    // Sauvegarder les champs custom
-                    $guestFields = json_decode($t['guest_fields']??'[]',true) ?: [];
-                    $extraData   = [];
-                    $missingRequired = false;
-                    foreach ($guestFields as $gf) {
-                        $key = 'gf_'.preg_replace('/[^a-z0-9]/', '_', strtolower($gf['label']));
-                        $val = Helpers::sanitize($_POST[$key] ?? '');
-                        if (!empty($gf['required']) && $val === '') { $missingRequired = true; break; }
-                        $extraData[$gf['label']] = $val;
-                    }
-                    if (!$missingRequired) {
-                        $extraJson = !empty($extraData) ? json_encode($extraData, JSON_UNESCAPED_UNICODE) : null;
-                        Database::run(
-                            "INSERT INTO cc_tombola_participants (tombola_id,name,email,tickets,extra_data) VALUES (?,?,?,1,?)",
-                            [$tid, $guestName, $guestEmail, $extraJson]
-                        );
-                    }
-                }
+    $t   = Database::one("SELECT * FROM cc_tombola WHERE id=? AND status='active'", [$tid]);
+    $closeAt = $t && $t['close_at'] ? strtotime($t['close_at']) : null;
+    if ($t && !$t['paid'] && !($closeAt && $closeAt < time())) {
+        [$ok, $why] = Tombola::eligible($t, $isLogged ? Auth::user() : null);
+        [$ans, $err] = Tombola::answers($t, $_POST);
+        if (!$ok) $_SESSION['tb_err'] = $why;
+        elseif ($err !== '') $_SESSION['tb_err'] = $err;
+        elseif ($isLogged) {
+            $user = Auth::user();
+            $exists = Database::scalar("SELECT id FROM cc_tombola_participants WHERE tombola_id=? AND user_id=?", [$tid, $userId]);
+            if (!$exists || $t['multi_entry']) {
+                Database::run("INSERT INTO cc_tombola_participants (tombola_id,user_id,name,email,extra_data) VALUES (?,?,?,?,?)",
+                    [$tid, $userId, trim($user['firstname'] . ' ' . $user['lastname']), $user['email'], $ans ? json_encode($ans, JSON_UNESCAPED_UNICODE) : null]);
+                $_SESSION['tb_ok'] = 'C\'est noté, vous participez. Bonne chance !';
+            }
+        } else {
+            // visiteur (seulement si la tombola est ouverte à tous)
+            $guestName  = mb_substr(Helpers::sanitize($_POST['guest_name'] ?? ''), 0, 120);
+            $guestEmail = filter_var(trim((string)($_POST['guest_email'] ?? '')), FILTER_VALIDATE_EMAIL) ?: '';
+            $extraData = $ans; $missing = false;
+            foreach (json_decode($t['guest_fields'] ?? '[]', true) ?: [] as $gf) {
+                $key = 'gf_' . preg_replace('/[^a-z0-9]/', '_', strtolower($gf['label']));
+                $val = mb_substr(Helpers::sanitize($_POST[$key] ?? ''), 0, 200);
+                if (!empty($gf['required']) && $val === '') { $missing = true; break; }
+                $extraData[$gf['label']] = $val;
+            }
+            if ($guestName === '' || $missing) $_SESSION['tb_err'] = 'Remplissez les champs obligatoires.';
+            elseif ($guestEmail !== '' && !$t['multi_entry'] && Database::scalar("SELECT 1 FROM cc_tombola_participants WHERE tombola_id=? AND email=?", [$tid, $guestEmail])) $_SESSION['tb_err'] = 'Cette adresse email participe déjà.';
+            else {
+                Database::run("INSERT INTO cc_tombola_participants (tombola_id,name,email,tickets,extra_data) VALUES (?,?,?,1,?)",
+                    [$tid, $guestName, $guestEmail ?: null, $extraData ? json_encode($extraData, JSON_UNESCAPED_UNICODE) : null]);
+                $_SESSION['tb_ok'] = 'C\'est noté, vous participez. Bonne chance !';
             }
         }
     }
@@ -83,12 +86,8 @@ if (isset($_POST['draw'])) {
     $t   = Database::one("SELECT * FROM cc_tombola WHERE id=? AND status IN ('active','closed')", [$tid]);
     if (!$t) { echo json_encode(['error' => 'Tombola introuvable ou pas active']); exit; }
     $parts = Database::all("SELECT * FROM cc_tombola_participants WHERE tombola_id=?", [$tid]);
-    $pool  = [];
-    foreach ($parts as $p) {
-        for ($i = 0; $i < max(1, (int)$p['tickets']); $i++) $pool[] = $p;
-    }
-    if (empty($pool)) { echo json_encode(['error' => 'Aucun participant']); exit; }
-    $winner = $pool[array_rand($pool)];
+    $winner = Tombola::draw($parts);
+    if (!$winner) { echo json_encode(['error' => 'Aucun participant']); exit; }
     Database::run("UPDATE cc_tombola SET winner_id=?,winner_name=?,drawn_at=NOW(),status='done' WHERE id=?",
         [$winner['user_id'], $winner['name'], $tid]);
     if (!empty($winner['email'])) {
@@ -168,6 +167,16 @@ ob_start();
 .tb-cd-num{font-size:1.5rem;font-weight:800;color:#ffd700;line-height:1}
 .tb-cd-lbl{font-size:.62rem;color:rgba(255,255,255,.4);text-transform:uppercase;letter-spacing:.06em}
 .confetto{position:fixed;pointer-events:none;z-index:9999;border-radius:2px;}
+.tb-who{display:inline-flex;align-items:center;gap:.35rem;color:#ffd700;font-size:.8rem;font-weight:700;background:rgba(255,215,0,.1);border-radius:999px;padding:.3rem .8rem;margin-bottom:.75rem}
+.tb-msg{border-radius:10px;padding:.6rem .8rem;font-size:.86rem;margin-bottom:.75rem}
+.tb-msg.err{background:rgba(239,68,68,.15);color:#fecaca}.tb-msg.ok{background:rgba(34,197,94,.15);color:#bbf7d0}
+.tb-conds{text-align:left;margin:.25rem 0 1rem;display:flex;flex-direction:column;gap:.5rem}
+.tb-conds-t{color:rgba(255,255,255,.75);font-size:.82rem;font-weight:700}
+.tb-cond{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:.6rem .75rem}
+.tb-cond label{display:flex;align-items:center;gap:.55rem;flex:1;min-width:180px;color:#fff;font-size:.88rem;cursor:pointer}
+.tb-cond input[type=checkbox]{width:20px;height:20px;accent-color:#ffd700;flex:none}
+.tb-cond-go{color:#1a0533;background:#ffd700;border-radius:999px;padding:.3rem .8rem;font-size:.78rem;font-weight:800;text-decoration:none}
+.tb-cond input[type=text]{flex-basis:100%;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.15);border-radius:8px;padding:.55rem .75rem;color:#fff;font:inherit;font-size:.85rem}
 @keyframes confettoFallLeft{0%{transform:translateY(-20px) rotate(0deg) scaleX(1);opacity:1}50%{scaleX:-1}100%{transform:translateY(105vh) translateX(-120px) rotate(-540deg) scaleX(-1);opacity:0}}
 @keyframes confettoFallRight{0%{transform:translateY(-20px) rotate(0deg) scaleX(1);opacity:1}50%{scaleX:-1}100%{transform:translateY(105vh) translateX(120px) rotate(540deg) scaleX(-1);opacity:0}}
 @keyframes confettoFallStraight{0%{transform:translateY(-20px) rotate(0deg);opacity:1}30%{transform:translateY(30vh) translateX(40px) rotate(200deg)}60%{transform:translateY(60vh) translateX(-30px) rotate(420deg)}100%{transform:translateY(105vh) translateX(20px) rotate(660deg);opacity:0}}
@@ -211,9 +220,9 @@ ob_start();
     <div style="color:rgba(255,255,255,.35);font-size:.75rem;margin-top:.4rem">Tiré le <?=(new DateTime($tombola['drawn_at']))->format('d/m/Y à H:i')?></div>
   </div>
 
-  <?php elseif(empty($names)): ?>
-  <div style="text-align:center;color:rgba(255,255,255,.35)"><p>Aucun participant encore.</p></div>
-
+  <?php else: ?>
+  <?php if(empty($names)): ?>
+  <div style="text-align:center;color:rgba(255,255,255,.45);margin-bottom:1rem;position:relative;z-index:10"><p>Aucun participant pour l'instant : soyez le premier !</p></div>
   <?php else: ?>
   <!-- Roue -->
   <div class="wheel-wrap">
@@ -227,15 +236,33 @@ ob_start();
   <?php if($isAdmin): ?>
   <button id="draw-btn" class="tb-draw-btn" onclick="startDraw()">Lancer le tirage !</button>
   <?php endif; ?>
+  <?php endif; // roue ?>
 
   <!-- Zone action visiteurs/membres -->
   <?php if(!$isAdmin): ?>
   <?php
-  // Vérifier si la participation est restreinte aux membres
-  $partRestricted = ($tombola['participation'] ?? 'all') === 'members';
-  $canParticipate = !$partRestricted || $isLogged;
+  [$canParticipate, $whyNot] = Tombola::eligible($tombola, $isLogged ? Auth::user() : null);
+  $conds = Tombola::conditions($tombola);
+  $tbErr = $_SESSION['tb_err'] ?? ''; $tbOk = $_SESSION['tb_ok'] ?? ''; unset($_SESSION['tb_err'], $_SESSION['tb_ok']);
+  // Conditions à cocher (et réponses éventuelles)
+  $condHtml = function () use ($conds) {
+      if (!$conds) return '';
+      $h = '<div class="tb-conds"><div class="tb-conds-t">Pour participer :</div>';
+      foreach ($conds as $i => $c) {
+          $h .= '<div class="tb-cond"><label><input type="checkbox" name="cond[' . $i . ']" value="1" required><span>' . Helpers::e($c['label']) . '</span></label>'
+              . ($c['url'] ? '<a href="' . Helpers::e($c['url']) . '" target="_blank" rel="noopener" class="tb-cond-go">Ouvrir</a>' : '')
+              . ($c['ask'] !== '' ? '<input type="text" name="cond_ans[' . $i . ']" maxlength="200" required placeholder="' . Helpers::e($c['ask']) . '" aria-label="' . Helpers::e($c['ask']) . '">' : '')
+              . '</div>';
+      }
+      return $h . '</div>';
+  };
+  $who = (string)($tombola['participation'] ?? 'all');
+  $guestFields = json_decode($tombola['guest_fields'] ?? '[]', true) ?: [];
   ?>
   <div class="tb-action-box">
+    <?php if ($who !== 'all'): ?><div class="tb-who"><?=Theme::icon('users', 14)?> <?= $who === 'slots' ? 'Réservé aux membres inscrits à ' . Helpers::e(Tombola::ruleText($tombola)) : Helpers::e(Tombola::WHO[$who] ?? '') ?></div><?php endif; ?>
+    <?php if ($tbErr): ?><div class="tb-msg err"><?=Helpers::e($tbErr)?></div><?php endif; ?>
+    <?php if ($tbOk): ?><div class="tb-msg ok"><?=Helpers::e($tbOk)?></div><?php endif; ?>
     <div style="color:rgba(255,255,255,.7);font-size:.9rem;margin-bottom:.75rem">
       <?=Helpers::e($tombola['msg_waiting'] ?? 'Le tirage aura lieu prochainement !')?>
     </div>
@@ -260,16 +287,32 @@ ob_start();
 
     <?php if(!$isClosed && (!$userJoined || $tombola['multi_entry'])): ?>
       <?php if(!$canParticipate): ?>
-      <!-- Participation réservée aux membres -->
-      <div style="color:rgba(255,255,255,.5);font-size:.85rem;margin-bottom:.75rem">Réservé aux membres du club</div>
-      <a href="<?=u('/login')?>" class="tb-cta" style="margin-right:.5rem">Se connecter</a>
-      <?php if (Config::get('allow_register', '1')): ?><a href="<?=u('/register')?>" class="tb-cta" style="background:rgba(255,255,255,.1);color:#fff">S'inscrire</a><?php endif; ?>
+      <!-- Pas (encore) concerné -->
+      <div style="color:rgba(255,255,255,.6);font-size:.88rem;margin-bottom:.75rem"><?=Helpers::e($who === 'slots' && $isLogged ? "Vous n'êtes inscrit à aucune de ces dates pour l'instant." : $whyNot)?></div>
+      <?php if (!$isLogged): ?>
+      <a href="<?=u('/login?return=' . rawurlencode('/tombola/' . $tombola['id']))?>" class="tb-cta" style="margin-right:.5rem">Se connecter</a>
+      <?php if (Config::get('allow_register', '1')): ?><a href="<?=u('/register')?>" class="tb-cta" style="background:rgba(255,255,255,.1);color:#fff">Créer un compte</a><?php endif; ?>
+      <?php elseif ($who === 'slots'): ?>
+      <a href="<?=u('/planning')?>" class="tb-cta">Voir les dates et s'inscrire</a>
+      <?php endif; ?>
 
       <?php elseif($tombola['paid'] && $linkedProduct): ?>
       <!-- Payant avec produit boutique -->
+      <?php if ($conds && !$isLogged): ?>
+      <div style="color:rgba(255,255,255,.6);font-size:.88rem;margin-bottom:.75rem">Connectez-vous pour participer.</div>
+      <a href="<?=u('/login?return=' . rawurlencode('/tombola/' . $tombola['id']))?>" class="tb-cta">Se connecter</a>
+      <?php elseif ($conds): ?>
+      <form method="post">
+        <?=Auth::csrfField()?>
+        <input type="hidden" name="tombola_id" value="<?=$tombola['id']?>">
+        <?=$condHtml()?>
+        <button type="submit" name="accept_conditions" value="1" class="tb-cta">Acheter un ticket — <?=Helpers::price($tombola['price'] ?: $linkedProduct['price'])?></button>
+      </form>
+      <?php else: ?>
       <a href="<?=u('/boutique/produit/'.$linkedProduct['slug'])?>" class="tb-cta">
         Acheter un ticket — <?=Helpers::price($tombola['price'] ?: $linkedProduct['price'])?>
       </a>
+      <?php endif; ?>
       <div style="color:rgba(255,255,255,.3);font-size:.72rem;margin-top:.5rem">Inscription automatique après l'achat</div>
 
       <?php elseif($isLogged): ?>
@@ -277,6 +320,7 @@ ob_start();
       <form method="post">
         <?=Auth::csrfField()?>
         <input type="hidden" name="tombola_id" value="<?=$tombola['id']?>">
+        <?=$condHtml()?>
         <button type="submit" name="join_tombola" class="tb-cta"><?=($tombola['paid']&&!$linkedProduct)?'Participer (contacter admin pour paiement)':'Participer gratuitement'?></button>
       </form>
 
@@ -328,6 +372,7 @@ ob_start();
                 onfocus="this.style.borderColor='rgba(255,215,0,.5)'" onblur="this.style.borderColor='rgba(255,255,255,.15)'">
             </div>
             <?php endforeach; ?>
+            <?=$condHtml()?>
             <button type="submit" style="width:100%;background:linear-gradient(135deg,#ffd700,#ff8c00);color:#1a0533;border:none;border-radius:99px;padding:.85rem;font-size:1rem;font-weight:800;cursor:pointer;font-family:inherit;margin-top:.5rem;position:relative;z-index:10">
               Confirmer ma participation
             </button>

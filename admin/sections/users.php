@@ -21,7 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_user'])) {
                   'cc_benv_participations','cc_benv_task_volunteers',
                   'cc_benv_chat','cc_benv_alerts_seen',
                   'cc_benv_profiles','cc_benv_coach_access',
-                  'cc_member_chat','cc_notifications','cc_user_blocks'] as $tbl) {
+                  'cc_member_chat','cc_notifications','cc_user_blocks','cc_pm_group_members','cc_pm_group_msgs'] as $tbl) {
             try { Database::run("DELETE FROM $tbl WHERE user_id=?", [$uid]); } catch(Exception $e) {}
         }
         try { Database::run("DELETE FROM cc_pm WHERE from_id=? OR to_id=?", [$uid, $uid]); Database::run("DELETE FROM cc_user_blocks WHERE blocked_id=?", [$uid]); } catch(Exception $e) {}
@@ -365,7 +365,7 @@ ob_start();
   <?php if($pager['pages']>1): ?>
   <div style="padding:1rem;display:flex;gap:.35rem;justify-content:center">
     <?php for($i=1;$i<=$pager['pages'];$i++): ?>
-      <a href="?page=<?=$i?>&q=<?=urlencode($search)?>" class="page-btn <?=$i===$pager['page']?'active':''?>"><?=$i?></a>
+      <a href="<?=u('/admin/users?page='.$i.'&q='.urlencode($search))?>" class="page-btn <?=$i===$pager['page']?'active':''?>"><?=$i?></a>
     <?php endfor; ?>
   </div>
   <?php endif; ?>

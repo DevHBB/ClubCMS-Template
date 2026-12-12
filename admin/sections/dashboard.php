@@ -175,6 +175,12 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
     </div>
   </div>
   <?php endif; ?>
+  <?php $nReports = (Perm::can('logs') && class_exists('Community')) ? Community::openReports() : 0; if ($nReports): ?>
+  <div class="db-alert red"><?=$I('shield', 20)?>
+    <div><b><?=$nReports?> discussion<?=$nReports > 1 ? 's' : ''?> signalée<?=$nReports > 1 ? 's' : ''?> par des membres</b>
+      <a href="<?=u('/admin/logs?tab=reports')?>">Voir les signalements</a></div>
+  </div>
+  <?php endif; ?>
   <?php if ($unreadContact > 0 && Perm::can('contact')): ?>
   <div class="db-alert blue"><?=$I('mail', 20)?>
     <div><b><?=$unreadContact?> message<?=$unreadContact > 1 ? 's' : ''?> de contact non lu<?=$unreadContact > 1 ? 's' : ''?></b>

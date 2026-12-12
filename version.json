@@ -1,7 +1,11 @@
 {
-  "version": "1.8.0",
+  "version": "1.9.0",
   "released": "2026-12-12",
   "changelog": [
+    "Planning : page en gros boutons (« S'inscrire au roulage le mercredi 16 décembre de 14h à 17h ») avec petit calendrier, ou calendrier classique, au choix ; agenda admin (ajout en un clic, glisser-déposer, copie de semaine, inscrits prévenus) ; la répétition « chaque semaine » crée maintenant vraiment les dates",
+    "Fiche membre au survol (ou au toucher sur téléphone) : chacun choisit ce qu'il montre (ville, âge, petit mot, infos demandées à l'inscription) ; réglages séparés « apparaître dans la liste » et « on peut m'écrire »",
+    "Messages entre membres : groupes de discussion (créer, renommer, ajouter, quitter), bouton « Signaler » ; l'équipe ne lit une discussion que si elle a été signalée (Journal → Signalements)",
+    "Tombola : gratuite ou payante, ouverte à tous, aux membres, ou seulement à ceux inscrits à certaines dates (ex. venus au cours de pilotage du 14 décembre) ; conditions à cocher (suivre la page Facebook, poster une story…) avec réponses visibles par l'admin ; inscription d'office des personnes concernées ; tirage équitable. Corrigé : toute tombola était enregistrée comme payante, et la première personne ne pouvait pas s'inscrire",
     "Corrections : messages Instagram (« reduce the amount of data »), scanner de licences, défilement horizontal sur mobile, sécurité des noms de produits/pages dans les boutons",
     "Plus aucun émoji dans les écrans du CMS (icônes SVG) ; les membres peuvent toujours en écrire",
     "Photos de profil affichées dans l'administration et l'espace bénévoles (au lieu des initiales)",

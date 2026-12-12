@@ -174,6 +174,6 @@ class CriteriaRenderer {
 
         $bg    = $color ?? '#e2e8f0';
         $txtcol = $color ? '#fff' : '#374151';
-        return '<span title="'.htmlspecialchars($cr['name']).'" style="display:inline-block;background:'.htmlspecialchars($bg).';color:'.$txtcol.';padding:.15rem .5rem;border-radius:99px;font-size:.72rem;font-weight:700;margin:.1rem">'.htmlspecialchars($text).'</span>';
+        return '<span aria-label="'.htmlspecialchars($cr['name']).'" style="display:inline-block;background:'.htmlspecialchars($bg).';color:'.$txtcol.';padding:.15rem .5rem;border-radius:99px;font-size:.72rem;font-weight:700;margin:.1rem">'.htmlspecialchars($text).'</span>';
     }
 }

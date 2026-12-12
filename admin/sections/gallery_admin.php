@@ -313,10 +313,10 @@ $photos = Database::all("SELECT * FROM cc_gallery_photos WHERE folder_id=? ORDER
         <tr>
           <td><strong><?= Helpers::e($f['name']) ?></strong><br><small style="color:#94a3b8">/galerie/<?= $f['slug'] ?></small></td>
           <td><?= $f['parent_name'] ? Helpers::e($f['parent_name']) : '<span style="color:#94a3b8">Racine</span>' ?></td>
-          <td><a href="?folder=<?= $f['id'] ?>" class="btn btn-ghost btn-sm"><?= $f['cnt'] ?> <?=Theme::icon('image',16)?></a></td>
+          <td><a href="<?=u('/admin/gallery?folder='.(int)$f['id'])?>" class="btn btn-ghost btn-sm"><?= $f['cnt'] ?> <?=Theme::icon('image',16)?></a></td>
           <td><?= $f['require_login'] ? Theme::icon('check',16) : '—' ?></td>
           <td style="display:flex;gap:.35rem">
-            <a href="?edit=<?= $f['id'] ?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
+            <a href="<?=u('/admin/gallery?edit='.(int)$f['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
             <a href="<?=u('/galerie/' . ($f['slug']))?>" target="_blank" class="btn btn-ghost btn-sm"><?=Theme::icon('eye',16)?></a>
             <form method="post" onsubmit="return confirm('Supprimer ce dossier et toutes ses photos ?')">
               <?= Auth::csrfField() ?><input type="hidden" name="folder_id" value="<?= $f['id'] ?>">

@@ -22,6 +22,10 @@ try { Database::run("ALTER TABLE cc_tombola ADD COLUMN IF NOT EXISTS guest_field
 try { Database::run("ALTER TABLE cc_tombola_participants ADD COLUMN IF NOT EXISTS extra_data JSON DEFAULT NULL"); } catch(Exception $e) {}
 try { Database::run("ALTER TABLE cc_tombola ADD COLUMN IF NOT EXISTS participation ENUM('all','members','benevole','coach','admin') DEFAULT 'all'"); } catch(Exception $e) {}
 
+Tombola::migrate();
+$planTypes = [];
+try { $planTypes = Database::all("SELECT slug, label, color FROM cc_planning_types ORDER BY sort_order, id"); } catch (Throwable $e) {}
+
 $tab    = $_GET['tab'] ?? 'list';
 $editId = isset($_GET['edit']) ? (int)$_GET['edit'] : -1;
 
@@ -29,7 +33,7 @@ $editId = isset($_GET['edit']) ? (int)$_GET['edit'] : -1;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf()) {
 
     if (isset($_POST['save_tombola'])) {
-        $paid       = isset($_POST['paid']) ? 1 : 0;
+        $paid       = ($_POST['paid'] ?? '0') === '1' ? 1 : 0; // boutons radio 0/1 : « isset » rendait toute tombola payante
         $price      = max(0, (float)str_replace(',','.',($_POST['price']??'0')));
         $productId  = (int)($_POST['product_id']??0) ?: null;
         $multiEntry = isset($_POST['multi_entry']) ? 1 : 0;
@@ -47,7 +51,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf()) {
             'visibility'  => $visibility,
             'close_at'    => $closeAt,
             'msg_waiting'   => $msgWaiting,
-            'participation' => in_array($_POST['participation']??'',['all','members']) ? $_POST['participation'] : 'all',
+            'participation' => isset(Tombola::WHO[$_POST['participation'] ?? '']) ? $_POST['participation'] : 'all',
+            'elig_rule'     => json_encode([
+                'types' => array_values(array_intersect((array)($_POST['elig_types'] ?? []), array_column($planTypes, 'slug'))),
+                'from'  => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_POST['elig_from'] ?? '')) ? $_POST['elig_from'] : '',
+                'to'    => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_POST['elig_to'] ?? '')) ? $_POST['elig_to'] : '',
+            ]),
+            'conditions'    => (function () {
+                $out = [];
+                foreach ((array)($_POST['cond_label'] ?? []) as $i => $l) {
+                    $l = mb_substr(Helpers::sanitize((string)$l), 0, 200);
+                    if ($l === '') continue;
+                    $url = trim((string)($_POST['cond_url'][$i] ?? ''));
+                    $out[] = ['label' => $l, 'url' => preg_match('~^https?://~i', $url) ? mb_substr($url, 0, 500) : '', 'ask' => mb_substr(Helpers::sanitize((string)($_POST['cond_ask'][$i] ?? '')), 0, 120)];
+                }
+                return $out ? json_encode(array_slice($out, 0, 10), JSON_UNESCAPED_UNICODE) : null;
+            })(),
             'guest_fields'  => (function(){
                 $labels = $_POST['gf_label'] ?? [];
                 $reqs   = $_POST['gf_required'] ?? [];
@@ -105,6 +124,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf()) {
         }
         adminFlash('success','Membres importés.');
         Helpers::redirect(u('/admin/tombola?tab=participants&edit='.$tid));
+    }
+
+    // Inscrire d'office toutes les personnes concernées par la règle
+    if (isset($_POST['enroll_eligible'])) {
+        $tid = (int)$_POST['tombola_id'];
+        $t = Database::one("SELECT * FROM cc_tombola WHERE id=?", [$tid]);
+        $n = 0;
+        if ($t) foreach (Tombola::eligibleMembers($t) as $m) {
+            if (Database::scalar("SELECT 1 FROM cc_tombola_participants WHERE tombola_id=? AND user_id=?", [$tid, $m['id']])) continue;
+            Database::run("INSERT INTO cc_tombola_participants (tombola_id,user_id,name,email) VALUES (?,?,?,?)", [$tid, $m['id'], trim($m['firstname'] . ' ' . $m['lastname']), $m['email']]);
+            if (!empty($_POST['notify']) && class_exists('Community')) Community::notify((int)$m['id'], 'info', 'Vous participez à la tombola « ' . $t['name'] . ' ». Bonne chance !', '/tombola/' . $tid);
+            $n++;
+        }
+        adminFlash('success', $n ? $n . ' personne' . ($n > 1 ? 's' : '') . ' inscrite' . ($n > 1 ? 's' : '') . '.' : 'Tout le monde est déjà inscrit.');
+        Helpers::redirect(u('/admin/tombola?tab=participants&edit=' . $tid));
     }
 
     if (isset($_POST['remove_participant'])) {
@@ -224,14 +258,51 @@ ob_start();
             <option value="all"     <?=($editTombola['visibility']??'all')==='all'    ?'selected':''?>>Tout le monde</option>
             <option value="members" <?=($editTombola['visibility']??'')==='members'   ?'selected':''?>>Membres connectés uniquement</option>
           </select></div>
-        <div class="fg"><label>Qui peut participer</label>
-          <select name="participation" class="input-std">
-            <option value="all"      <?=($editTombola['participation']??'all')==='all'     ?'selected':''?>>Tout le monde (nom + email suffisent)</option>
-            <option value="members"  <?=($editTombola['participation']??'')==='members'    ?'selected':''?>>Membres connectés uniquement</option>
-            <option value="benevole" <?=($editTombola['participation']??'')==='benevole'   ?'selected':''?>>Bénévoles et plus</option>
-            <option value="coach"    <?=($editTombola['participation']??'')==='coach'      ?'selected':''?>>Coachs et plus</option>
-            <option value="admin"    <?=($editTombola['participation']??'')==='admin'      ?'selected':''?>>Admins uniquement</option>
-          </select></div>
+
+      </div>
+
+      <!-- Qui peut participer -->
+      <?php $who = $editTombola['participation'] ?? 'all'; $rule = Tombola::rule($editTombola ?? []); $conds = Tombola::conditions($editTombola ?? []); ?>
+      <div class="tbx">
+        <div class="tbx-t"><?=Theme::icon('users',16)?> Qui peut participer ?</div>
+        <div class="tbx-who">
+          <?php foreach (['all' => ['Tout le monde', 'Même sans compte : nom et email suffisent.'], 'members' => ['Les membres du club', 'Il faut être connecté avec son compte.'], 'slots' => ['Ceux inscrits à certaines dates', 'Par exemple : venus au cours de pilotage du 14 décembre.']] as $k => [$l, $d]): ?>
+          <label><input type="radio" name="participation" value="<?=$k?>"<?=$who === $k ? ' checked' : ''?>><span><b><?=$l?></b><small><?=$d?></small></span></label>
+          <?php endforeach; ?>
+        </div>
+        <details class="tbx-more"<?=in_array($who, ['benevole', 'coach', 'admin'], true) ? ' open' : ''?>><summary>Réserver à l'équipe…</summary>
+          <div class="tbx-who"><?php foreach (['benevole', 'coach', 'admin'] as $k): ?><label><input type="radio" name="participation" value="<?=$k?>"<?=$who === $k ? ' checked' : ''?>><span><b><?=Tombola::WHO[$k]?></b></span></label><?php endforeach; ?></div>
+        </details>
+        <div class="tbx-slots" id="tbx-slots"<?=$who === 'slots' ? '' : ' hidden'?>>
+          <div class="tbx-l">Inscrits à :</div>
+          <div class="tbx-types">
+            <?php foreach ($planTypes as $pt): ?><label><input type="checkbox" name="elig_types[]" value="<?=Helpers::e($pt['slug'])?>"<?=in_array($pt['slug'], $rule['types'], true) ? ' checked' : ''?>><span><i style="background:<?=Helpers::e($pt['color'])?>"></i><?=Helpers::e($pt['label'])?></span></label><?php endforeach; ?>
+          </div>
+          <small class="tbx-h">Rien de coché = n'importe quel créneau.</small>
+          <div class="form-row" style="margin:.6rem 0 0">
+            <div class="fg"><label>Entre le</label><input type="date" name="elig_from" class="input-std" value="<?=Helpers::e($rule['from'])?>"></div>
+            <div class="fg"><label>et le</label><input type="date" name="elig_to" class="input-std" value="<?=Helpers::e($rule['to'])?>"></div>
+          </div>
+          <small class="tbx-h">Une date passée = ceux qui sont venus. Une date à venir = ceux qui sont inscrits (ou qui s'inscriront).</small>
+        </div>
+      </div>
+
+      <!-- Conditions -->
+      <div class="tbx">
+        <div class="tbx-t"><?=Theme::icon('check',16)?> Conditions à remplir <span style="font-weight:400;text-transform:none;letter-spacing:0">(facultatif)</span></div>
+        <small class="tbx-h" style="margin-top:-.4rem">Chaque condition devra être cochée pour participer. Vous pourrez vérifier les réponses dans « Participants ».</small>
+        <div id="tbx-conds" class="tbx-conds">
+          <?php foreach ($conds ?: [] as $c): ?>
+          <div class="tbx-cond"><input type="text" name="cond_label[]" class="input-std" maxlength="200" value="<?=Helpers::e($c['label'])?>" placeholder="Ex : Suivre notre page Facebook"><input type="url" name="cond_url[]" class="input-std" maxlength="500" value="<?=Helpers::e($c['url'])?>" placeholder="Lien (facultatif)"><input type="text" name="cond_ask[]" class="input-std" maxlength="120" value="<?=Helpers::e($c['ask'])?>" placeholder="Question (facultatif), ex : votre pseudo Instagram"><button type="button" class="tbx-del" onclick="this.parentNode.remove()" aria-label="Retirer"><?=Theme::icon('trash',15)?></button></div>
+          <?php endforeach; ?>
+        </div>
+        <div class="tbx-sugg">
+          <?php $fb = (string)Config::get('social_facebook', ''); $ig = (string)Config::get('social_instagram', '');
+          foreach ([['Suivre notre page Facebook', $fb, 'Votre nom sur Facebook'], ['Suivre notre compte Instagram', $ig, 'Votre pseudo Instagram'], ['Partager une story en identifiant le club', '', 'Votre pseudo Instagram'], ['Aimer et partager la publication de la tombola', '', '']] as [$l, $url, $ask]): ?>
+          <button type="button" class="btn btn-ghost btn-sm" data-l="<?=Helpers::e($l)?>" data-u="<?=Helpers::e(preg_match('~^https?://~i', $url) ? $url : '')?>" data-a="<?=Helpers::e($ask)?>">+ <?=Helpers::e($l)?></button>
+          <?php endforeach; ?>
+          <button type="button" class="btn btn-ghost btn-sm" data-l="" data-u="" data-a="">+ Autre condition</button>
+        </div>
       </div>
 
       <!-- Participation -->
@@ -353,7 +424,44 @@ ob_start();
 function togglePaid(on){
   document.getElementById('paid-opts').style.display=on?'flex':'none';
 }
+(function(){
+  var f=document.getElementById('tombola-form'); if(!f) return;
+  f.addEventListener('change',function(e){ if(e.target.name==='participation'){ document.getElementById('tbx-slots').hidden=e.target.value!=='slots'; var gs=document.getElementById('guest-fields-section'); if(gs) gs.style.display=e.target.value==='all'?'':'none'; } });
+  var box=document.getElementById('tbx-conds'), tpl=<?=json_encode('<input type="text" name="cond_label[]" class="input-std" maxlength="200" placeholder="Ex : Suivre notre page Facebook"><input type="url" name="cond_url[]" class="input-std" maxlength="500" placeholder="Lien (facultatif)"><input type="text" name="cond_ask[]" class="input-std" maxlength="120" placeholder="Question (facultatif), ex : votre pseudo Instagram"><button type="button" class="tbx-del" aria-label="Retirer">' . Theme::icon('trash', 15) . '</button>')?>;
+  document.querySelectorAll('.tbx-sugg [data-l]').forEach(function(b){ b.onclick=function(){
+    var d=document.createElement('div'); d.className='tbx-cond'; d.innerHTML=tpl;
+    var i=d.querySelectorAll('input'); i[0].value=b.dataset.l; i[1].value=b.dataset.u; i[2].value=b.dataset.a;
+    d.querySelector('.tbx-del').onclick=function(){ d.remove(); };
+    box.appendChild(d); (b.dataset.l?i[1]:i[0]).focus();
+  }; });
+})();
 </script>
+<style>
+.tbx{border:1.5px solid #e2e8f0;border-radius:12px;padding:1rem;margin-bottom:1rem;display:flex;flex-direction:column;gap:.6rem}
+.tbx-t{font-weight:700;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:#64748b;display:flex;align-items:center;gap:.4rem}
+.tbx-who{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.5rem}
+.tbx-who label{position:relative;margin:0;cursor:pointer;text-transform:none;letter-spacing:normal}
+.tbx-who input{position:absolute;opacity:0}
+.tbx-who span{display:flex;flex-direction:column;gap:.15rem;height:100%;box-sizing:border-box;padding:.7rem .8rem;border:2px solid #e2e8f0;border-radius:12px;transition:.15s}
+.tbx-who b{font-size:.88rem;color:#0f172a}.tbx-who small{font-size:.76rem;color:#64748b;font-weight:400}
+.tbx-who input:checked+span{border-color:var(--color-primary);background:color-mix(in srgb,var(--color-primary) 6%,#fff)}
+.tbx-who input:focus-visible+span{outline:2px solid var(--color-primary);outline-offset:2px}
+.tbx-more summary{cursor:pointer;font-size:.8rem;color:#64748b;font-weight:600}.tbx-more .tbx-who{margin-top:.5rem}
+.tbx-slots{background:#f8fafc;border-radius:10px;padding:.8rem}.tbx-slots[hidden]{display:none}
+.tbx-l{font-weight:700;font-size:.85rem;margin-bottom:.4rem}
+.tbx-types{display:flex;flex-wrap:wrap;gap:.35rem}
+.tbx-types label{position:relative;margin:0;text-transform:none;letter-spacing:normal}
+.tbx-types input{position:absolute;opacity:0}
+.tbx-types span{display:inline-flex;align-items:center;gap:.35rem;padding:.45rem .8rem;border:1.5px solid #e2e8f0;border-radius:999px;background:#fff;font-size:.85rem;font-weight:600;cursor:pointer}
+.tbx-types i{width:10px;height:10px;border-radius:50%}
+.tbx-types input:checked+span{background:#0f172a;border-color:#0f172a;color:#fff}
+.tbx-h{display:block;font-size:.75rem;color:#64748b}
+.tbx-conds{display:flex;flex-direction:column;gap:.5rem}
+.tbx-cond{display:grid;grid-template-columns:1.3fr 1fr 1.2fr auto;gap:.4rem;align-items:center}
+.tbx-del{border:0;background:#fee2e2;color:#dc2626;border-radius:8px;width:36px;height:36px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.tbx-sugg{display:flex;flex-wrap:wrap;gap:.35rem}
+@media(max-width:700px){.tbx-cond{grid-template-columns:1fr auto;padding:.5rem;border:1px solid #e2e8f0;border-radius:10px}.tbx-cond input{grid-column:1}.tbx-cond .tbx-del{grid-column:2;grid-row:1}}
+</style>
 
 <?php else: ?>
 <!-- ── Participants ── -->
@@ -377,9 +485,6 @@ $existingUids= array_column($participants,'user_id');
         <td><strong><?=Helpers::e($p['name'])?></strong><?php if($p['user_id']): ?><span style="font-size:.7rem;color:#6366f1;margin-left:.35rem">membre</span><?php endif; ?></td>
         <td style="font-size:.78rem;color:#64748b">
           <?=Helpers::e($p['email']??'')?>
-          <?php if(!empty($p['extra_data'])): $ex=json_decode($p['extra_data'],true)??[]; foreach($ex as $k=>$v): ?>
-          <div style="font-size:.7rem;color:#94a3b8"><?=Helpers::e($k)?>: <?=Helpers::e($v)?></div>
-          <?php endforeach; endif; ?>
         </td>
         <td>
           <form method="post" style="display:flex;align-items:center;gap:.25rem;margin:0">
@@ -394,7 +499,7 @@ $existingUids= array_column($participants,'user_id');
         <td style="font-size:.75rem;color:#64748b">
   <?=$p['order_id']?'Boutique #'.$p['order_id']:($p['user_id']?'Membre':'Visiteur')?>
   <?php if(!empty($p['extra_data'])): $ex=json_decode($p['extra_data'],true); ?>
-  <div style="color:#94a3b8;font-size:.7rem"><?=Helpers::e(implode(' · ', array_map(fn($k,$v)=>"$k: $v", array_keys($ex), array_values($ex))))?></div>
+  <?php foreach (is_array($ex) ? $ex : [] as $k => $v): ?><div style="color:#64748b;font-size:.72rem"><?=Helpers::e($k)?> : <strong><?=Helpers::e(is_scalar($v) ? (string)$v : '')?></strong></div><?php endforeach; ?>
   <?php endif; ?>
 </td>
         <td>
@@ -423,6 +528,33 @@ $existingUids= array_column($participants,'user_id');
   </div>
 
   <div style="display:flex;flex-direction:column;gap:1rem">
+    <?php $tw = (string)($tombola['participation'] ?? 'all'); if ($tw !== 'all'):
+      $elig = Tombola::eligibleMembers($tombola); $notIn = array_filter($elig, fn($m) => !in_array($m['id'], $existingUids)); ?>
+    <div class="ac">
+      <div class="ac-header"><h2><?=Theme::icon('users',16)?> Personnes concernées</h2></div>
+      <div class="ac-body">
+        <p style="font-size:.85rem;margin:0 0 .6rem"><?= $tw === 'slots' ? 'Membres inscrits à ' . Helpers::e(Tombola::ruleText($tombola)) : Helpers::e(Tombola::WHO[$tw] ?? '') ?> : <strong><?=count($elig)?></strong><?= count($elig) ? ' dont <strong>' . count($notIn) . '</strong> pas encore dans la tombola' : '' ?>.</p>
+        <?php if ($notIn): ?>
+        <form method="post">
+          <?=Auth::csrfField()?><input type="hidden" name="tombola_id" value="<?=$editId?>">
+          <label style="display:flex;align-items:center;gap:.45rem;font-size:.82rem;margin:0 0 .6rem;text-transform:none;letter-spacing:normal"><input type="checkbox" name="notify" value="1" checked> Les prévenir dans leur espace membre</label>
+          <button type="submit" name="enroll_eligible" class="btn btn-primary btn-sm" style="width:100%">Les inscrire tous d'un coup (<?=count($notIn)?>)</button>
+        </form>
+        <?php endif; ?>
+        <small style="display:block;color:#64748b;font-size:.75rem;margin-top:.5rem">Ils peuvent aussi s'inscrire eux-mêmes depuis la page de la tombola.</small>
+      </div>
+    </div>
+    <?php endif; ?>
+    <?php if (($tombola['paid'] ?? 0) && Tombola::conditions($tombola)):
+      $acks = Database::all("SELECT a.*, u.firstname, u.lastname FROM cc_tombola_acks a LEFT JOIN cc_users u ON u.id=a.user_id WHERE a.tombola_id=? ORDER BY a.created_at DESC", [$editId]); ?>
+    <div class="ac">
+      <div class="ac-header"><h2><?=Theme::icon('check',16)?> Conditions acceptées avant achat</h2></div>
+      <div class="ac-body" style="font-size:.82rem">
+        <?php if (!$acks): ?><span style="color:#94a3b8">Personne pour l'instant.</span><?php endif; ?>
+        <?php foreach ($acks as $a): ?><div style="padding:.35rem 0;border-bottom:1px solid #f1f5f9"><strong><?=Helpers::e(trim($a['firstname'] . ' ' . $a['lastname']))?></strong><?php foreach (json_decode((string)$a['answers'], true) ?: [] as $k => $v): ?><div style="color:#64748b"><?=Helpers::e($k)?> : <?=Helpers::e($v)?></div><?php endforeach; ?></div><?php endforeach; ?>
+      </div>
+    </div>
+    <?php endif; ?>
     <!-- Import membres -->
     <div class="ac">
       <div class="ac-header"><h2><?=Theme::icon('user',16)?> Importer des membres</h2></div>

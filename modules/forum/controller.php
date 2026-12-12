@@ -454,7 +454,7 @@ async function deletePost(id) {
 async function deleteTopic(id) {
   confirm_action('Supprimer ce sujet et tous ses messages ?', async () => {
     const res = await apiRequest('<?=CC_BASE?>/index.php?route=api/forum/topic/' + id, 'DELETE', {csrf: '<?= Auth::csrfToken() ?>'});
-    if (res.success) window.location.href = '/forum';
+    if (res.success) window.location.href = <?=json_encode(u('/forum'))?>;
     else Toast.show(res.error || 'Erreur', 'error');
   });
 }

@@ -51,7 +51,7 @@ ob_start();
   <div class="ac" style="overflow:hidden">
     <div style="padding:.4rem">
       <?php foreach ($mailTemplates as $k => $m): ?>
-        <a href="?tab=<?= $k ?>" style="
+        <a href="<?=u('/admin/mails?tab='.$k)?>" style="
           display:flex;align-items:center;gap:.6rem;
           padding:.55rem .75rem;border-radius:6px;
           font-size:.85rem;font-weight:<?= $tab===$k?'700':'400' ?>;

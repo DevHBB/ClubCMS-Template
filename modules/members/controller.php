@@ -158,7 +158,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'profil') {
         'zip'       => Helpers::sanitize($_POST['zip'] ?? ''),
         'country'   => Helpers::sanitize($_POST['country'] ?? 'France'),
     ];
-    if (isset($_POST['profile_form'])) $fields['public_profile'] = !empty($_POST['public_profile']) ? 1 : 0;
+    if (isset($_POST['profile_form'])) {
+        $fields['public_profile'] = !empty($_POST['public_profile']) ? 1 : 0;
+        $fields['allow_pm'] = !empty($_POST['allow_pm']) ? 1 : 0;
+        $fields['bio'] = mb_substr(trim(preg_replace('/\s+/u', ' ', strip_tags((string)($_POST['bio'] ?? '')))), 0, 300) ?: null;
+        // ce que le membre accepte de montrer sur sa fiche (seulement des infos qui existent)
+        $okKeys = array_merge(['bio'], array_keys(Community::cardFields(array_merge($user, $fields))));
+        $fields['public_fields'] = json_encode(array_values(array_intersect(array_map('strval', (array)($_POST['show'] ?? [])), $okKeys)));
+    }
 
     // Upload avatar
     if (!empty($_FILES['avatar']['tmp_name'])) {
@@ -458,9 +465,26 @@ ob_start();
 
           <?php if (Community::enabled()): ?>
           <input type="hidden" name="profile_form" value="1">
+          <div class="pub-h">Le club et moi</div>
           <label class="pub-switch">
-            <span><b>Profil public</b><small>Apparaître dans la liste des membres du club et pouvoir recevoir des messages des autres membres.</small></span>
+            <span><b>Apparaître dans la liste des membres</b><small>Les autres membres voient votre nom et votre photo dans « Membres du club ».</small></span>
             <input type="checkbox" name="public_profile" value="1"<?= (int)($user['public_profile'] ?? 1) ? ' checked' : '' ?>><i></i>
+          </label>
+          <?php $myShow = json_decode((string)($user['public_fields'] ?? ''), true) ?: []; $myFields = Community::cardFields($user); ?>
+          <div class="pub-card">
+            <div class="pub-ct"><b>Ma fiche dans « Membres du club »</b><small>Quand un membre passe la souris (ou appuie) sur votre nom, il voit ce que vous cochez ici. Rien d'autre.</small></div>
+            <label class="pub-bio">Mon petit mot <span>(facultatif)</span><textarea name="bio" rows="2" maxlength="300" placeholder="Ex : Pilote du dimanche, YZ 125, toujours partant pour rouler !"><?= Helpers::e($user['bio'] ?? '') ?></textarea></label>
+            <div class="pub-list">
+              <label><input type="checkbox" name="show[]" value="bio"<?= in_array('bio', $myShow, true) ? ' checked' : '' ?>><span>Mon petit mot</span></label>
+              <?php foreach ($myFields as $k => [$l, $v, $c]): ?>
+              <label><input type="checkbox" name="show[]" value="<?= Helpers::e($k) ?>"<?= in_array($k, $myShow, true) ? ' checked' : '' ?>><span><?= Helpers::e($l) ?> : <b<?= $c ? ' style="color:' . Helpers::e($c) . '"' : '' ?>><?= Helpers::e($v) ?></b></span></label>
+              <?php endforeach; ?>
+            </div>
+            <?php if (count($myFields) === 0): ?><p class="pub-empty">Complétez votre ville, votre date de naissance ou les infos demandées à l'inscription pour pouvoir les montrer.</p><?php endif; ?>
+          </div>
+          <label class="pub-switch">
+            <span><b>Les autres membres peuvent m'écrire</b><small>Sur « Non », personne ne peut vous envoyer de message privé (vous pouvez toujours écrire, et la discussion du club reste ouverte).</small></span>
+            <input type="checkbox" name="allow_pm" value="1"<?= (int)($user['allow_pm'] ?? 1) ? ' checked' : '' ?>><i></i>
           </label>
           <?php endif; ?>
 
@@ -791,7 +815,16 @@ function showFileName(input) {
 .mnav-count{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--color-primary);color:#fff;font-size:.7rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
 .mnav-count.soft{background:color-mix(in srgb,var(--color-primary) 16%,#fff);color:var(--color-primary)}
 .mnav-sep{font-size:.68rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--color-muted);padding:.9rem .75rem .3rem}
-.pub-switch{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:1.25rem;padding:.9rem 1rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);cursor:pointer;position:relative}
+.pub-h{font-weight:800;font-size:.95rem;margin:1.5rem 0 .2rem}
+.pub-card{margin-top:.6rem;padding:.9rem 1rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);display:flex;flex-direction:column;gap:.7rem}
+.pub-ct b{display:block;font-size:.92rem}.pub-ct small{display:block;color:var(--color-muted);font-size:.8rem;margin-top:.15rem}
+.pub-bio{display:flex;flex-direction:column;gap:.3rem;font-size:.85rem;font-weight:600}.pub-bio span{font-weight:400;color:var(--color-muted)}
+.pub-bio textarea{font:inherit;font-weight:400;border:1.5px solid var(--color-border);border-radius:var(--radius-sm);padding:.6rem .75rem;resize:vertical}
+.pub-list{display:flex;flex-direction:column;gap:.35rem}
+.pub-list label{display:flex;align-items:center;gap:.55rem;font-size:.88rem;cursor:pointer}
+.pub-list input{width:18px;height:18px;accent-color:var(--color-primary);flex:none}
+.pub-empty{font-size:.8rem;color:var(--color-muted);margin:0}
+.pub-switch{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:.6rem;padding:.9rem 1rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);cursor:pointer;position:relative}
 .pub-switch b{display:block;font-size:.92rem}.pub-switch small{display:block;color:var(--color-muted);font-size:.8rem;margin-top:.15rem}
 .pub-switch input{position:absolute;opacity:0}
 .pub-switch i{flex:none;width:44px;height:26px;border-radius:999px;background:#cbd5e1;position:relative;transition:.2s}

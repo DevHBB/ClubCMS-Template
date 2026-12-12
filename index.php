@@ -4,7 +4,7 @@
  * Compatible XAMPP : toutes les URLs = index.php?route=xxx
  */
 if (!defined('CC_ROOT'))    define('CC_ROOT', __DIR__);
-if (!defined('CC_VERSION')) define('CC_VERSION', '1.8.0');
+if (!defined('CC_VERSION')) define('CC_VERSION', '1.9.0');
 
 // ── Vérification config + BDD ────────────────────────────────
 if (!file_exists(__DIR__ . '/config/config.php')) {
@@ -41,6 +41,7 @@ require_once __DIR__ . '/core/Mailbox.php';
 require_once __DIR__ . '/core/WhatsApp.php';
 require_once __DIR__ . '/core/Popup.php';
 require_once __DIR__ . '/core/Community.php';
+require_once __DIR__ . '/core/Tombola.php';
 require_once __DIR__ . '/core/ActivityLog.php';
 require_once __DIR__ . '/core/Perm.php';
 Security::headers();

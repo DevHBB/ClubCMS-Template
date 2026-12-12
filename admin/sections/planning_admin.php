@@ -1,6 +1,7 @@
 <?php defined('CC_ROOT') || exit; // accès direct interdit
 Auth::require('coach');
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Auth::verifyCsrf()) { adminFlash('error','CSRF'); Helpers::redirect(u('/admin/planning')); }
+require __DIR__ . '/planning_agenda_api.php'; // agenda : réponses JSON (s'arrête ici si c'est un appel de l'agenda)
 
 // ── Création tables si inexistantes ────────────────────────
 try { Database::run("CREATE TABLE IF NOT EXISTS cc_planning_criteria (
@@ -169,6 +170,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_booking_settings
     Config::set('booking_mode',         $mode,    'planning');
     Config::set('booking_waitlist',     $waitlist,'planning');
     Config::set('booking_max_waitlist', $maxWait, 'planning');
+    if (isset($_POST['display_form'])) {
+        Config::set('planning_default_view', ($_POST['planning_default_view'] ?? '') === 'calendar' ? 'calendar' : 'boutons', 'planning');
+        Config::set('planning_mini_cal', !empty($_POST['planning_mini_cal']) ? '1' : '0', 'planning');
+        Config::set('planning_allow_switch', !empty($_POST['planning_allow_switch']) ? '1' : '0', 'planning');
+        Config::set('planning_btn_days', (string)(in_array((int)($_POST['planning_btn_days'] ?? 60), [14, 30, 60, 90], true) ? (int)$_POST['planning_btn_days'] : 60), 'planning');
+    }
     adminFlash('success', 'Paramètres de réservation sauvegardés.');
     Helpers::redirect(u('/admin/planning?tab=booking_settings'));
 }
@@ -197,15 +204,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_slot_type'])) {
     $tid   = (int)($_POST['type_id'] ?? 0);
     $label = Helpers::sanitize($_POST['type_label'] ?? '');
     $color = preg_match('/^#[0-9a-fA-F]{6}$/', $_POST['type_color']??'') ? $_POST['type_color'] : '#6366f1';
+    $btnTxt = mb_substr(Helpers::sanitize($_POST['type_button'] ?? ''), 0, 80);
     if ($label) {
         try {
             if ($tid) {
-                $sys = (int)Database::scalar("SELECT is_system FROM cc_planning_types WHERE id=?", [$tid]);
-                if ($sys) {
-                    Database::run("UPDATE cc_planning_types SET color=? WHERE id=?", [$color, $tid]);
-                } else {
-                    Database::run("UPDATE cc_planning_types SET label=?, color=? WHERE id=?", [$label, $color, $tid]);
-                }
+                // le nom des types de base est modifiable aussi (leur identifiant interne ne change pas)
+                Database::run("UPDATE cc_planning_types SET label=?, color=? WHERE id=?", [$label, $color, $tid]);
+                try { Database::run("UPDATE cc_planning_types SET button_text=? WHERE id=?", [$btnTxt !== '' ? $btnTxt : null, $tid]); } catch (Throwable $e) {}
             } else {
                 $slug = strtolower(preg_replace('/[^a-z0-9]+/i', '_', $label));
                 Database::run(
@@ -214,6 +219,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_slot_type'])) {
                      ON DUPLICATE KEY UPDATE label=VALUES(label), color=VALUES(color)",
                     [$slug, $label, $color]
                 );
+                try { Database::run("UPDATE cc_planning_types SET button_text=? WHERE slug=?", [$btnTxt !== '' ? $btnTxt : null, $slug]); } catch (Throwable $e) {}
             }
             adminFlash('success', 'Type sauvegardé.');
         } catch (Exception $e) {
@@ -252,14 +258,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_slot'])) {
         'date_end'        => $_POST['date_end']??'',
         'max_participants'=> (int)($_POST['max_participants']??0)?:null,
         'require_booking' => (int)($_POST['require_booking']??0),
-        'booking_mode'    => in_array($_POST['booking_mode']??'auto',['auto','manual'])?$_POST['booking_mode']:'auto',
-        'booking_form'    => in_array($_POST['booking_form']??'internal',['internal','external'])?$_POST['booking_form']:'internal',
+        'booking_mode'    => ($_POST['booking_mode'] ?? '') === 'manual' ? 'manual' : 'auto',
+        'booking_form'    => ($_POST['booking_form'] ?? '') === 'external' ? 'external' : 'internal',
         'criteria_ids'      => json_encode(array_map('intval',$_POST['criteria_ids']??[]),JSON_UNESCAPED_UNICODE),
         'criteria_required' => json_encode(array_map('intval',$_POST['criteria_required']??[]),JSON_UNESCAPED_UNICODE),
         'external_url'    => Helpers::sanitize($_POST['external_url']??''),
         'color'           => preg_match('/^#[0-9a-fA-F]{6}$/',$_POST['color']??'') ? $_POST['color'] : '#3b82f6',
         'recurrence'      => in_array($_POST['recurrence']??'none',['none','daily','weekly','monthly'])?$_POST['recurrence']:'none',
-        'recurrence_end'  => $_POST['recurrence_end']??null,
+        'recurrence_end'  => ($_POST['recurrence_end']??'') ?: null,
         'published'       => 1,
         'members_only'    => isset($_POST['members_only'])    ? 1 : 0,
         'members_message' => isset($_POST['members_message']) ? 1 : 0,
@@ -273,7 +279,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_slot'])) {
         $cols = implode(',',array_map(fn($k)=>"`$k`",array_keys($data)));
         $vals = implode(',',array_fill(0,count($data),'?'));
         Database::insert("INSERT INTO cc_planning_slots ($cols,created_at) VALUES ($vals,NOW())",array_values($data));
-        adminFlash('success','Créneau créé.');
+        // Répétition : chaque date devient un vrai créneau (réservable séparément)
+        $nRep = 0;
+        if ($data['recurrence'] !== 'none' && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$data['recurrence_end']) && strtotime($data['date_start'])) {
+            $step = ['daily' => '+1 day', 'weekly' => '+1 week', 'monthly' => '+1 month'][$data['recurrence']];
+            $limit = strtotime($data['recurrence_end'] . ' 23:59:59');
+            $s0 = strtotime($data['date_start']); $len = max(0, strtotime($data['date_end']) - $s0);
+            for ($i = 1, $t = strtotime($step, $s0); $t <= $limit && $i <= 120; $i++, $t = strtotime($step, $t)) {
+                $c = $data; $c['date_start'] = date('Y-m-d H:i:s', $t); $c['date_end'] = date('Y-m-d H:i:s', $t + $len); $c['recurrence'] = 'none'; $c['recurrence_end'] = null;
+                Database::insert("INSERT INTO cc_planning_slots ($cols,created_at) VALUES ($vals,NOW())", array_values($c));
+                $nRep++;
+            }
+        }
+        adminFlash('success', $nRep ? 'Créneau créé, avec ' . $nRep . ' répétition' . ($nRep > 1 ? 's' : '') . '.' : 'Créneau créé.');
     }
     Helpers::redirect(u('/admin/planning'));
 }
@@ -492,7 +510,7 @@ ob_start();
     <a href="<?=u('/admin/planning?tab=criteria')?>" class="btn <?=($tab??'')==='criteria'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('tag',16)?> Critères</a>
     <a href="<?=u('/admin/planning?tab=booking_settings')?>" class="btn <?=($tab??'')==='booking_settings'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('settings',16)?> Réservations</a>
     <a href="<?=u('/admin/planning?tab=export')?>" class="btn <?=($tab??'')==='export'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('download',16)?> Export</a>
-    <?php if(($tab??'')===''):?>
+    <?php if(($tab??'')==='list'):?>
     <a href="<?=u('/admin/planning?edit=0')?>" class="btn btn-ghost">+ Nouveau créneau</a>
     <?php endif;?>
   </div>
@@ -699,7 +717,11 @@ $bookings = Database::all("SELECT b.*,u.firstname,u.lastname,u.email FROM cc_pla
   </table></div>
 </div>
 
-<?php elseif($tab === '' || $tab === 'list'): ?>
+<?php elseif($tab === ''): ?>
+<?php include __DIR__ . '/planning_agenda.php'; ?>
+<p style="margin-top:1rem;font-size:.82rem"><a href="<?=u('/admin/planning?tab=list')?>"><?=Theme::icon('list',14)?> Voir tous les créneaux sous forme de tableau</a></p>
+
+<?php elseif($tab === 'list'): ?>
 <div class="ac">
   <div class="at-wrap"><table class="at">
     <thead><tr><th>Titre</th><th>Type</th><th>Date</th><th>Coach</th><th>Places</th><th>Mode</th><th>Actions</th></tr></thead>
@@ -722,7 +744,7 @@ $bookings = Database::all("SELECT b.*,u.firstname,u.lastname,u.email FROM cc_pla
         <td><span class="badge badge-muted" style="font-size:.65rem"><?=($s['booking_mode']??'auto')==='manual'?'Manuel':'Auto'?></span></td>
         <td style="display:flex;gap:.35rem">
           <?php if($s['max_participants']): ?>
-            <a href="?view_slot=<?=$s['id']?>" class="btn btn-ghost btn-sm"><?=Theme::icon('users',16)?> <?=$s['booked']?></a>
+            <a href="<?=u('/admin/planning?view_slot='.$s['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('users',16)?> <?=$s['booked']?></a>
           <?php endif; ?>
           <a href="<?=u('/admin/planning?edit='.$s['id'])?>" class="btn btn-ghost btn-sm"><?=Theme::icon('edit',16)?></a>
           <form method="post" onsubmit="return confirm('Supprimer ce créneau ?')">
@@ -1105,6 +1127,46 @@ $maxWaitlist    = (int)Config::get('booking_max_waitlist', 10);
         <?php endif; ?>
       </div>
 
+      <!-- Affichage sur le site -->
+      <?php $dv = Config::get('planning_default_view', 'boutons'); $bd = (int)Config::get('planning_btn_days', 60); ?>
+      <input type="hidden" name="display_form" value="1">
+      <div class="pl-disp">
+        <label style="display:block;font-weight:700;font-size:.95rem;margin:0 0 .3rem">Affichage de la page Planning</label>
+        <p style="font-size:.83rem;color:#64748b;margin:0 0 .9rem">Ce que les visiteurs voient en arrivant.</p>
+        <div class="pl-dchoice">
+          <label><input type="radio" name="planning_default_view" value="boutons"<?=$dv !== 'calendar' ? ' checked' : ''?>><span><i class="pl-dimg pl-dimg-b"><b></b><b></b><b></b></i><strong>Des boutons</strong><small>« S'inscrire le mercredi 16 décembre… » : le plus simple</small></span></label>
+          <label><input type="radio" name="planning_default_view" value="calendar"<?=$dv === 'calendar' ? ' checked' : ''?>><span><i class="pl-dimg pl-dimg-c"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></i><strong>Un calendrier</strong><small>Le mois en entier, comme avant</small></span></label>
+        </div>
+        <label class="pl-dsw"><span><b>Petit calendrier à côté des boutons</b><small>Pour choisir une date d'un coup d'œil.</small></span><input type="checkbox" name="planning_mini_cal" value="1"<?=Config::get('planning_mini_cal', '1') === '1' ? ' checked' : ''?>><i></i></label>
+        <label class="pl-dsw"><span><b>Les visiteurs peuvent changer d'affichage</b><small>Boutons « Dates / Mois / Semaine / Liste » en haut du planning.</small></span><input type="checkbox" name="planning_allow_switch" value="1"<?=Config::get('planning_allow_switch', '1') === '1' ? ' checked' : ''?>><i></i></label>
+        <div style="margin-top:.9rem"><label style="font-weight:600;font-size:.88rem">Boutons affichés pour les</label>
+          <select name="planning_btn_days" class="be-select" style="max-width:220px;margin-top:.3rem">
+            <?php foreach ([14 => '2 prochaines semaines', 30 => 'prochains 30 jours', 60 => 'prochains 2 mois', 90 => 'prochains 3 mois'] as $k => $l): ?><option value="<?=$k?>"<?=$bd === $k ? ' selected' : ''?>><?=$l?></option><?php endforeach; ?>
+          </select></div>
+        <p style="font-size:.8rem;color:#64748b;margin:.8rem 0 0">Le texte de chaque bouton se règle par type, dans l'onglet <a href="<?=u('/admin/planning?tab=types')?>">Types</a>.</p>
+      </div>
+      <style>
+      .pl-disp{border-top:1px solid #e2e8f0;margin:1.75rem 0 1.5rem;padding-top:1.5rem}
+      .pl-dchoice{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-bottom:.9rem}
+      .pl-dchoice label{position:relative;margin:0;text-transform:none;letter-spacing:normal;cursor:pointer}
+      .pl-dchoice input{position:absolute;opacity:0}
+      .pl-dchoice span{display:flex;flex-direction:column;gap:.25rem;padding:.9rem;border:2px solid #e2e8f0;border-radius:14px;height:100%;box-sizing:border-box;transition:.15s}
+      .pl-dchoice input:checked+span{border-color:var(--color-primary);background:color-mix(in srgb,var(--color-primary) 6%,#fff)}
+      .pl-dchoice input:focus-visible+span{outline:2px solid var(--color-primary);outline-offset:2px}
+      .pl-dchoice strong{font-size:.92rem;color:#0f172a}.pl-dchoice small{font-size:.78rem;color:#64748b;font-weight:400}
+      .pl-dimg{display:grid;gap:4px;height:54px;margin-bottom:.35rem}
+      .pl-dimg-b{grid-template-rows:repeat(3,1fr)}.pl-dimg-b b{background:var(--color-primary);opacity:.8;border-radius:5px}
+      .pl-dimg-c{grid-template-columns:repeat(4,1fr)}.pl-dimg-c b{background:#e2e8f0;border-radius:3px}.pl-dimg-c b:nth-child(3),.pl-dimg-c b:nth-child(6){background:var(--color-primary)}
+      .pl-dsw{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.75rem .9rem;background:#f8fafc;border-radius:10px;margin:.45rem 0 0;cursor:pointer;position:relative;text-transform:none;letter-spacing:normal}
+      .pl-dsw b{display:block;font-size:.88rem;color:#0f172a}.pl-dsw small{display:block;font-size:.76rem;color:#64748b;font-weight:400}
+      .pl-dsw input{position:absolute;opacity:0}
+      .pl-dsw i{flex:none;width:44px;height:26px;border-radius:999px;background:#cbd5e1;position:relative;transition:.2s}
+      .pl-dsw i::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:.2s}
+      .pl-dsw input:checked+i{background:var(--color-primary)}.pl-dsw input:checked+i::after{left:21px}
+      .pl-dsw input:focus-visible+i{outline:2px solid var(--color-primary);outline-offset:2px}
+      @media(max-width:520px){.pl-dchoice{grid-template-columns:1fr}}
+      </style>
+
       <button type="submit" name="save_booking_settings" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
     </form>
   </div>
@@ -1332,15 +1394,18 @@ $editType   = $editTypeId ? Database::one("SELECT * FROM cc_planning_types WHERE
       <div class="form-row" style="grid-template-columns:1fr 120px">
         <div class="fg">
           <label>Nom du type *</label>
-          <input type="text" name="type_label" value="<?=Helpers::e($editType['label']??'')?>" required placeholder="Ex: Stage, Réunion…"
-            <?=($editType['is_system']??0)?'aria-label="Type système — nom fixe" style="opacity:.6"':''?>>
-          <?php if($editType['is_system']??0): ?><small style="color:#94a3b8">Type système — seule la couleur est modifiable.</small><?php endif; ?>
+          <input type="text" name="type_label" value="<?=Helpers::e($editType['label']??'')?>" required placeholder="Ex : Roulage libre, Cours de pilotage…">
         </div>
         <div class="fg">
           <label>Couleur</label>
           <input type="color" name="type_color" value="<?=Helpers::e($editType['color']??'#6366f1')?>"
             style="height:42px;width:100%;border-radius:8px;border:1.5px solid #e2e8f0;cursor:pointer;padding:3px">
         </div>
+      </div>
+      <div class="fg" style="margin-top:.75rem">
+        <label>Texte des boutons sur le site</label>
+        <input type="text" name="type_button" maxlength="80" value="<?=Helpers::e($editType['button_text']??'')?>" placeholder="Ex : S'inscrire au roulage, Réserver un cours de pilotage">
+        <small style="color:#94a3b8">Sur la page Planning, chaque date de ce type devient un bouton : « <?=Helpers::e(($editType['button_text']??'') ?: "S'inscrire")?> le mercredi 16 décembre de 14h à 17h ».</small>
       </div>
       <button type="submit" name="save_slot_type" class="btn btn-primary"><?=$editType?'Modifier':'Créer le type'?></button>
     </form>

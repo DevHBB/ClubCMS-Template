@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS `cc_users` (
   `role`                     varchar(20) NOT NULL DEFAULT 'member',
   `admin_perms`              text DEFAULT NULL,
   `public_profile`           tinyint(1) NOT NULL DEFAULT 1,
+  `allow_pm`                 tinyint(1) NOT NULL DEFAULT 1,
+  `public_fields`            text DEFAULT NULL,
+  `bio`                      varchar(300) DEFAULT NULL,
   `chat_seen_id`             int NOT NULL DEFAULT 0,
   `status`                   enum('pending','active','suspended','banned') NOT NULL DEFAULT 'pending',
   `firstname`                varchar(100) DEFAULT NULL,
@@ -218,6 +221,7 @@ CREATE TABLE IF NOT EXISTS `cc_planning_types` (
   `color`      varchar(7) NOT NULL DEFAULT '#6366f1',
   `is_system`  tinyint(1) NOT NULL DEFAULT 0,
   `sort_order` int(11) NOT NULL DEFAULT 0,
+  `button_text` varchar(80) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `slug` (`slug`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -594,7 +598,9 @@ CREATE TABLE IF NOT EXISTS `cc_tombola` (
   `product_id`      int(11) DEFAULT NULL COMMENT 'Produit boutique lié',
   `multi_entry`     tinyint(1) DEFAULT 0 COMMENT 'Inscriptions multiples autorisées',
   `visibility`      enum('all','members') DEFAULT 'all' COMMENT 'Visibilité',
-  `participation`   enum('all','members','coach','admin') DEFAULT 'all' COMMENT 'Qui peut participer',
+  `participation`   varchar(20) DEFAULT 'all' COMMENT 'Qui peut participer',
+  `elig_rule`       text DEFAULT NULL COMMENT 'Inscrits à certaines dates : types + période',
+  `conditions`      text DEFAULT NULL COMMENT 'Conditions à remplir pour participer',
   `close_at`        datetime DEFAULT NULL COMMENT 'Date clôture inscriptions',
   `msg_waiting`     varchar(500) DEFAULT 'Le tirage au sort aura lieu prochainement. Bonne chance !',
   `winner_id`       int(11) DEFAULT NULL,
@@ -866,4 +872,54 @@ CREATE TABLE IF NOT EXISTS `cc_user_blocks` (
   `blocked_id` int NOT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`user_id`,`blocked_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ── Groupes de discussion entre membres + signalements ──
+CREATE TABLE IF NOT EXISTS `cc_pm_groups` (
+  `id`         int NOT NULL AUTO_INCREMENT,
+  `name`       varchar(80) NOT NULL,
+  `created_by` int NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_pm_group_members` (
+  `group_id`     int NOT NULL,
+  `user_id`      int NOT NULL,
+  `last_read_id` int NOT NULL DEFAULT 0,
+  `joined_at`    datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`group_id`,`user_id`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_pm_group_msgs` (
+  `id`         int NOT NULL AUTO_INCREMENT,
+  `group_id`   int NOT NULL,
+  `user_id`    int NOT NULL,
+  `body`       text NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_group` (`group_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_reports` (
+  `id`          int NOT NULL AUTO_INCREMENT,
+  `reporter_id` int NOT NULL,
+  `kind`        varchar(10) NOT NULL,
+  `target_id`   int NOT NULL DEFAULT 0,
+  `reason`      text,
+  `status`      varchar(10) NOT NULL DEFAULT 'open',
+  `handled_by`  int DEFAULT NULL,
+  `handled_at`  datetime DEFAULT NULL,
+  `created_at`  datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_tombola_acks` (
+  `tombola_id` int NOT NULL,
+  `user_id`    int NOT NULL,
+  `answers`    text,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`tombola_id`,`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

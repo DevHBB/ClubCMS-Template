@@ -66,9 +66,9 @@ ob_start();
 <div class="page-head">
   <h1><?=Theme::icon('mail',16)?> Newsletter</h1>
   <div style="display:flex;gap:.5rem">
-    <a href="?tab=send" class="btn <?=$tab==='send'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('mail',16)?> Envoyer</a>
-    <a href="?tab=subscribers" class="btn <?=$tab==='subscribers'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('users',16)?> Abonnés (<?=count(array_filter($subscribers,fn($s)=>$s['active']))?> actifs)</a>
-    <a href="?tab=history" class="btn <?=$tab==='history'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('list',16)?> Historique</a>
+    <a href="<?=u('/admin/newsletter?tab=send')?>" class="btn <?=$tab==='send'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('mail',16)?> Envoyer</a>
+    <a href="<?=u('/admin/newsletter?tab=subscribers')?>" class="btn <?=$tab==='subscribers'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('users',16)?> Abonnés (<?=count(array_filter($subscribers,fn($s)=>$s['active']))?> actifs)</a>
+    <a href="<?=u('/admin/newsletter?tab=history')?>" class="btn <?=$tab==='history'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('list',16)?> Historique</a>
   </div>
 </div>
 

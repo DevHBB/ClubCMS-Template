@@ -383,8 +383,12 @@ render_planning:
 $pageTitle = 'Planning — ' . Config::get('club_name');
 
 // BUG FIX : évaluer $_GET['view'] proprement avant in_array
-$viewRaw  = isset($_GET['view']) ? (string)$_GET['view'] : 'month';
-$view     = in_array($viewRaw, ['month', 'week', 'list']) ? $viewRaw : 'month';
+// Affichage : boutons (simple) ou calendrier — réglé dans Admin > Planning > Affichage
+$plDefault = Config::get('planning_default_view', 'boutons') === 'calendar' ? 'month' : 'boutons';
+$plSwitch  = Config::get('planning_allow_switch', '1') === '1';
+$viewRaw  = isset($_GET['view']) ? (string)$_GET['view'] : $plDefault;
+$view     = in_array($viewRaw, ['boutons', 'month', 'week', 'list']) ? $viewRaw : $plDefault;
+if (!$plSwitch) $view = $plDefault;
 $dateStr  = isset($_GET['date']) ? (string)$_GET['date'] : date('Y-m-01');
 
 // Sécurité : valider le format de date
@@ -433,7 +437,8 @@ foreach ($slots as $s) {
 // Charger les types pour couleurs et labels dynamiques
 $planningTypes = [];
 try {
-    $rows = Database::all("SELECT slug, label, color FROM cc_planning_types ORDER BY sort_order");
+    try { $rows = Database::all("SELECT slug, label, color, button_text FROM cc_planning_types ORDER BY sort_order, id"); }
+    catch (Exception $e) { $rows = Database::all("SELECT slug, label, color FROM cc_planning_types ORDER BY sort_order"); }
     foreach ($rows as $r) $planningTypes[$r['slug']] = $r;
 } catch (Exception $e) {}
 // Fallback si table pas encore créée
@@ -466,17 +471,22 @@ ob_start();?>
       <?php $ph_t=Config::get('ph_planning_title',''); $ph_s=Config::get('ph_planning_subtitle',''); ?>
       <h1 class="planning-title"><?=$ph_t?Helpers::e($ph_t):'Planning'?></h1>
       <?php if($ph_s): ?><p style="color:rgba(255,255,255,.75);font-size:.875rem;margin:.2rem 0 0"><?=Helpers::e($ph_s)?></p><?php endif; ?>
-      <span class="planning-period-label"><?= $periodLabel ?></span>
+      <span class="planning-period-label"><?= $view === 'boutons' ? 'Prochaines dates' : $periodLabel ?></span>
     </div>
     <div class="planning-controls">
+      <?php if ($view !== 'boutons'): ?>
       <a href="<?=u('/planning?view='.$view.'&date='.$prev->format('Y-m-d'))?>" class="pnav-btn" aria-label="Précédent">‹</a>
       <a href="<?=u('/planning?view='.$view.'&date='.date('Y-m-01'))?>" class="pnav-today">Aujourd'hui</a>
       <a href="<?=u('/planning?view='.$view.'&date='.$next->format('Y-m-d'))?>" class="pnav-btn" aria-label="Suivant">›</a>
+      <?php endif; ?>
+      <?php if ($plSwitch): ?>
       <div class="view-sw">
+        <a href="<?=u('/planning?view=boutons')?>" class="vsw-btn <?= $view==='boutons'?'active':'' ?>">Dates</a>
         <a href="<?=u('/planning?view=month&date='.$baseDate->format('Y-m-d'))?>" class="vsw-btn <?= $view==='month'?'active':'' ?>">Mois</a>
         <a href="<?=u('/planning?view=week&date='.$baseDate->format('Y-m-d'))?>"  class="vsw-btn <?= $view==='week' ?'active':'' ?>">Semaine</a>
         <a href="<?=u('/planning?view=list&date='.$baseDate->format('Y-m-d'))?>"  class="vsw-btn <?= $view==='list' ?'active':'' ?>">Liste</a>
       </div>
+      <?php endif; ?>
     </div>
   </div>
 </div>
@@ -493,7 +503,7 @@ ob_start();?>
   <?php if ($canExport): $feedUrl = Ical::feedUrl(); $webcal = preg_replace('~^https?://~', 'webcal://', $feedUrl); ?>
   <div class="plan-export-btns">
     <a href="<?=u('/planning/export/pdf?view='.$view.'&date='.$baseDate->format('Y-m-d'))?>" class="plan-export-btn">
-      <?= Theme::icon('file', 15) ?> PDF <?=($view==='month'?'du mois':($view==='week'?'de la semaine':'- liste'))?>
+      <?= Theme::icon('file', 15) ?> PDF <?=($view==='month'||$view==='boutons'?'du mois':($view==='week'?'de la semaine':'- liste'))?>
     </a>
     <a href="<?=u('/planning/export/ical?view='.$view.'&date='.$baseDate->format('Y-m-d'))?>" class="plan-export-btn">
       <?= Theme::icon('download', 15) ?> Fichier agenda (.ics)
@@ -534,14 +544,20 @@ ob_start();?>
   </style>
   <?php endif; ?>
 
+  <?php if ($view !== 'boutons'): ?>
   <!-- Légende compacte dynamique -->
   <div class="plan-legend">
     <?php foreach ($planningTypes as $slug => $pt): ?>
     <span class="pl-item" style="background:<?=Helpers::e($pt['color'])?>;color:#fff"><?=Helpers::e($pt['label'])?></span>
     <?php endforeach; ?>
   </div>
+  <?php endif; ?>
 
-<?php if ($view === 'list'): ?>
+<?php if ($view === 'boutons'): ?>
+<!-- ════ VUE SIMPLE : UN BOUTON PAR DATE ════ -->
+<?php include __DIR__ . '/buttons.php'; ?>
+
+<?php elseif ($view === 'list'): ?>
 <!-- ════ VUE LISTE ════ -->
 <div class="plan-list">
   <?php
