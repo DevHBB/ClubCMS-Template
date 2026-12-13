@@ -107,6 +107,28 @@ class Invoice {
                 ]);
             }
 
+            // Code promo (ligne négative)
+            $disc = round((float)($address['discount'] ?? 0), 2);
+            if ($disc > 0) {
+                $dHt  = $globalTva > 0 ? $disc / (1 + $globalTva / 100) : $disc;
+                $dTva = round($disc - $dHt, 2);
+                $subtotalHt -= round($dHt, 2);
+                $tvaAmount  -= $dTva;
+                $invoiceItems[] = ['product_id' => 0, 'name' => 'Réduction (code ' . ($address['promo'] ?? '') . ')', 'qty' => 1, 'price' => -$disc, 'variant' => '',
+                    'price_ht' => -round($dHt, 2), 'price_ttc' => -$disc, 'tva_rate' => $globalTva, 'tva_amount' => -$dTva, 'total_ht' => -round($dHt, 2)];
+            }
+
+            // Frais d'envoi (ligne à part sur la facture)
+            $fee = round((float)($address['shipping_fee'] ?? 0), 2);
+            if ($fee > 0) {
+                $feeHt  = $globalTva > 0 ? $fee / (1 + $globalTva / 100) : $fee;
+                $feeTva = round($fee - $feeHt, 2);
+                $subtotalHt += round($feeHt, 2);
+                $tvaAmount  += $feeTva;
+                $invoiceItems[] = ['product_id' => 0, 'name' => "Frais d'envoi", 'qty' => 1, 'price' => $fee, 'variant' => '',
+                    'price_ht' => round($feeHt, 2), 'price_ttc' => $fee, 'tva_rate' => $globalTva, 'tva_amount' => $feeTva, 'total_ht' => round($feeHt, 2)];
+            }
+
             $billingInfo = [
                 'name'    => trim(($address['firstname'] ?? $order['firstname'] ?? '') . ' ' . ($address['lastname'] ?? $order['lastname'] ?? '')),
                 'email'   => $address['email'] ?? $order['email'] ?? '',
@@ -241,7 +263,7 @@ class Invoice {
         $fill = false;
         foreach ($items as $item) {
             $pdf->SetFillColor($fill ? 248 : 255, $fill ? 250 : 255, $fill ? 252 : 255);
-            $name = iconv('UTF-8','ISO-8859-1//TRANSLIT', mb_substr($item['name']??'',0,40));
+            $name = iconv('UTF-8','ISO-8859-1//TRANSLIT', mb_substr(($item['name']??'') . (!empty($item['variant']) ? ' - ' . $item['variant'] : ''),0,46));
             $pdf->Cell(75, 7, $name, 1, 0, 'L', true);
             $pdf->Cell(20, 7, (int)$item['qty'], 1, 0, 'C', true);
             $pdf->Cell(30, 7, number_format($item['price_ht']??0,2,',',' ').' EUR', 1, 0, 'R', true);

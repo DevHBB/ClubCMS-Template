@@ -168,6 +168,9 @@ CREATE TABLE IF NOT EXISTS `cc_shop_products` (
   `tva_rate`       decimal(5,2) DEFAULT NULL,
   `price_mode`     enum('ttc','ht') DEFAULT 'ttc',
   `pickup_info`    varchar(255) DEFAULT NULL,
+  `size_guide`     text DEFAULT NULL,
+  `preorder_note`  varchar(255) DEFAULT NULL,
+  `size_stock`     json DEFAULT NULL,
   `created_at`     datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -922,4 +925,19 @@ CREATE TABLE IF NOT EXISTS `cc_tombola_acks` (
   `answers`    text,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`tombola_id`,`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_shop_promos` (
+  `id`         int(11) NOT NULL AUTO_INCREMENT,
+  `code`       varchar(40) NOT NULL,
+  `type`       varchar(10) NOT NULL DEFAULT 'percent',
+  `value`      decimal(10,2) NOT NULL DEFAULT 0.00,
+  `min_total`  decimal(10,2) NOT NULL DEFAULT 0.00,
+  `max_uses`   int(11) NOT NULL DEFAULT 0,
+  `used`       int(11) NOT NULL DEFAULT 0,
+  `expires_at` date DEFAULT NULL,
+  `active`     tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `code` (`code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -699,17 +699,18 @@ function cpRender(){
       : '<div class="cp-img"><?= str_replace("'", "\\'", Theme::icon('tag', 20)) ?></div>';
     var div=document.createElement('div');
     div.className='cp-row';
+    div.dataset.key=it.key;
     div.innerHTML=th
       +'<div class="cp-info"><div class="cp-nm">'+_cp.es(it.name)+'</div>'
       +(it.variant?'<div class="cp-vr">'+_cp.es(it.variant)+'</div>':'')
       +'<div class="cp-pr">'+_cp.pr(it.price)+'</div></div>'
       +'<div class="cp-side"><span class="cp-sb">'+_cp.pr(it.price*it.qty)+'</span>'
       +'<div class="cp-qc">'
-      +'<button onclick="cpQty(\''+it.key+'\','+(it.qty-1)+')">−</button>'
+      +'<button type="button" data-q="'+(it.qty-1)+'">−</button>'
       +'<span>'+it.qty+'</span>'
-      +'<button onclick="cpQty(\''+it.key+'\','+(it.qty+1)+')">+</button>'
+      +'<button type="button" data-q="'+(it.qty+1)+'">+</button>'
       +'</div>'
-      +'<button class="cp-rm" onclick="cpQty(\''+it.key+'\',0)">✕</button>'
+      +'<button type="button" class="cp-rm" data-q="0">✕</button>'
       +'</div>';
     _cp.list.appendChild(div);
   });
@@ -735,7 +736,9 @@ function cpClose(){
 function cpQty(key,qty){
   var fd=new FormData();
   fd.append('_action','update'); fd.append('key',key); fd.append('qty',qty); fd.append('csrf_token',_cp.csrf);
-  fetch(_cp.url,{method:'POST',body:fd}).then(function(r){return r.json();}).then(function(){
+  fetch(_cp.url,{method:'POST',body:fd}).then(function(r){return r.json();}).then(function(d){
+    if(d && d.error){ if(window.Toast) Toast.show(d.error,'error'); return; }
+    if(/boutique(\/|%2F)(panier|commande)/i.test(location.href)){ location.reload(); return; }
     if(qty<=0){ _cp.items=_cp.items.filter(function(i){return i.key!==key;}); }
     else { _cp.items=_cp.items.map(function(i){return i.key===key?Object.assign({},i,{qty:qty}):i;}); }
     cpRender();
@@ -748,6 +751,7 @@ function cpAdd(newItems){
   cpOpen();
 }
 document.addEventListener('keydown',function(e){if(e.key==='Escape')cpClose();});
+_cp.list.addEventListener('click',function(e){var b=e.target.closest('button[data-q]');if(!b)return;var r=b.closest('.cp-row');if(r)cpQty(r.dataset.key,parseInt(b.dataset.q,10));});
 
 // Toast système
 window.Toast = window.Toast || {

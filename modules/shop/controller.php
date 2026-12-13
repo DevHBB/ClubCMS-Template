@@ -17,12 +17,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'panier' && ($_POST['_a
     if (!Auth::verifyCsrf()) Helpers::json(['error' => 'CSRF'], 403);
     $pid   = (int)$_POST['product_id'];
     $qty   = max(1, (int)($_POST['qty'] ?? 1));
-    $variant = Helpers::sanitize($_POST['variant'] ?? '');
-    $key   = $pid . '_' . $variant;
-
     $product = Database::one("SELECT * FROM cc_shop_products WHERE id = ? AND published = 1", [$pid]);
     if (!$product) Helpers::json(['error' => 'Produit introuvable'], 404);
-    if ($product['stock'] !== -1 && $product['stock'] < $qty) Helpers::json(['error' => 'Stock insuffisant'], 400);
+    // Options vérifiées contre la fiche produit (+ supplément éventuel, ex. « XXL +3 »)
+    $chk = Shop::checkVariant($product, Helpers::sanitize($_POST['variant'] ?? ''));
+    if (isset($chk['error'])) Helpers::json(['error' => $chk['error']], 400);
+    $variant = $chk[0];
+    $key   = $pid . '_' . $variant;
+    $inCart = 0;
+    foreach ($_SESSION['cart'] as $ci) if ((int)$ci['product_id'] === $pid) $inCart += (int)$ci['qty'];
+    $sz = Shop::sizeOf($product, $variant); $ss = Shop::sizeStock($product);
+    if ($sz !== '' && array_key_exists($sz, $ss)) {
+        $inSize = 0;
+        foreach ($_SESSION['cart'] as $ci) if ((int)$ci['product_id'] === $pid && Shop::sizeOf($product, (string)$ci['variant']) === $sz) $inSize += (int)$ci['qty'];
+        if ($ss[$sz] < $inSize + $qty) Helpers::json(['error' => $ss[$sz] > $inSize ? 'En ' . $sz . ', il n\'en reste que ' . ($ss[$sz] - $inSize) . ' de plus.' : 'Taille ' . $sz . ' épuisée'], 400);
+    }
+    if ((int)$product['stock'] !== -1 && (int)$product['stock'] < $inCart + $qty) {
+        Helpers::json(['error' => (int)$product['stock'] > $inCart ? 'Il n\'en reste que ' . ((int)$product['stock'] - $inCart) . ' de plus.' : 'Stock insuffisant'], 400);
+    }
 
     if (isset($_SESSION['cart'][$key])) {
         $_SESSION['cart'][$key]['qty'] += $qty;
@@ -30,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'panier' && ($_POST['_a
         $_SESSION['cart'][$key] = [
             'product_id' => $pid,
             'name'       => $product['name'],
-            'price'      => (float)$product['price'],
+            'price'      => round((float)$product['price'] + $chk[1], 2),
             'qty'        => $qty,
             'variant'    => $variant,
             'image'      => json_decode($product['images'] ?? '[]', true)[0] ?? null,
@@ -52,8 +64,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'panier' && ($_POST['_a
     $key = $_POST['key'] ?? '';
     $qty = (int)($_POST['qty'] ?? 0);
     if ($qty <= 0) unset($_SESSION['cart'][$key]);
-    elseif (isset($_SESSION['cart'][$key])) $_SESSION['cart'][$key]['qty'] = $qty;
+    elseif (isset($_SESSION['cart'][$key])) {
+        $pid = (int)$_SESSION['cart'][$key]['product_id'];
+        $st  = (int)Database::scalar("SELECT stock FROM cc_shop_products WHERE id=?", [$pid]);
+        $others = 0;
+        foreach ($_SESSION['cart'] as $k => $ci) if ($k !== $key && (int)$ci['product_id'] === $pid) $others += (int)$ci['qty'];
+        if ($st !== -1 && $qty + $others > $st) Helpers::json(['error' => 'Il n\'en reste que ' . max(0, $st - $others) . '.'], 400);
+        $pp = Database::one("SELECT variants, size_stock FROM cc_shop_products WHERE id=?", [$pid]) ?: [];
+        $sz = Shop::sizeOf($pp, (string)$_SESSION['cart'][$key]['variant']); $ss = Shop::sizeStock($pp);
+        if ($sz !== '' && array_key_exists($sz, $ss)) {
+            $os = 0;
+            foreach ($_SESSION['cart'] as $k => $ci) if ($k !== $key && (int)$ci['product_id'] === $pid && Shop::sizeOf($pp, (string)$ci['variant']) === $sz) $os += (int)$ci['qty'];
+            if ($qty + $os > $ss[$sz]) Helpers::json(['error' => 'En ' . $sz . ', il n\'en reste que ' . max(0, $ss[$sz] - $os) . '.'], 400);
+        }
+        $_SESSION['cart'][$key]['qty'] = min($qty, 99);
+    }
     Helpers::json(['success' => true]);
+}
+
+// Code promo (bouton « Appliquer » / « Retirer » de la page commande)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande' && (isset($_POST['promo_apply']) || isset($_POST['promo_remove']))) {
+    Auth::require('member');
+    if (!Auth::verifyCsrf()) Helpers::json(['error' => 'CSRF'], 403);
+    $keep = array_intersect_key($_POST, array_flip(['firstname','lastname','email','phone','address','city','zip','note','delivery','payment_method']));
+    if (isset($_POST['promo_remove'])) { unset($_SESSION['shop_promo']); $_SESSION['shop_form'] = ['post' => $keep]; }
+    else {
+        $pr = Shop::promo((string)($_POST['promo_code'] ?? ''), Shop::cart()['subtotal']);
+        if (isset($pr['error'])) $_SESSION['shop_form'] = ['error' => $pr['error'], 'post' => $keep];
+        else { $_SESSION['shop_promo'] = $pr['code']; $_SESSION['shop_form'] = ['post' => $keep, 'ok' => 'Code ' . $pr['code'] . ' appliqué.']; }
+    }
+    Helpers::redirect(u('/boutique/commande'));
 }
 
 // Checkout
@@ -62,40 +102,86 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
     if (!Auth::verifyCsrf()) Helpers::json(['error' => 'CSRF'], 403);
     if (empty($_SESSION['cart'])) Helpers::redirect(u('/boutique/panier'));
 
-    $cart   = $_SESSION['cart'];
-    $total  = array_sum(array_map(fn($i) => $i['price'] * $i['qty'], $cart));
+    // Panier relu en base : prix à jour, articles encore en vente, stock suffisant
+    $sc = Shop::cart();
+    if ($sc['errors']) {
+        $_SESSION['shop_msg'] = implode(' ', $sc['errors']);
+        Helpers::redirect(u('/boutique/panier'));
+    }
+    $cart = $sc['lines'];
+    $_SESSION['cart'] = $cart;
+    $user   = Auth::user();
+
+    // Livraison : retrait au club ou envoi (selon les réglages des articles)
+    $modes    = Shop::deliveryModes($sc['products']);
+    $delivery = in_array($_POST['delivery'] ?? '', $modes, true) ? $_POST['delivery'] : $modes[0];
+    $shipFee  = $delivery === 'shipping' ? Shop::shippingFee($sc['products'], $sc['subtotal']) : 0.0;
+    // Code promo revérifié au moment de commander
+    $promo = null;
+    if (!empty($_SESSION['shop_promo'])) {
+        $pr = Shop::promo($_SESSION['shop_promo'], $sc['subtotal']);
+        if (isset($pr['error'])) {
+            unset($_SESSION['shop_promo']);
+            $_SESSION['shop_form'] = ['error' => $pr['error']];
+            Helpers::redirect(u('/boutique/commande'));
+        }
+        $promo = $pr;
+    }
+    $discount = $promo ? $promo['discount'] : 0.0;
+    $total    = round(max(0, $sc['subtotal'] - $discount) + $shipFee, 2);
+
+    $address = [
+        'firstname' => mb_substr(Helpers::sanitize($_POST['firstname'] ?? ''), 0, 80),
+        'lastname'  => mb_substr(Helpers::sanitize($_POST['lastname'] ?? ''), 0, 80),
+        'address'   => $delivery === 'shipping' ? mb_substr(Helpers::sanitize($_POST['address'] ?? ''), 0, 200) : '',
+        'city'      => $delivery === 'shipping' ? mb_substr(Helpers::sanitize($_POST['city'] ?? ''), 0, 100) : '',
+        'zip'       => $delivery === 'shipping' ? mb_substr(Helpers::sanitize($_POST['zip'] ?? ''), 0, 12) : '',
+        'country'   => mb_substr(Helpers::sanitize($_POST['country'] ?? 'France'), 0, 60) ?: 'France',
+        'email'     => filter_var($_POST['email'] ?? '', FILTER_VALIDATE_EMAIL) ?: $user['email'],
+        'phone'     => mb_substr(preg_replace('/[^0-9+ .()-]/', '', (string)($_POST['phone'] ?? '')), 0, 25),
+        'delivery'  => $delivery,
+        'shipping_fee' => $shipFee,
+        'pickup'    => $delivery === 'pickup' ? Shop::pickupText($sc['products']) : '',
+        'promo'     => $promo['code'] ?? '',
+        'discount'  => $discount,
+    ];
+    $note = mb_substr(Helpers::sanitize($_POST['note'] ?? ''), 0, 1000);
+
+    $formError = null;
+    if ($address['firstname'] === '' || $address['lastname'] === '') $formError = 'Indiquez votre prénom et votre nom.';
+    elseif ($delivery === 'shipping' && ($address['address'] === '' || $address['city'] === '' || $address['zip'] === '')) $formError = 'Indiquez l\'adresse complète pour l\'envoi.';
+    elseif (Shop::needsSizeConfirm($sc['products']) && empty($_POST['size_ok'])) $formError = 'Merci de confirmer que vous avez vérifié votre taille.';
+    elseif (empty($_POST['accept_cgv'])) $formError = 'Merci d\'accepter les conditions générales de vente.';
+    if ($formError) {
+        $_SESSION['shop_form'] = ['error' => $formError, 'post' => array_intersect_key($_POST, array_flip(['firstname','lastname','email','phone','address','city','zip','note','delivery','payment_method']))];
+        Helpers::redirect(u('/boutique/commande'));
+    }
+
     // Moyens de paiement réellement proposés (un autre choix envoyé à la main est ignoré)
     $allowedMethods = array_keys(Payments::methods());
     $method = in_array($_POST['payment_method'] ?? '', $allowedMethods, true) ? $_POST['payment_method'] : $allowedMethods[0];
     if ($total <= 0) $method = 'offline';
-    $user   = Auth::user();
-
-    $address = [
-        'firstname' => Helpers::sanitize($_POST['firstname'] ?? ''),
-        'lastname'  => Helpers::sanitize($_POST['lastname'] ?? ''),
-        'address'   => Helpers::sanitize($_POST['address'] ?? ''),
-        'city'      => Helpers::sanitize($_POST['city'] ?? ''),
-        'zip'       => Helpers::sanitize($_POST['zip'] ?? ''),
-        'country'   => Helpers::sanitize($_POST['country'] ?? 'France'),
-        'email'     => Helpers::sanitize($_POST['email'] ?? $user['email']),
-    ];
 
     $items = array_values($cart);
     $orderId = Database::insert(
-        "INSERT INTO cc_shop_orders (user_id, status, payment_method, total, items, shipping_address, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, NOW())",
+        "INSERT INTO cc_shop_orders (user_id, status, payment_method, total, items, shipping_address, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NOW())",
         // Toujours « en attente » : le paiement n'est jamais considéré comme reçu sur la seule parole du navigateur.
         // Le club passe la commande en « payée » dans Admin > Boutique (les tickets de tombola sont alors attribués).
         [Auth::id(), 'pending', $method, $total,
-         json_encode($items), json_encode($address)]
+         json_encode($items, JSON_UNESCAPED_UNICODE), json_encode($address, JSON_UNESCAPED_UNICODE), $note !== '' ? $note : null]
     );
 
-    // Décrémente le stock
+    if ($promo) Database::run("UPDATE cc_shop_promos SET used = used + 1 WHERE code=?", [$promo['code']]);
+    unset($_SESSION['shop_promo']);
+
+    // Décrémente le stock (et celui de la taille si elle est suivie)
     foreach ($cart as $item) {
         Database::run(
             "UPDATE cc_shop_products SET stock = GREATEST(stock - ?, 0) WHERE id = ? AND stock != -1",
             [$item['qty'], $item['product_id']]
         );
+        if (isset($sc['products'][$item['product_id']])) Shop::moveSizeStock((int)$item['product_id'], Shop::sizeOf($sc['products'][$item['product_id']], (string)$item['variant']), -(int)$item['qty']);
         // Tickets de tombola : attribués quand la commande est marquée « payée » (Helpers::tombolaFromOrder)
     }
 
@@ -118,8 +204,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
     // Email confirmation + facture en pièce jointe
     try {
         $club  = Config::get('club_name', 'Mon Club');
+        $offInfo = trim((string)Config::get('shop_offline_info', ''));
         $invoiceNote = $method === 'offline'
-            ? "<p style='background:#fff7ed;border-left:4px solid #f97316;padding:.875rem;border-radius:6px;color:#9a3412;margin:1rem 0'><strong>Paiement par virement / sur place :</strong> votre commande sera traitée dès réception du règlement.</p>"
+            ? "<p style='background:#fff7ed;border-left:4px solid #f97316;padding:.875rem;border-radius:6px;color:#9a3412;margin:1rem 0'><strong>Paiement par virement / sur place :</strong> votre commande sera traitée dès réception du règlement." . ($offInfo !== '' ? '<br>' . nl2br(htmlspecialchars($offInfo)) : '') . "</p>"
             : "<p style='background:#eff6ff;border-left:4px solid #3b82f6;padding:.875rem;border-radius:6px;color:#1e3a8a;margin:1rem 0'>Paiement en ligne : vous recevrez un second email dès que le paiement sera confirmé. S'il n'a pas abouti, vous pouvez le relancer depuis « Mes commandes ».</p>";
         $invoiceRef = $invNumber ? "<p style='color:#374151'><strong>Facture :</strong> " . htmlspecialchars($invNumber) . "</p>" : '';
         
@@ -143,10 +230,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
 <p style='color:#374151'>Votre commande <strong>#{$orderId}</strong> a bien été enregistrée.</p>
 {$invoiceNote}
 {$invoiceRef}
+<p style='color:#374151'><strong>" . ($delivery === 'pickup' ? 'Retrait :</strong> ' . htmlspecialchars($address['pickup']) : 'Envoi à :</strong> ' . htmlspecialchars($address['address'] . ', ' . $address['zip'] . ' ' . $address['city'])) . "</p>
 <table style='width:100%;border-collapse:collapse;margin:1rem 0;font-size:.9rem'>
   <thead><tr style='background:#f8fafc'><th style='padding:.5rem .75rem;text-align:left'>Article</th><th style='padding:.5rem .75rem;text-align:center'>Qté</th><th style='padding:.5rem .75rem;text-align:right'>Prix</th></tr></thead>
   <tbody>{$itemsHtml}</tbody>
-  <tfoot><tr style='font-weight:700'><td colspan='2' style='padding:.6rem .75rem;border-top:2px solid #e2e8f0'>Total</td><td style='padding:.6rem .75rem;border-top:2px solid #e2e8f0;text-align:right'>" . Helpers::price($total) . "</td></tr></tfoot>
+  <tfoot>" . ($discount > 0 ? "<tr><td colspan='2' style='padding:.4rem .75rem'>Code " . htmlspecialchars($promo['code']) . "</td><td style='padding:.4rem .75rem;text-align:right'>-" . Helpers::price($discount) . "</td></tr>" : '') . ($shipFee > 0 ? "<tr><td colspan='2' style='padding:.4rem .75rem'>Frais d'envoi</td><td style='padding:.4rem .75rem;text-align:right'>" . Helpers::price($shipFee) . "</td></tr>" : '') . "<tr style='font-weight:700'><td colspan='2' style='padding:.6rem .75rem;border-top:2px solid #e2e8f0'>Total</td><td style='padding:.6rem .75rem;border-top:2px solid #e2e8f0;text-align:right'>" . Helpers::price($total) . "</td></tr></tfoot>
 </table>
 " . ($pdfData ? "<p style='color:#64748b;font-size:.875rem'>Votre facture est jointe à cet email.</p>" : '') . "
 <p style='color:#94a3b8;font-size:.8rem;margin-top:1.5rem'>Merci de votre confiance — {$club}</p>";
@@ -173,6 +261,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
         $pmLbl = ['helloasso' => 'HelloAsso', 'stripe' => 'Stripe', 'paypal' => 'PayPal', 'offline' => 'sur place / virement'][$method] ?? $method;
         Notify::admins('admin_order', 'Nouvelle commande #' . $orderId . ' - ' . Helpers::price($total),
             '<p>Nouvelle commande de <strong>' . Notify::e($user['firstname'] . ' ' . $user['lastname']) . '</strong>.</p>'
+            . '<p>' . ($delivery === 'pickup' ? 'Retrait au club' : 'Envoi postal') . ($note !== '' ? ' - Message : « ' . Notify::e($note) . ' »' : '') . '</p>'
             . '<p>Montant : <strong>' . Helpers::price($total) . '</strong> - Paiement : ' . Notify::e($pmLbl) . (Payments::isOnline($method) ? ' (en attente de confirmation du paiement)' : '') . '</p>'
             . ($invNumber ? '<p>Facture : ' . Notify::e($invNumber) . '</p>' : ''),
             '/admin/shop?tab=orders');
@@ -263,7 +352,7 @@ ob_start();?>
       <a href="<?=u('/boutique?cat='.$c['id'])?>"
          class="filter-btn <?= $isActive ? 'active' : '' ?>"
          style="<?= $isActive ? 'background:'.Helpers::e($c['color']??'var(--color-primary)').';border-color:'.Helpers::e($c['color']??'var(--color-primary)').'!important' : '' ?>">
-        <?= $c['icon'] ? Helpers::e($c['icon']).' ' : '' ?><?= Helpers::e($c['name']) ?>
+        <?= Shop::catIcon($c['icon'] ?? '', 14) ?> <?= Helpers::e($c['name']) ?>
         <span style="opacity:.7;font-size:.8em">(<?=$nbC?>)</span>
       </a>
     <?php endforeach; ?>
@@ -305,7 +394,9 @@ ob_start();?>
         <?php endif; ?>
         <div class="product-footer">
           <span class="product-price"><?= Helpers::price((float)$p['price']) ?></span>
-          <?php if ($p['stock'] !== 0): ?>
+          <?php if ($p['stock'] !== 0 && json_decode($p['variants'] ?? '[]', true)): ?>
+            <a class="btn-add-cart" href="<?=u('/boutique/produit/'.Helpers::e($p['slug']))?>" style="text-decoration:none">Choisir</a>
+          <?php elseif ($p['stock'] !== 0): ?>
             <button class="btn-add-cart"
               onclick="addToCart(<?= (int)$p['id'] ?>, <?= Helpers::js($p['name']) ?>, this)"
               data-id="<?= $p['id'] ?>"
@@ -373,7 +464,7 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
     <!-- Infos -->
     <div class="product-detail-info">
       <h1 class="product-detail-name"><?= Helpers::e($p['name']) ?></h1>
-      <div class="product-detail-price"><?= Helpers::price((float)$p['price']) ?></div>
+      <div class="product-detail-price" id="pd-price" data-base="<?= (float)$p['price'] ?>"><?= Helpers::price((float)$p['price']) ?></div>
 
       <?php if ($p['stock'] === 0): ?>
         <div class="alert alert-warning">Rupture de stock</div>
@@ -383,6 +474,15 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
 
       <?php if ($p['description']): ?>
         <div class="product-description"><?= nl2br(Helpers::e($p['description'])) ?></div>
+      <?php endif; ?>
+
+      <?php if (!empty($p['preorder_note'])): ?>
+        <div class="pd-preorder"><?= Theme::icon('calendar', 16) ?> <span><strong>Précommande</strong> - <?= Helpers::e($p['preorder_note']) ?></span></div>
+      <?php endif; ?>
+
+      <?php $sizeGuide = trim((string)($p['size_guide'] ?? '')) ?: ($variants ? trim((string)Config::get('shop_size_guide', '')) : ''); ?>
+      <?php if ($sizeGuide !== ''): ?>
+        <details class="pd-guide"><summary><?= Theme::icon('info', 15) ?> Guide des tailles</summary><div><?= nl2br(Helpers::e($sizeGuide)) ?></div></details>
       <?php endif; ?>
 
       <?php if ($variants): ?>
@@ -401,9 +501,10 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
 
           <?php if($vtype === 'select'): ?>
           <div class="variant-options" data-mode="single">
-            <?php foreach ($variantGroup['options'] as $opt): ?>
-            <button type="button" class="variant-btn"
-              onclick="variantClick(this,'single')"><?= Helpers::e($opt) ?></button>
+            <?php $sg = Shop::sizeGroup($p); $ssz = ($sg && $sg['label'] === $label) ? Shop::sizeStock($p) : []; ?>
+            <?php foreach ($variantGroup['options'] as $opt): $out = array_key_exists($opt, $ssz) && $ssz[$opt] <= 0; $few = array_key_exists($opt, $ssz) && $ssz[$opt] > 0 && $ssz[$opt] <= 3; ?>
+            <button type="button" class="variant-btn<?= $out ? ' is-out' : '' ?>" <?= $out ? 'disabled aria-label="' . Helpers::e($opt) . ' épuisé"' : '' ?>
+              onclick="variantClick(this,'single')" data-v="<?= Helpers::e($opt) ?>"><?= Helpers::e($opt) ?><?php if ($few): ?><small class="vb-few"><?= (int)$ssz[$opt] ?> restant<?= $ssz[$opt] > 1 ? 's' : '' ?></small><?php endif; ?></button>
             <?php endforeach; ?>
           </div>
 
@@ -411,7 +512,7 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
           <div class="variant-options" data-mode="multi">
             <?php foreach ($variantGroup['options'] as $opt): ?>
             <button type="button" class="variant-btn"
-              onclick="variantClick(this,'multi')"><?= Helpers::e($opt) ?></button>
+              onclick="variantClick(this,'multi')" data-v="<?= Helpers::e($opt) ?>"><?= Helpers::e($opt) ?></button>
             <?php endforeach; ?>
           </div>
           <div style="font-size:.72rem;color:#94a3b8;margin-top:.3rem">Plusieurs choix possibles</div>
@@ -440,15 +541,20 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
         </div>
       </div>
 
-      <button class="btn btn-primary btn-add-cart-full" id="add-to-cart-btn"
-              onclick="addToCartFull(<?= $p['id'] ?>)"
-              <?= $p['stock'] === 0 ? 'disabled' : '' ?>>
-        Ajouter au panier
-      </button>
-
       <?php if ($p['stock'] === 0): ?>
         <button class="btn btn-primary btn-add-cart-full" disabled>Épuisé</button>
+      <?php else: ?>
+      <button class="btn btn-primary btn-add-cart-full" id="add-to-cart-btn"
+              onclick="addToCartFull(<?= (int)$p['id'] ?>)">
+        Ajouter au panier
+      </button>
       <?php endif; ?>
+      <?php $pDel = $p['delivery_mode'] ?? 'both'; $gDel = Config::get('delivery_global_mode', 'both'); ?>
+      <p class="product-delivery"><?= Theme::icon('box', 15) ?>
+        <?php if ($pDel === 'pickup' || $gDel === 'pickup'): ?>Retrait au club : <?= Helpers::e(Shop::pickupText([$p])) ?>
+        <?php elseif ($pDel === 'shipping' || $gDel === 'shipping'): ?>Envoi postal
+        <?php else: ?>Retrait au club ou envoi postal<?php endif; ?></p>
+      <?php if (trim((string)Config::get('shop_policy_note', '')) !== ''): ?><p class="pd-policy"><?= Helpers::e(Config::get('shop_policy_note')) ?></p><?php endif; ?>
     </div>
   </div>
 </div>
@@ -457,6 +563,7 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
 <!-- ═══════════════════════════════════════ PANIER -->
 <div class="container" style="padding:2.5rem 1.5rem;max-width:900px">
   <h1 style="font-family:var(--font-heading);font-size:2rem;letter-spacing:.05em;margin-bottom:2rem">Mon panier</h1>
+  <?php if (!empty($_SESSION['shop_msg'])): ?><div class="alert alert-error" style="margin-bottom:1.25rem"><?= Helpers::e($_SESSION['shop_msg']) ?></div><?php unset($_SESSION['shop_msg']); endif; ?>
 
   <?php if (empty($_SESSION['cart'])): ?>
     <div class="empty-state">
@@ -481,6 +588,9 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
           <div class="cart-item-name"><?= Helpers::e($item['name']) ?></div>
           <?php if ($item['variant']): ?>
             <div class="cart-item-variant"><?= Helpers::e($item['variant']) ?></div>
+          <?php endif; ?>
+          <?php $pre = Database::scalar("SELECT preorder_note FROM cc_shop_products WHERE id=?", [(int)$item['product_id']]); if ($pre): ?>
+            <div class="cart-item-variant">Précommande - <?= Helpers::e($pre) ?></div>
           <?php endif; ?>
           <div class="cart-item-price"><?= Helpers::price($item['price']) ?></div>
         </div>
@@ -514,25 +624,66 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
 <!-- ═══════════════════════════════════════ CHECKOUT -->
 <?php Auth::require('member'); $u = Auth::user(); ?>
 <?php if (empty($_SESSION['cart'])): Helpers::redirect(u('/boutique')); endif; ?>
+<?php
+$sc = Shop::cart();
+if ($sc['errors']) { $_SESSION['shop_msg'] = implode(' ', $sc['errors']); Helpers::redirect(u('/boutique/panier')); }
+$ff = $_SESSION['shop_form'] ?? []; unset($_SESSION['shop_form']);
+$formError = $ff['error'] ?? null; $fp = $ff['post'] ?? []; $formOk = $ff['ok'] ?? null;
+$promo = null;
+if (!empty($_SESSION['shop_promo'])) { $promo = Shop::promo($_SESSION['shop_promo'], $sc['subtotal']); if (isset($promo['error'])) { $formError = $formError ?: $promo['error']; unset($_SESSION['shop_promo']); $promo = null; } }
+$hasPromos = (bool)Database::scalar("SELECT COUNT(*) FROM cc_shop_promos WHERE active=1");
+$fv = fn($k, $d = '') => Helpers::e((string)($fp[$k] ?? $d));
+$modes   = Shop::deliveryModes($sc['products']);
+$delSel  = in_array($fp['delivery'] ?? '', $modes, true) ? $fp['delivery'] : $modes[0];
+$fee     = Shop::shippingFee($sc['products'], $sc['subtotal']);
+$freeAb  = (float)Config::get('delivery_free_above', '0');
+?>
 <div class="container" style="padding:2.5rem 1.5rem;max-width:900px">
   <h1 style="font-family:var(--font-heading);font-size:2rem;letter-spacing:.05em;margin-bottom:2rem">Finaliser la commande</h1>
 
-  <?php if (isset($formError)): ?><div class="alert alert-error"><?= Helpers::e($formError) ?></div><?php endif; ?>
+  <?php if ($formError): ?><div class="alert alert-error" style="margin-bottom:1.25rem"><?= Helpers::e($formError) ?></div><?php endif; ?>
+  <?php if ($formOk): ?><div class="alert alert-success" style="margin-bottom:1.25rem"><?= Helpers::e($formOk) ?></div><?php endif; ?>
 
   <div class="checkout-grid">
     <div class="checkout-form">
       <form method="post" id="checkout-form">
         <?= Auth::csrfField() ?>
         <div class="card" style="padding:1.5rem;margin-bottom:1.5rem">
-          <h3 style="margin-bottom:1rem;font-size:1rem;font-weight:700">Adresse de livraison</h3>
-          <div class="form-row">
-            <div class="form-group"><label>Prénom</label><input type="text" name="firstname" value="<?= Helpers::e($u['firstname'] ?? '') ?>" required></div>
-            <div class="form-group"><label>Nom</label><input type="text" name="lastname" value="<?= Helpers::e($u['lastname'] ?? '') ?>" required></div>
-            <div class="form-group" style="grid-column:span 2"><label>Email</label><input type="email" name="email" value="<?= Helpers::e($u['email']) ?>" required></div>
-            <div class="form-group" style="grid-column:span 2"><label>Adresse</label><input type="text" name="address" value="<?= Helpers::e($u['address'] ?? '') ?>" required></div>
-            <div class="form-group"><label>Ville</label><input type="text" name="city" value="<?= Helpers::e($u['city'] ?? '') ?>" required></div>
-            <div class="form-group"><label>Code postal</label><input type="text" name="zip" value="<?= Helpers::e($u['zip'] ?? '') ?>" required></div>
+          <h3 style="margin-bottom:1rem;font-size:1rem;font-weight:700;display:flex;align-items:center;gap:.5rem"><?= Theme::icon('box', 18) ?> Réception</h3>
+          <div class="cc-pay">
+            <?php if (in_array('pickup', $modes, true)): ?>
+            <label class="cc-pay-opt">
+              <input type="radio" name="delivery" value="pickup" <?= $delSel === 'pickup' ? 'checked' : '' ?>>
+              <span class="cc-pay-ico"><?= Theme::icon('flag', 20) ?></span>
+              <span class="cc-pay-txt"><strong>Retrait au club - gratuit</strong><small><?= Helpers::e(Shop::pickupText($sc['products'])) ?></small></span>
+            </label>
+            <?php endif; ?>
+            <?php if (in_array('shipping', $modes, true)): ?>
+            <label class="cc-pay-opt">
+              <input type="radio" name="delivery" value="shipping" <?= $delSel === 'shipping' ? 'checked' : '' ?>>
+              <span class="cc-pay-ico"><?= Theme::icon('box', 20) ?></span>
+              <span class="cc-pay-txt"><strong>Envoi postal - <?= $fee > 0 ? Helpers::price($fee) : 'offert' ?></strong>
+                <small><?= $fee > 0 && $freeAb > 0 ? 'Offert dès ' . Helpers::price($freeAb) . ' d\'achat' : 'Envoyé à l\'adresse ci-dessous' ?></small></span>
+            </label>
+            <?php endif; ?>
           </div>
+        </div>
+
+        <div class="card" style="padding:1.5rem;margin-bottom:1.5rem">
+          <h3 style="margin-bottom:1rem;font-size:1rem;font-weight:700">Vos coordonnées</h3>
+          <div class="form-row">
+            <div class="form-group"><label>Prénom</label><input type="text" name="firstname" value="<?= $fv('firstname', $u['firstname'] ?? '') ?>" required maxlength="80" autocomplete="given-name"></div>
+            <div class="form-group"><label>Nom</label><input type="text" name="lastname" value="<?= $fv('lastname', $u['lastname'] ?? '') ?>" required maxlength="80" autocomplete="family-name"></div>
+            <div class="form-group"><label>Email</label><input type="email" name="email" value="<?= $fv('email', $u['email'] ?? '') ?>" required autocomplete="email"></div>
+            <div class="form-group"><label>Téléphone <small style="font-weight:400;text-transform:none">(conseillé)</small></label><input type="tel" name="phone" value="<?= $fv('phone', $u['phone'] ?? '') ?>" maxlength="25" autocomplete="tel"></div>
+          </div>
+          <div class="form-row" id="ship-fields">
+            <div class="form-group" style="grid-column:1/-1"><label>Adresse</label><input type="text" name="address" value="<?= $fv('address', $u['address'] ?? '') ?>" maxlength="200" autocomplete="street-address"></div>
+            <div class="form-group"><label>Code postal</label><input type="text" name="zip" value="<?= $fv('zip', $u['zip'] ?? '') ?>" maxlength="12" autocomplete="postal-code"></div>
+            <div class="form-group"><label>Ville</label><input type="text" name="city" value="<?= $fv('city', $u['city'] ?? '') ?>" maxlength="100" autocomplete="address-level2"></div>
+          </div>
+          <div class="form-group" style="margin-top:.5rem"><label>Un message pour le club ? <small style="font-weight:400;text-transform:none">(facultatif)</small></label>
+            <textarea name="note" rows="2" maxlength="1000" placeholder="Ex : je passe le récupérer samedi au roulage"><?= $fv('note') ?></textarea></div>
         </div>
 
         <?php $payMethods = Payments::methods(); $pmFirst = array_key_first($payMethods); ?>
@@ -541,13 +692,13 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
           <div class="cc-pay">
             <?php foreach ($payMethods as $pmKey => $pmLabel): ?>
             <label class="cc-pay-opt">
-              <input type="radio" name="payment_method" value="<?= Helpers::e($pmKey) ?>" <?= $pmKey === $pmFirst ? 'checked' : '' ?>>
+              <input type="radio" name="payment_method" value="<?= Helpers::e($pmKey) ?>" <?= $pmKey === (isset($payMethods[$fp['payment_method'] ?? '']) ? $fp['payment_method'] : $pmFirst) ? 'checked' : '' ?>>
               <span class="cc-pay-ico"><?= Theme::icon($pmKey === 'offline' ? 'receipt' : 'pay', 20) ?></span>
               <span class="cc-pay-txt"><strong><?= Helpers::e($pmLabel) ?></strong>
                 <small><?= $pmKey === 'helloasso' ? 'Plateforme des associations françaises, paiement sécurisé 3-D Secure'
                          : ($pmKey === 'stripe' ? 'Visa, Mastercard, Apple Pay, Google Pay - paiement sécurisé 3-D Secure'
                          : ($pmKey === 'paypal' ? 'Avec votre compte PayPal ou une carte bancaire'
-                         : 'Règlement à remettre au club (espèces, chèque ou virement)')) ?></small></span>
+                         : (trim((string)Config::get('shop_offline_info', '')) ?: 'Règlement à remettre au club (espèces, chèque ou virement)'))) ?></small></span>
             </label>
             <?php endforeach; ?>
           </div>
@@ -556,6 +707,16 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
           <?php endif; ?>
         </div>
 
+        <?php if (Shop::needsSizeConfirm($sc['products'])): ?>
+        <label class="cc-cgv">
+          <input type="checkbox" name="size_ok" value="1" required>
+          <span>J'ai vérifié ma taille avec le guide des tailles. Je sais qu'aucun échange de taille n'est possible.</span>
+        </label>
+        <?php endif; ?>
+        <label class="cc-cgv">
+          <input type="checkbox" name="accept_cgv" value="1" required>
+          <span>J'ai lu et j'accepte les <a href="<?= u('/cgv') ?>" target="_blank" rel="noopener">conditions générales de vente</a>.</span>
+        </label>
         <div style="display:flex;justify-content:flex-end">
           <button type="submit" class="btn btn-primary" style="font-size:1rem;padding:.9rem 2.5rem;display:inline-flex;align-items:center;gap:.5rem">
             <?= Theme::icon('check', 18) ?> Confirmer la commande
@@ -570,6 +731,14 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
           .cc-pay-ico{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:color-mix(in srgb,var(--color-primary,#e3122d) 12%,transparent);color:var(--color-primary,#e3122d);flex:none}
           .cc-pay-txt{display:flex;flex-direction:column;line-height:1.35}
           .cc-pay-txt strong{font-weight:700}.cc-pay-txt small{color:var(--color-muted,#64748b);font-size:.8rem;text-transform:none;letter-spacing:normal}
+          .co-promo{border-top:1px solid var(--color-border);margin-top:.75rem;padding-top:.75rem}
+          .co-promo-row{display:flex;gap:.5rem;margin-top:.3rem}
+          .co-promo-row input{flex:1;min-width:0;text-transform:uppercase}
+          .co-promo-rm{background:none;border:0;padding:0;margin-top:.3rem;color:var(--color-muted);font-size:.78rem;text-decoration:underline;cursor:pointer}
+          .cc-cgv{display:flex;gap:.6rem;align-items:flex-start;margin:0 0 1.25rem;font-size:.9rem;text-transform:none;letter-spacing:normal;font-weight:400;cursor:pointer}
+          .cc-cgv input{width:18px;height:18px;flex:none;margin-top:.1rem;accent-color:var(--color-primary,#e3122d)}
+          .cc-cgv a{color:var(--color-primary,#e3122d);font-weight:600}
+          #ship-fields[hidden]{display:none}
           .cc-pay-note{display:flex;gap:.45rem;align-items:center;margin:.9rem 0 0;font-size:.8rem;color:var(--color-muted,#64748b)}
         </style>
       </form>
@@ -578,15 +747,46 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
     <!-- Récapitulatif -->
     <div class="checkout-summary card" style="padding:1.5rem;align-self:start;position:sticky;top:80px">
       <h3 style="margin-bottom:1rem;font-size:1rem;font-weight:700">Récapitulatif</h3>
-      <?php $total = 0; foreach ($_SESSION['cart'] as $item): $total += $item['price'] * $item['qty']; ?>
-        <div style="display:flex;justify-content:space-between;margin-bottom:.5rem;font-size:.875rem">
-          <span><?= Helpers::e($item['name']) ?> ×<?= $item['qty'] ?></span>
-          <span><?= Helpers::price($item['price'] * $item['qty']) ?></span>
+      <?php foreach ($sc['lines'] as $item): ?>
+        <div style="display:flex;justify-content:space-between;gap:.75rem;margin-bottom:.5rem;font-size:.875rem">
+          <span><?= Helpers::e($item['name']) ?> ×<?= (int)$item['qty'] ?><?php if ($item['variant']): ?><br><small style="color:var(--color-muted)"><?= Helpers::e($item['variant']) ?></small><?php endif; ?></span>
+          <span style="white-space:nowrap"><?= Helpers::price($item['price'] * $item['qty']) ?></span>
         </div>
       <?php endforeach; ?>
-      <div style="border-top:1px solid var(--color-border);margin-top:1rem;padding-top:1rem;display:flex;justify-content:space-between;font-weight:700;font-size:1.05rem">
-        <span>Total</span><span><?= Helpers::price($total) ?></span>
+      <?php if ($hasPromos || $promo): ?>
+      <div class="co-promo">
+        <?php if ($promo): ?>
+          <div style="display:flex;justify-content:space-between;font-size:.875rem;color:var(--color-success,#16a34a);font-weight:600"><span>Code <?= Helpers::e($promo['code']) ?> (<?= Helpers::e($promo['label']) ?>)</span><span>-<?= Helpers::price($promo['discount']) ?></span></div>
+          <button type="submit" form="checkout-form" name="promo_remove" value="1" formnovalidate class="co-promo-rm">Retirer le code</button>
+        <?php else: ?>
+          <label for="promo_code" style="font-size:.78rem">Code promo</label>
+          <div class="co-promo-row"><input type="text" id="promo_code" name="promo_code" form="checkout-form" maxlength="40" autocomplete="off" placeholder="Votre code">
+          <button type="submit" form="checkout-form" name="promo_apply" value="1" formnovalidate class="btn btn-ghost btn-sm">Appliquer</button></div>
+        <?php endif; ?>
       </div>
+      <?php endif; ?>
+      <div id="sum-ship" style="display:<?= $delSel === 'shipping' ? 'flex' : 'none' ?>;justify-content:space-between;font-size:.875rem;color:var(--color-muted);margin-top:.5rem">
+        <span>Envoi</span><span><?= $fee > 0 ? Helpers::price($fee) : 'offert' ?></span>
+      </div>
+      <div style="border-top:1px solid var(--color-border);margin-top:1rem;padding-top:1rem;display:flex;justify-content:space-between;font-weight:700;font-size:1.05rem">
+        <span>Total</span><?php $sub = max(0, $sc['subtotal'] - ($promo['discount'] ?? 0)); ?><span id="sum-total" data-sub="<?= $sub ?>" data-fee="<?= $fee ?>"><?= Helpers::price($sub + ($delSel === 'shipping' ? $fee : 0)) ?></span>
+      </div>
+      <script>
+      (function(){
+        var f = document.getElementById('checkout-form'); if (!f) return;
+        function sync(){
+          var r = f.querySelector('input[name=delivery]:checked'), ship = r && r.value === 'shipping';
+          var box = document.getElementById('ship-fields'); box.hidden = !ship;
+          box.querySelectorAll('input').forEach(function(i){ i.required = ship; });
+          document.getElementById('sum-ship').style.display = ship ? 'flex' : 'none';
+          var t = document.getElementById('sum-total');
+          var v = parseFloat(t.dataset.sub) + (ship ? parseFloat(t.dataset.fee) : 0);
+          t.textContent = v.toFixed(2).replace('.', ',') + '\u00a0€';
+        }
+        f.addEventListener('change', function(e){ if (e.target.name === 'delivery') sync(); });
+        sync();
+      })();
+      </script>
     </div>
   </div>
 </div>
@@ -699,7 +899,7 @@ function addToCartFull(id) {
       var free = g.querySelector('[data-variant-free]');
       if (free && free.value.trim()) variantParts.push(label + ': ' + free.value.trim());
     } else {
-      var selected = [...g.querySelectorAll('.variant-btn.selected')].map(function(b){ return b.textContent.trim(); });
+      var selected = [...g.querySelectorAll('.variant-btn.selected')].map(function(b){ return b.dataset.v || b.textContent.trim(); });
       if (selected.length) variantParts.push(label + ': ' + selected.join(', '));
     }
   });
@@ -717,6 +917,15 @@ function addToCartFull(id) {
       }
     } else Toast.show(data.error || 'Erreur', 'error');
   });
+}
+function pdPrice() {
+  var el = document.getElementById('pd-price'); if (!el) return;
+  var tot = parseFloat(el.dataset.base) || 0;
+  document.querySelectorAll('.variant-btn.selected').forEach(function(b){
+    var m = (b.dataset.v || '').match(/\+\s*(\d+(?:[.,]\d{1,2})?)\s*(?:€|eur|euros?)?\s*$/i);
+    if (m) tot += parseFloat(m[1].replace(',', '.'));
+  });
+  el.textContent = tot.toFixed(2).replace('.', ',') + '\u00a0€';
 }
 function changeQty(delta) {
   const input = document.getElementById('qty-input');
@@ -737,8 +946,9 @@ function variantClick(btn, mode) {
       opts.style.outline = '';
     }
     btn.classList.add('selected');
-    if (lbl) lbl.textContent = '\u2014 ' + btn.textContent.trim();
+    if (lbl) lbl.textContent = '\u2014 ' + (btn.dataset.v || btn.textContent.trim());
   }
+  pdPrice();
 }
 function selectVariant(btn, group) {}
 function selectVariantBtn(btn, group) {}
@@ -748,7 +958,10 @@ function updateCart(key, qty) {
     method: 'POST',
     headers: {'Content-Type':'application/x-www-form-urlencoded','X-Requested-With':'XMLHttpRequest'},
     body: `_action=update&key=${encodeURIComponent(key)}&qty=${qty}&csrf_token=<?= Auth::getCsrfToken() ?>`
-  }).then(r => r.json()).then(function(){ cpQty ? null : location.reload(); });
+  }).then(r => r.json()).then(function(d){
+    if (d && d.error) { Toast.show(d.error, 'error'); return; }
+    location.reload();
+  });
 }
 </script>
 
@@ -809,6 +1022,15 @@ function updateCart(key, qty) {
 .qty-control input{width:48px;text-align:center;border:none;border-left:1.5px solid var(--color-border);border-right:1.5px solid var(--color-border);height:36px;font-family:var(--font-body);font-size:.9rem}
 .qty-control.sm{transform:scale(.85)}
 .btn-add-cart-full{width:100%;justify-content:center;font-size:1rem;padding:.85rem}
+.variant-btn.is-out{opacity:.4;text-decoration:line-through;cursor:not-allowed}
+.vb-few{display:block;font-size:.65rem;font-weight:500;opacity:.75;line-height:1.1}
+.pd-preorder{display:flex;gap:.5rem;align-items:flex-start;background:color-mix(in srgb,var(--color-primary) 8%,transparent);border-radius:10px;padding:.7rem .9rem;margin:1rem 0;font-size:.88rem}
+.pd-guide{margin:1rem 0;border:1px solid var(--color-border);border-radius:10px}
+.pd-guide summary{cursor:pointer;padding:.65rem .9rem;font-weight:600;font-size:.88rem;display:flex;gap:.4rem;align-items:center;list-style:none}
+.pd-guide summary::-webkit-details-marker{display:none}
+.pd-guide>div{padding:0 .9rem .8rem;font-size:.86rem;line-height:1.6;color:var(--color-muted)}
+.pd-policy{margin-top:.5rem;font-size:.8rem;color:var(--color-muted)}
+.product-delivery{display:flex;align-items:center;gap:.4rem;margin-top:.85rem;font-size:.85rem;color:var(--color-muted)}
 /* Panier */
 .cart-items{display:flex;flex-direction:column;gap:.75rem;margin-bottom:1.5rem}
 .cart-item{display:flex;align-items:center;gap:1rem;background:#fff;border:1px solid var(--color-border);border-radius:var(--radius-sm);padding:.875rem 1rem}

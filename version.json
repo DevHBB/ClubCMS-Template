@@ -1,7 +1,13 @@
 {
-  "version": "1.9.0",
-  "released": "2026-12-12",
+  "version": "1.9.2",
+  "released": "2026-12-13",
   "changelog": [
+    "Boutique : stock par taille (taille épuisée barrée, « 2 restants »), codes promo (en % ou en €, achat minimum, nombre d'utilisations, date limite), numéro de suivi du colis avec lien transporteur envoyé au client",
+    "Boutique : guide des tailles (général ou par produit), case « j'ai vérifié ma taille » si pas d'échange de taille, précommande avec délai affiché, options payantes (ex. « XXL +3 », « Flocage +5 »)",
+    "Boutique : choix retrait au club ou envoi à la commande, frais d'envoi ajoutés au total et sur la facture, téléphone et message pour le club, acceptation des CGV obligatoire",
+    "Boutique : prix, options et stock revérifiés au moment de payer (plus de survente), remise en stock à l'annulation",
+    "Admin commandes : récap « à préparer » par taille, filtres par statut, détail complet, export tableur, « offrir un article à un membre » (maillot compétiteur, stock suivi), email au client quand la commande avance",
+    "Espace membre : facture PDF téléchargeable, tailles et mode de réception visibles ; modèle de CGV adapté au club dans Pages légales",
     "Planning : page en gros boutons (« S'inscrire au roulage le mercredi 16 décembre de 14h à 17h ») avec petit calendrier, ou calendrier classique, au choix ; agenda admin (ajout en un clic, glisser-déposer, copie de semaine, inscrits prévenus) ; la répétition « chaque semaine » crée maintenant vraiment les dates",
     "Fiche membre au survol (ou au toucher sur téléphone) : chacun choisit ce qu'il montre (ville, âge, petit mot, infos demandées à l'inscription) ; réglages séparés « apparaître dans la liste » et « on peut m'écrire »",
     "Messages entre membres : groupes de discussion (créer, renommer, ajouter, quitter), bouton « Signaler » ; l'équipe ne lit une discussion que si elle a été signalée (Journal → Signalements)",

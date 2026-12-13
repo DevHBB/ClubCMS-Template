@@ -13,6 +13,14 @@ if (!$user) {
     header('Location: ' . u('/login'));
     exit;
 }
+// ── Facture d'une de mes commandes (PDF) ──────────────────────
+if (isset($_GET['facture'])) {
+    $invId = (int)Database::scalar("SELECT i.id FROM cc_invoices i JOIN cc_shop_orders o ON o.id=i.order_id WHERE i.order_id=? AND o.user_id=?", [(int)$_GET['facture'], Auth::id()]);
+    if (!$invId) { http_response_code(404); exit('Facture introuvable'); }
+    while (ob_get_level()) ob_end_clean();
+    Invoice::generatePdf($invId, 'D');
+    exit;
+}
 // ── Export RGPD ───────────────────────────────────────────────
 if (isset($_GET['export_rgpd'])) {
     $uid = Auth::id();
@@ -697,7 +705,7 @@ ob_start();
             $statusLabel = match($order['status']) {
               'pending'   => ['label' => 'En attente', 'class' => 'warning'],
               'paid'      => ['label' => 'Payée', 'class' => 'success'],
-              'shipped'   => ['label' => 'Expédiée', 'class' => 'primary'],
+              'shipped'   => ['label' => Shop::statusLabel('shipped', (json_decode($order['shipping_address'] ?? '{}', true) ?: [])['delivery'] ?? ''), 'class' => 'primary'],
               'cancelled' => ['label' => 'Annulée', 'class' => 'error'],
               'refunded'  => ['label' => 'Remboursée', 'class' => 'muted'],
               default     => ['label' => $order['status'], 'class' => 'muted'],
@@ -715,14 +723,28 @@ ob_start();
                 <strong class="order-total"><?= Helpers::price($order['total']) ?></strong>
               </div>
             </div>
+            <?php $oAddr = json_decode($order['shipping_address'] ?? '{}', true) ?: []; ?>
             <div class="order-items">
-              <?php foreach (array_slice($items, 0, 3) as $item): ?>
-                <span class="order-item-name"><?= Helpers::e($item['name'] ?? '') ?> ×<?= $item['qty'] ?? 1 ?></span>
+              <?php foreach ($items as $item): ?>
+                <span class="order-item-name"><?= Helpers::e($item['name'] ?? '') ?> ×<?= (int)($item['qty'] ?? 1) ?><?php if (!empty($item['variant'])): ?> <small style="color:var(--color-muted)">(<?= Helpers::e($item['variant']) ?>)</small><?php endif; ?></span>
               <?php endforeach; ?>
-              <?php if (count($items) > 3): ?>
-                <span style="color:var(--color-muted)">+<?= count($items)-3 ?> article(s)</span>
-              <?php endif; ?>
             </div>
+            <?php if ($order['payment_method'] === 'gift'): ?><div style="font-size:.82rem;font-weight:600;color:var(--color-primary);margin-top:.4rem">Offert par le club</div><?php endif; ?>
+            <?php if (!empty($oAddr['delivery'])): ?>
+            <div style="font-size:.82rem;color:var(--color-muted);margin-top:.4rem"><?= $oAddr['delivery'] === 'pickup'
+                ? 'Retrait au club : ' . Helpers::e($oAddr['pickup'] ?? '')
+                : 'Envoi à ' . Helpers::e(($oAddr['address'] ?? '') . ', ' . ($oAddr['zip'] ?? '') . ' ' . ($oAddr['city'] ?? '')) . (!empty($oAddr['shipping_fee']) ? ' (frais ' . Helpers::price((float)$oAddr['shipping_fee']) . ')' : '') ?></div>
+            <?php endif; ?>
+            <?php if (!empty($oAddr['tracking'])): $tu = Shop::trackingUrl($oAddr['carrier'] ?? '', $oAddr['tracking']); ?>
+            <div style="font-size:.82rem;margin-top:.4rem">Suivi du colis : <strong><?= Helpers::e($oAddr['tracking']) ?></strong><?php if ($tu): ?> - <a href="<?= Helpers::e($tu) ?>" target="_blank" rel="noopener" style="color:var(--color-primary);font-weight:600">suivre</a><?php endif; ?></div>
+            <?php endif; ?>
+            <?php if (!empty($oAddr['promo'])): ?><div style="font-size:.82rem;color:var(--color-muted);margin-top:.25rem">Code <?= Helpers::e($oAddr['promo']) ?> : -<?= Helpers::price((float)($oAddr['discount'] ?? 0)) ?></div><?php endif; ?>
+            <?php if ($order['status'] === 'pending' && $order['payment_method'] === 'offline' && trim((string)Config::get('shop_offline_info', '')) !== ''): ?>
+            <div style="font-size:.82rem;background:#fff7ed;color:#9a3412;border-radius:8px;padding:.5rem .7rem;margin-top:.5rem"><?= nl2br(Helpers::e(Config::get('shop_offline_info'))) ?></div>
+            <?php endif; ?>
+            <?php if (Database::scalar("SELECT id FROM cc_invoices WHERE order_id=?", [(int)$order['id']])): ?>
+            <div style="margin-top:.5rem"><a class="btn btn-ghost btn-sm" href="<?= u('/membre/commandes?facture=' . (int)$order['id']) ?>" style="display:inline-flex;gap:.35rem;align-items:center"><?= Theme::icon('receipt', 15) ?> Facture (PDF)</a></div>
+            <?php endif; ?>
             <?php if ($order['status'] === 'pending' && class_exists('Payments') && Payments::isOnline((string)$order['payment_method'])): ?>
             <div style="margin-top:.6rem"><a class="btn btn-primary btn-sm" href="<?= u('/boutique/paiement?order=' . (int)$order['id']) ?>">Payer cette commande</a></div>
             <?php endif; ?>

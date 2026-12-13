@@ -6,8 +6,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     adminFlash('success','Pages légales sauvegardées.'); Helpers::redirect(u('/admin/legal'));
 }
-$tab = $_GET['tab'] ?? 'cgv';
 $tabs = ['cgv'=>'CGV','cgu'=>'CGU','reglement'=>'Règlement','confidentialite'=>'Confidentialité','mentions_legales'=>'Mentions légales','cookies'=>'Cookies'];
+$tab = isset($tabs[$_GET['tab'] ?? '']) ? $_GET['tab'] : 'cgv';
 $pageTitle = 'Pages légales';
 ob_start();
 ?>
@@ -75,6 +75,36 @@ ob_start();
 <ul><li><strong>Session PHP</strong> : maintien de la connexion</li>
 <li><strong>cc_cookie_ok</strong> : mémorise votre choix cookies</li></ul>",
       ],
+      'cgv' => [
+        'asso' => "<h2>Conditions générales de vente</h2>
+<p>Les présentes conditions s'appliquent aux achats faits sur la boutique du site de <strong>$clubName</strong>, association loi 1901 ($clubAddress, $clubCity - $clubEmail). Passer commande vaut acceptation de ces conditions.</p>
+<h3>1. Ce que nous vendons</h3>
+<p>L'association ne fait pas de commerce. Elle propose à ses membres et sympathisants des maillots aux couleurs du club, pour le représenter lors des compétitions :</p>
+<ul>
+<li><strong>Maillots du club</strong> : revendus à prix coûtant, sans bénéfice, grâce à un partenaire fabricant.</li>
+<li><strong>Maillots exclusifs</strong> : séries spéciales vendues un peu plus cher ; la différence sert à financer les activités du club.</li>
+</ul>
+<p>Certains maillots peuvent être offerts par le club à ses pilotes en compétition. Les photos sont non contractuelles.</p>
+<h3>2. Prix</h3>
+<p>Les prix sont indiqués en euros, toutes taxes comprises. [Si le club n'est pas soumis à la TVA : TVA non applicable, article 293 B du CGI.] Les frais d'envoi éventuels sont indiqués avant la validation de la commande.</p>
+<h3>3. Commande</h3>
+<p>La commande se fait depuis un compte membre. Elle est confirmée par email. Certains maillots sont fabriqués en commande groupée (précommande) : le délai indiqué sur la fiche du produit est donné à titre indicatif et dépend du fabricant.</p>
+<h3>4. Paiement</h3>
+<p>Le paiement se fait en ligne (paiement sécurisé) ou, si cette option est proposée, au club (espèces, chèque ou virement). La commande est préparée une fois le paiement reçu.</p>
+<h3>5. Retrait ou envoi</h3>
+<p>Les articles sont à retirer au club ou envoyés à l'adresse indiquée, selon le choix fait lors de la commande. Le client est prévenu quand sa commande est prête ou expédiée.</p>
+<h3>6. Choix de la taille</h3>
+<p>Un guide des tailles est disponible sur la fiche de chaque produit. Il appartient à l'acheteur de vérifier sa taille avant de commander : <strong>aucun échange de taille n'est possible</strong>, les maillots étant fabriqués en petite série pour le club.</p>
+<h3>7. Droit de rétractation</h3>
+<p>Les maillots personnalisés (nom, numéro, flocage à la demande) sont fabriqués selon les choix de l'acheteur et ne peuvent faire l'objet d'aucune rétractation (article L221-28 3° du Code de la consommation).</p>
+<p>[À conserver par prudence pour les maillots non personnalisés : l'acheteur dispose de 14 jours après réception pour se rétracter, en écrivant à $clubEmail. L'article doit être retourné neuf, non porté, dans son emballage, à ses frais ; il est remboursé sous 14 jours après retour.]</p>
+<h3>8. Article défectueux</h3>
+<p>Un article présentant un défaut de fabrication est échangé ou remboursé, conformément à la garantie légale de conformité (articles L217-3 et suivants du Code de la consommation). Contactez-nous à $clubEmail avec une photo.</p>
+<h3>9. Données personnelles</h3>
+<p>Les informations de commande servent uniquement au traitement de celle-ci. Voir la politique de confidentialité du site.</p>
+<h3>10. Litiges</h3>
+<p>Les présentes conditions sont soumises au droit français. En cas de désaccord, une solution amiable est recherchée en priorité ; l'acheteur peut aussi recourir gratuitement à un médiateur de la consommation.</p>",
+      ],
       'cgu' => [
         'asso' => "<h2>Conditions Générales d'Utilisation</h2>
 <h3>Objet</h3><p>Les présentes CGU régissent l'utilisation du site de $clubName.</p>
@@ -94,7 +124,7 @@ ob_start();
       <div style="flex:1;font-size:.85rem;color:#0369a1"><?=Theme::icon('file',16)?> Page vide — chargez un modèle pour démarrer :</div>
       <div style="display:flex;gap:.5rem">
         <button type="button" onclick="loadTemplate('asso')" class="btn btn-ghost btn-sm"><?=Theme::icon('trophy',16)?> Association loi 1901</button>
-        <button type="button" onclick="loadTemplate('pro')" class="btn btn-ghost btn-sm"><?=Theme::icon('dot',16)?> Club / Société</button>
+        <?php if (isset($legalTemplates[$tab]['pro'])): ?><button type="button" onclick="loadTemplate('pro')" class="btn btn-ghost btn-sm"><?=Theme::icon('dot',16)?> Club / Société</button><?php endif; ?>
       </div>
     </div>
     <script>
@@ -110,7 +140,7 @@ ob_start();
         <small style="color:#94a3b8">Vous pouvez utiliser des balises HTML : &lt;h2&gt;, &lt;p&gt;, &lt;ul&gt;, &lt;strong&gt;, etc.</small>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:.75rem">
-        <?php if(Config::get('legal_'.$tab)): ?><a href="/<?=str_replace('_','-',$tab)?>" target="_blank" class="btn btn-ghost"><?=Theme::icon('eye',16)?> Voir</a><?php endif; ?>
+        <?php if(Config::get('legal_'.$tab)): ?><a href="<?=u('/'.str_replace('_','-',$tab))?>" target="_blank" class="btn btn-ghost"><?=Theme::icon('eye',16)?> Voir</a><?php endif; ?>
         <button type="submit" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
       </div>
     </form>

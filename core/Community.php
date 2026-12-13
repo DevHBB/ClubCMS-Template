@@ -378,7 +378,9 @@ class Community
         $labels = ['pending' => 'en attente', 'paid' => 'payée', 'processing' => 'en préparation', 'shipped' => 'expédiée', 'ready' => 'prête à être retirée',
             'delivered' => 'livrée', 'completed' => 'terminée', 'cancelled' => 'annulée', 'refunded' => 'remboursée'];
         try {
-            $uid = (int)Database::scalar("SELECT user_id FROM cc_shop_orders WHERE id=?", [$orderId]);
+            $o = Database::one("SELECT user_id, shipping_address FROM cc_shop_orders WHERE id=?", [$orderId]);
+            $uid = (int)($o['user_id'] ?? 0);
+            if ($status === 'shipped' && ((json_decode($o['shipping_address'] ?? '{}', true) ?: [])['delivery'] ?? '') === 'pickup') $labels['shipped'] = 'remise';
             if ($uid) self::notify($uid, 'order', 'Votre commande n° ' . $orderId . ' est ' . ($labels[$status] ?? $status) . '.', '/membre/commandes');
         } catch (Throwable $e) {}
     }
