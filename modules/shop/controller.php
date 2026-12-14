@@ -16,7 +16,7 @@ if (!isset($_SESSION['cart'])) $_SESSION['cart'] = [];
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'panier' && ($_POST['_action'] ?? '') === 'add') {
     if (!Auth::verifyCsrf()) Helpers::json(['error' => 'CSRF'], 403);
     $pid   = (int)$_POST['product_id'];
-    $qty   = max(1, (int)($_POST['qty'] ?? 1));
+    $qty   = max(1, min(99, (int)($_POST['qty'] ?? 1)));
     $product = Database::one("SELECT * FROM cc_shop_products WHERE id = ? AND published = 1", [$pid]);
     if (!$product) Helpers::json(['error' => 'Produit introuvable'], 404);
     // Options vérifiées contre la fiche produit (+ supplément éventuel, ex. « XXL +3 »)
@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'panier' && ($_POST['_a
     }
 
     if (isset($_SESSION['cart'][$key])) {
-        $_SESSION['cart'][$key]['qty'] += $qty;
+        $_SESSION['cart'][$key]['qty'] = min(99, (int)$_SESSION['cart'][$key]['qty'] + $qty);
     } else {
         $_SESSION['cart'][$key] = [
             'product_id' => $pid,
@@ -89,7 +89,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande' && (isset($_
     $keep = array_intersect_key($_POST, array_flip(['firstname','lastname','email','phone','address','city','zip','note','delivery','payment_method']));
     if (isset($_POST['promo_remove'])) { unset($_SESSION['shop_promo']); $_SESSION['shop_form'] = ['post' => $keep]; }
     else {
-        $pr = Shop::promo((string)($_POST['promo_code'] ?? ''), Shop::cart()['subtotal']);
+        // Anti-devinette : 10 essais de codes faux maximum par quart d'heure
+        if (Security::tooManyAttempts('promo_try', 'u' . Auth::id(), 10, 15)) $pr = ['error' => 'Trop d\'essais de codes. Réessayez dans un quart d\'heure.'];
+        else { $pr = Shop::promo((string)($_POST['promo_code'] ?? ''), Shop::cart()['subtotal']); if (isset($pr['error'])) Security::recordAttempt('promo_try', 'u' . Auth::id()); }
         if (isset($pr['error'])) $_SESSION['shop_form'] = ['error' => $pr['error'], 'post' => $keep];
         else { $_SESSION['shop_promo'] = $pr['code']; $_SESSION['shop_form'] = ['post' => $keep, 'ok' => 'Code ' . $pr['code'] . ' appliqué.']; }
     }
@@ -496,22 +498,87 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
 
   <div class="product-detail">
     <!-- Images -->
-    <div class="product-gallery">
-      <div class="product-main-img">
+    <div class="product-gallery" id="pg">
+      <?php $nImg = count($images); ?>
+      <div class="product-main-img pg-stage">
         <?php if ($images): ?>
-          <img src="<?=asset(Helpers::e($images[0]))?>" alt="<?= Helpers::e($p['name']) ?>" id="main-product-img" class="pmi-img">
+          <!-- Photos : glisser au doigt / au pavé tactile, flèches, clic = plein écran -->
+          <div class="pg-track" id="pg-track" tabindex="0" aria-label="Photos du produit">
+            <?php foreach ($images as $i => $img): ?>
+              <button type="button" class="pg-slide" data-i="<?= $i ?>" aria-label="Agrandir la photo <?= $i + 1 ?>">
+                <img src="<?=asset(Helpers::e($img))?>" alt="<?= Helpers::e($p['name']) ?><?= $nImg > 1 ? ' - photo ' . ($i + 1) : '' ?>" class="pmi-img" <?= $i ? 'loading="lazy"' : 'id="main-product-img"' ?> draggable="false">
+              </button>
+            <?php endforeach; ?>
+          </div>
+          <?php if ($nImg > 1): ?>
+            <button type="button" class="pg-nav prev" aria-label="Photo précédente"><?= Theme::icon('left', 22) ?></button>
+            <button type="button" class="pg-nav next" aria-label="Photo suivante"><?= Theme::icon('right', 22) ?></button>
+            <span class="pg-count"><b id="pg-cur">1</b> / <?= $nImg ?></span>
+          <?php endif; ?>
         <?php else: ?>
           <div class="product-img-placeholder big"><?=Theme::icon('tag',18)?></div>
         <?php endif; ?>
       </div>
-      <?php if (count($images) > 1): ?>
+      <?php if ($nImg > 1): ?>
       <div class="product-thumbnails">
-        <?php foreach ($images as $img): ?>
-          <img src="<?=asset(Helpers::e($img))?>" alt="" class="thumb-img" onclick="document.getElementById('main-product-img').src='<?=asset(Helpers::e($img))?>">
+        <?php foreach ($images as $i => $img): ?>
+          <button type="button" class="pg-thumb<?= $i ? '' : ' on' ?>" data-i="<?= $i ?>" aria-label="Photo <?= $i + 1 ?>"><img src="<?=asset(Helpers::e($img))?>" alt="" class="thumb-img" loading="lazy"></button>
         <?php endforeach; ?>
       </div>
       <?php endif; ?>
     </div>
+    <?php if ($images): ?>
+    <div class="pg-lb" id="pg-lb" hidden>
+      <button type="button" class="pg-lb-x" aria-label="Fermer"><?= Theme::icon('close', 24) ?></button>
+      <div class="pg-lb-track">
+        <?php foreach ($images as $img): ?><div class="pg-lb-slide"><img src="<?=asset(Helpers::e($img))?>" alt="" loading="lazy" draggable="false"></div><?php endforeach; ?>
+      </div>
+      <?php if ($nImg > 1): ?>
+      <button type="button" class="pg-nav prev" aria-label="Photo précédente"><?= Theme::icon('left', 26) ?></button>
+      <button type="button" class="pg-nav next" aria-label="Photo suivante"><?= Theme::icon('right', 26) ?></button>
+      <span class="pg-count"><b class="pg-lb-cur">1</b> / <?= $nImg ?></span>
+      <?php endif; ?>
+    </div>
+    <script>
+    (function(){
+      var pg = document.getElementById('pg'), tr = document.getElementById('pg-track'), lb = document.getElementById('pg-lb');
+      if (!pg || !tr) return;
+      var ltr = lb.querySelector('.pg-lb-track'), thumbs = pg.querySelectorAll('.pg-thumb'), n = tr.children.length;
+      function idx(t){ return Math.round(t.scrollLeft / Math.max(1, t.clientWidth)); }
+      function go(t, i){ i = (i + n) % n; t.scrollTo({left: i * t.clientWidth, behavior: 'smooth'}); }
+      function sync(){
+        var i = idx(tr), c = document.getElementById('pg-cur'); if (c) c.textContent = i + 1;
+        thumbs.forEach(function(b, k){ b.classList.toggle('on', k === i); });
+        var ac = pg.querySelector('.pg-thumb.on'); if (ac) ac.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      }
+      var tm; tr.addEventListener('scroll', function(){ clearTimeout(tm); tm = setTimeout(sync, 60); }, {passive: true});
+      pg.querySelector('.pg-stage').addEventListener('click', function(e){
+        var b = e.target.closest('.pg-nav'); if (b) { go(tr, idx(tr) + (b.classList.contains('next') ? 1 : -1)); return; }
+        var s = e.target.closest('.pg-slide'); if (s && !moved) openLb(+s.dataset.i);
+      });
+      thumbs.forEach(function(b){ b.addEventListener('click', function(){ go(tr, +b.dataset.i); }); });
+      tr.addEventListener('keydown', function(e){ if (e.key === 'ArrowRight') go(tr, idx(tr) + 1); if (e.key === 'ArrowLeft') go(tr, idx(tr) - 1); });
+      // Glisser à la souris (ordinateur)
+      var down = false, sx = 0, sl = 0, moved = false;
+      tr.addEventListener('pointerdown', function(e){ if (e.pointerType !== 'mouse' || n < 2) return; down = true; moved = false; sx = e.clientX; sl = tr.scrollLeft; tr.classList.add('drag'); });
+      window.addEventListener('pointermove', function(e){ if (!down) return; var d = e.clientX - sx; if (Math.abs(d) > 5) moved = true; tr.scrollLeft = sl - d; });
+      window.addEventListener('pointerup', function(e){ if (!down) return; down = false; tr.classList.remove('drag'); var d = e.clientX - sx;
+        go(tr, Math.abs(d) > tr.clientWidth / 6 ? Math.round(sl / tr.clientWidth) + (d < 0 ? 1 : -1) : Math.round(sl / tr.clientWidth));
+        setTimeout(function(){ moved = false; }, 0); });
+      // Plein écran
+      function lbSync(){ var c = lb.querySelector('.pg-lb-cur'); if (c) c.textContent = idx(ltr) + 1; }
+      ltr.addEventListener('scroll', function(){ clearTimeout(tm); tm = setTimeout(lbSync, 60); }, {passive: true});
+      function openLb(i){ lb.hidden = false; document.body.style.overflow = 'hidden'; ltr.scrollLeft = i * ltr.clientWidth; lbSync(); lb.querySelector('.pg-lb-x').focus(); }
+      function closeLb(){ go(tr, idx(ltr)); lb.hidden = true; document.body.style.overflow = ''; }
+      lb.addEventListener('click', function(e){
+        var b = e.target.closest('.pg-nav'); if (b) { go(ltr, idx(ltr) + (b.classList.contains('next') ? 1 : -1)); return; }
+        if (e.target.closest('.pg-lb-x') || e.target.classList.contains('pg-lb-slide')) closeLb();
+      });
+      document.addEventListener('keydown', function(e){ if (lb.hidden) return;
+        if (e.key === 'Escape') closeLb(); if (e.key === 'ArrowRight') go(ltr, idx(ltr) + 1); if (e.key === 'ArrowLeft') go(ltr, idx(ltr) - 1); });
+    })();
+    </script>
+    <?php endif; ?>
 
     <!-- Infos -->
     <div class="product-detail-info">
@@ -1091,9 +1158,29 @@ function updateCart(key, qty) {
 .product-detail{display:grid;grid-template-columns:1fr 1fr;gap:3rem;align-items:start}
 .product-gallery .product-main-img{border-radius:var(--radius-md);overflow:hidden;background:var(--color-surface);aspect-ratio:1;margin-bottom:.75rem}
 .pmi-img{width:100%;height:100%;object-fit:cover}
-.product-thumbnails{display:flex;gap:.5rem;flex-wrap:wrap}
-.thumb-img{width:64px;height:64px;border-radius:var(--radius-sm);object-fit:cover;cursor:pointer;border:2px solid transparent;transition:border-color .2s}
-.thumb-img:hover{border-color:var(--color-primary)}
+.product-thumbnails{display:flex;gap:.5rem;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.product-thumbnails::-webkit-scrollbar{display:none}
+.pg-thumb{flex:none;padding:0;border:2px solid transparent;border-radius:var(--radius-sm);background:none;cursor:pointer;opacity:.6;transition:opacity .2s,border-color .2s;line-height:0}
+.pg-thumb:hover{opacity:1}.pg-thumb.on{border-color:var(--color-primary);opacity:1}
+.thumb-img{width:64px;height:64px;border-radius:calc(var(--radius-sm) - 2px);object-fit:cover}
+.pg-stage{position:relative}
+.pg-track{display:flex;width:100%;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;outline:none}
+.pg-track::-webkit-scrollbar{display:none}.pg-track.drag{scroll-snap-type:none;cursor:grabbing}
+.pg-slide{flex:0 0 100%;height:100%;scroll-snap-align:center;padding:0;border:0;background:none;cursor:zoom-in}
+.pg-slide img{user-select:none;-webkit-user-drag:none}
+.pg-nav{position:absolute;top:50%;transform:translateY(-50%);width:42px;height:42px;border-radius:50%;border:0;background:rgba(255,255,255,.92);color:#0f172a;display:grid;place-items:center;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.18);transition:transform .15s;z-index:2}
+.pg-nav:hover{transform:translateY(-50%) scale(1.07)}.pg-nav.prev{left:.6rem}.pg-nav.next{right:.6rem}
+.pg-count{position:absolute;bottom:.6rem;right:.6rem;background:rgba(15,23,42,.72);color:#fff;font-size:.75rem;border-radius:99px;padding:.2rem .6rem;z-index:2}
+.pg-lb{position:fixed;inset:0;z-index:2000;background:rgba(5,8,15,.95)}
+.pg-lb[hidden]{display:none}
+.pg-lb-track{display:flex;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.pg-lb-track::-webkit-scrollbar{display:none}
+.pg-lb-slide{flex:0 0 100%;height:100%;display:grid;place-items:center;scroll-snap-align:center;padding:3.5rem 1rem}
+.pg-lb-slide img{max-width:100%;max-height:100%;object-fit:contain;user-select:none}
+.pg-lb .pg-nav{background:rgba(255,255,255,.14);color:#fff;width:50px;height:50px}.pg-lb .pg-nav.prev{left:1rem}.pg-lb .pg-nav.next{right:1rem}
+.pg-lb-x{position:absolute;top:.8rem;right:.8rem;z-index:3;width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;display:grid;place-items:center;cursor:pointer}
+.pg-lb .pg-count{bottom:1.2rem;right:50%;transform:translateX(50%)}
+@media(hover:none){.pg-stage .pg-nav{width:36px;height:36px;opacity:.85}}
 .product-detail-name{font-family:var(--font-heading);font-size:2rem;letter-spacing:.05em;margin-bottom:.5rem}
 .product-detail-price{font-size:2rem;font-weight:700;color:var(--color-primary);margin-bottom:1rem}
 .stock-info{color:var(--color-success);font-size:.875rem;font-weight:600;margin-bottom:1rem}

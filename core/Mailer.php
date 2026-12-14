@@ -16,6 +16,11 @@ class Mailer {
             );
         } catch(Exception $e) {}
 
+        // Adresse de destination : une seule adresse valide, sans retour à la ligne (pas d'injection d'en-têtes)
+        $to = trim((string)$to);
+        if (preg_match('/[\r\n,;]/', $to) || !filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
+        $toName = preg_replace('/[\r\n]+/', ' ', (string)$toName);
+
         // 1) La boîte mail reliée (Contact > Boîte mail) : un seul réglage pour recevoir ET envoyer
         if (!Config::get('mail_host') && class_exists('Mailbox') && ($acc = self::siteAccount())) {
             try {
@@ -93,6 +98,7 @@ class Mailer {
 
         try {
             $errno = 0; $errstr = '';
+            if (!in_array($port, [25, 465, 587, 2525], true) || !preg_match('/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i', (string)$host)) return false;
             $prefix = ($port === 465) ? 'ssl://' : '';
             $socket = fsockopen($prefix . $host, $port, $errno, $errstr, 10);
             if (!$socket) return false;

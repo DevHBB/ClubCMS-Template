@@ -1,7 +1,14 @@
 {
-  "version": "1.9.8",
-  "released": "2026-12-13",
+  "version": "1.9.12",
+  "released": "2026-12-14",
   "changelog": [
+    "Sécurité boutique : parcours d'achat audité de bout en bout (44 scénarios d'attaque bloqués : prix, quantités, options, codes promo, paiement falsifié, commandes d'autrui, clés secrètes)",
+    "Boutique : quantité limitée à 99 par article, essais de codes promo limités par compte, contrôle du montant total renvoyé par HelloAsso",
+    "Emails : un email ne peut partir que vers une seule adresse valide ; serveur SMTP avancé limité aux ports de messagerie (25, 465, 587, 2525)",
+    "Sécurité : suppression de l'image de la carte membre limitée à son dossier",
+    "Paramètres : tous les onglets vérifiés (enregistrement sans perte, chaque champ revient bien) ; cases à cocher lisibles partout, onglets Inscription et Carte membre à pleine largeur, vraies icônes, boîte mail lisible sur téléphone",
+    "Paramètres : le lien « En savoir plus » du bandeau cookies n'écrase plus son texte (réparation automatique), la mention de pied de page accepte du texte, cases à cocher bien alignées, cases d'alertes en double retirées (elles se règlent dans L'essentiel)",
+    "Boutique : vraie galerie photo sur la fiche produit (glisser au doigt ou à la souris, flèches, compteur, vignettes, plein écran avec clavier)",
     "Emails : un seul endroit de réglage (Paramètres > Emails) pour la boîte mail du club, l'envoi des emails du site et l'adresse des alertes ; Contact et L'essentiel renvoient vers ce réglage",
     "Commandes : étapes « En attente de paiement / À préparer / Terminées », bouton de l'action suivante sur chaque commande, liste « À traiter » par défaut, pastille et tableau de bord menant aux commandes",
     "Menu : « Page fermée (admins seulement) » pour les pages du club (boutique, forum, galerie…) ; le lien d'une page fermée est caché au public dans le menu et le pied de page",

@@ -581,8 +581,15 @@ if (document.cookie.indexOf('googtrans') !== -1) {
   <span style="flex-shrink:0;display:flex;color:var(--color-primary)"><?= Theme::icon('cookie',22) ?></span>
   <p style="flex:1;font-size:.82rem;line-height:1.5;margin:0;color:#cbd5e1">
     <?=Helpers::e(Config::get('cookie_text', 'Ce site utilise des cookies pour améliorer votre expérience. En continuant à naviguer, vous acceptez leur utilisation.'))?>
-    <?php if(Config::get('cookie_link_url')): ?>
-    <a href="<?=u(Config::get('cookie_link_url'))?>" style="color:#818cf8;white-space:nowrap"> <?=Helpers::e(Config::get('cookie_link_label','En savoir plus'))?></a>
+    <?php
+      // Lien « En savoir plus » (un ancien bug pouvait mettre l'adresse à la place du texte : on rattrape)
+      $ckUrl = trim((string)Config::get('cookie_link_url')); $ckLbl = trim((string)Config::get('cookie_link_label', ''));
+      if (preg_match('~^(https?://|/)~i', $ckLbl)) { if ($ckUrl === '') $ckUrl = $ckLbl; $ckLbl = ''; }
+      if ($ckLbl === '') $ckLbl = 'En savoir plus';
+      $ckHref = $ckUrl === '' ? '' : (preg_match('~^https?://~i', $ckUrl) ? $ckUrl : (preg_match('~^[a-z][a-z0-9+.-]*:~i', $ckUrl) ? '' : u($ckUrl)));
+    ?>
+    <?php if ($ckHref !== ''): ?>
+    <a href="<?=Helpers::e($ckHref)?>" style="color:#818cf8;white-space:nowrap"> <?=Helpers::e($ckLbl)?></a>
     <?php endif; ?>
   </p>
   <button onclick="cookieAccept()" style="background:var(--color-primary);color:#fff;border:none;border-radius:8px;padding:.5rem 1.1rem;font-size:.82rem;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0">

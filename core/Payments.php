@@ -146,6 +146,9 @@ class Payments
                         }
                         if ($paid && $sum > 0 && $sum < $cents) $paid = false;
                     }
+                    // Montant total de la commande HelloAsso (quand il est fourni) : jamais moins que le prix
+                    $tot = $order['amount']['total'] ?? ($res['totalAmount'] ?? null);
+                    if ($paid && $tot !== null && (int)$tot < $cents) $paid = false;
                 }
             } elseif ($pm === 'stripe' && self::stripeReady() && preg_match('/^cs_[A-Za-z0-9_]+$/', $pid)) {
                 $res = self::stripe('GET', '/checkout/sessions/' . rawurlencode($pid));

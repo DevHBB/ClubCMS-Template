@@ -73,5 +73,5 @@ $f = $form ?: ($edit ?: ['id' => '', 'email' => '', 'name' => Config::get('club_
 .mbx-danger{background:#fee2e2!important;color:#dc2626!important;border:0!important}
 .mbx-av{width:36px;height:36px;border-radius:50%;background:#e2e8f0;color:#475569;font-weight:800;display:grid;place-items:center;flex:none;font-size:.9rem}
 .mbx-card{max-width:none}
-@media(max-width:640px){.mbx-grid{grid-template-columns:1fr}}
+@media(max-width:640px){.mbx-grid{grid-template-columns:1fr}.mbx-acc{flex-wrap:wrap;gap:.5rem}.mbx-acc .mbx-av{display:none}.mbx-acc div{min-width:100%}.mbx-acc b{overflow-wrap:anywhere}.mbx-card-h{flex-wrap:wrap}}
 </style>

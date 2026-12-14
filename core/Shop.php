@@ -69,7 +69,7 @@ class Shop
             if (!$p) { $errors[] = '« ' . ($it['name'] ?? 'Article') . ' » n\'est plus en vente.'; unset($products[$pid]); continue; }
             $chk = self::checkVariant($p, (string)($it['variant'] ?? ''));
             if (isset($chk['error'])) { $errors[] = $p['name'] . ' : ' . $chk['error']; continue; }
-            $qty  = max(1, (int)($it['qty'] ?? 1));
+            $qty  = max(1, min(99, (int)($it['qty'] ?? 1)));
             $unit = round((float)$p['price'] + $chk[1], 2);
             $needs[$pid] = ($needs[$pid] ?? 0) + $qty;
             $sz = self::sizeOf($p, $chk[0]);
@@ -200,6 +200,7 @@ class Shop
     {
         $code = mb_strtoupper(trim($code));
         if ($code === '') return ['error' => 'Code vide.'];
+        if (!preg_match('/^[A-Z0-9_-]{1,40}$/', $code)) return ['error' => 'Ce code promo n\'existe pas.'];
         $r = Database::one("SELECT * FROM cc_shop_promos WHERE code=? AND active=1", [$code]);
         if (!$r) return ['error' => 'Ce code promo n\'existe pas.'];
         if ($r['expires_at'] && $r['expires_at'] < date('Y-m-d')) return ['error' => 'Ce code promo a expiré.'];

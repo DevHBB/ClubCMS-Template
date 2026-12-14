@@ -100,7 +100,6 @@ if ($section === 'config') {
         $skip  = ['csrf_token','save_config','group'];
         // Checkboxes qui doivent pouvoir être décochées (valeur '0' si absentes du POST)
         $checkboxes = ['maintenance_mode','translation_enabled','cookie_banner_enabled',
-            'notif_new_member','notif_new_order','notif_new_topic','notif_new_booking',
             'shop_invoice_auto','shop_wallet_pay','pwa_enabled'];
         foreach(['shop_tva_rate','shop_price_mode','shop_siret','shop_invoice_prefix','sumup_api_key','sumup_merchant'] as $sf){
             if(isset($_POST[$sf])) Config::set($sf, Helpers::sanitize($_POST[$sf]??''), 'shop');
@@ -149,6 +148,14 @@ if ($section === 'config') {
             Config::set('notify_emails', implode(', ', array_unique($ok)), 'notify');
             unset($_POST['notify_emails']);
         }
+        // Serveur SMTP avancé : nom de serveur valide et port de messagerie uniquement (pas d'accès aux autres services du serveur)
+        if (isset($_POST['mail_host'])) {
+            $mh = strtolower(trim((string)$_POST['mail_host'])); $mp = (int)($_POST['mail_port'] ?? 587);
+            if ($mh !== '' && (!preg_match('/^(?=.{1,253}$)[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/', $mh) || !in_array($mp, [25, 465, 587, 2525], true))) {
+                adminFlash('error', 'Serveur SMTP : nom de serveur invalide ou port non autorisé (25, 465, 587 ou 2525).'); Helpers::redirect(u('/admin/config?tab=email'));
+            }
+            $_POST['mail_host'] = $mh;
+        }
         foreach($_POST as $k => $v) {
             if (in_array($k,$skip) || str_starts_with($k,'_')) continue;
             if (in_array($k, $secretKeys, true) && trim((string)$v) === '') continue;
@@ -169,7 +176,7 @@ if ($section === 'config') {
         }
         if (!empty($_POST['card_bg_image_remove'])) {
             $old = Config::get('card_bg_image');
-            if ($old && file_exists(CC_ROOT.'/'.$old)) @unlink(CC_ROOT.'/'.$old);
+            if ($old && preg_match('~^assets/uploads/card/[\w.-]+$~', $old) && is_file(CC_ROOT.'/'.$old)) @unlink(CC_ROOT.'/'.$old);
             Config::set('card_bg_image', '', 'membercard');
         }
         // Checkboxes carte membre (sentinel pattern)
@@ -185,6 +192,11 @@ if ($section === 'config') {
     ?>
     <div class="page-head"><h1><?=Theme::icon('settings',16)?> Paramètres</h1></div>
     <div style="display:flex;gap:.35rem;margin-bottom:1.25rem;flex-wrap:wrap">
+      <style>
+        /* Cases à cocher des Paramètres : case à gauche, texte lisible (pas en petites majuscules) */
+        .admin-content label:not(.pay-switch):not(.toggle):not(.reg-toggle-label):not(.ml-acc):not(.ml-fb):has(>input[type=checkbox],>input[type=radio]){display:flex!important;align-items:flex-start;gap:.6rem;text-transform:none!important;letter-spacing:normal!important;font-size:.88rem;font-weight:500;color:#334155;cursor:pointer;line-height:1.45}
+        .admin-content label:not(.pay-switch):not(.toggle):not(.reg-toggle-label)>input[type=checkbox], .admin-content label:not(.pay-switch):not(.toggle)>input[type=radio]{width:18px!important;height:18px;flex:none;margin:.1rem 0 0;padding:0}
+      </style>
       <?php foreach(['general'=>'Général','design'=>'Design du site','email'=>'Emails','payments'=>'Paiements','automation'=>'Rappels & sauvegardes','registration'=>'Inscription','membercard'=>'Carte membre'] as $k=>$l): ?>
         <a href="<?=u('/admin/config?tab='.$k)?>" class="btn <?=$tab===$k?'btn-primary':'btn-ghost'?>"><?=$l?></a>
       <?php endforeach; ?>
@@ -217,25 +229,19 @@ if ($section === 'config') {
       </div>
       <div class="fg">
         <label>Mention pied de page</label>
-        <input type="url" name="footer_mention" class="input-std" value="<?=Helpers::e(Config::get('footer_mention',''))?>" placeholder="© 2025 Mon Club — Tous droits réservés">
+        <input type="text" name="footer_mention" class="input-std" value="<?=Helpers::e(Config::get('footer_mention',''))?>" placeholder="© 2025 Mon Club — Tous droits réservés">
         <small style="color:#64748b;font-size:.78rem">Laissez vide pour le texte automatique. Exemples : "© 2025 MonClub — Site propulsé par Valentin" ou "Tous droits réservés — MonClub"</small>
       </div>
       <div class="fg"><label style="display:flex;align-items:center;gap:.5rem;text-transform:none"><input type="checkbox" name="translation_enabled" value="1" <?=Config::get('translation_enabled')?'checked':''?>> Activer le bouton de traduction sur le site (Google Translate, gratuit)</label></div>
       <div class="fg"><label style="display:flex;align-items:center;gap:.5rem;text-transform:none"><input type="checkbox" name="pwa_enabled" value="1" <?=Config::get('pwa_enabled','1')==='1'?'checked':''?>> Application installable : les visiteurs peuvent ajouter le site sur l'écran d'accueil de leur téléphone, comme une appli</label></div>
       <div class="fg"><label>Nom court de l'application (sous l'icône, 12 caractères conseillés)</label><input type="text" name="pwa_short_name" maxlength="20" value="<?=Helpers::e(Config::get('pwa_short_name',''))?>" placeholder="<?=Helpers::e(mb_substr((string)Config::get('club_name',''),0,14))?>"></div>
-      <!-- Notifications admin -->
-      <div style="border-top:1px solid #f1f5f9;margin:.75rem 0;padding-top:.75rem">
-        <div style="font-weight:600;font-size:.82rem;color:#475569;margin-bottom:.625rem"><?=Theme::icon('bell',16)?> Notifications email admin</div>
-        <div style="display:flex;flex-direction:column;gap:.4rem">
-          <label style="display:flex;align-items:center;gap:.5rem;font-size:.85rem;cursor:pointer"><input type="checkbox" name="notif_new_member" value="1" <?=Config::get('notif_new_member')?'checked':''?>> Nouvelle inscription membre</label>
-          <label style="display:flex;align-items:center;gap:.5rem;font-size:.85rem;cursor:pointer"><input type="checkbox" name="notif_new_order" value="1" <?=Config::get('notif_new_order')?'checked':''?>> Nouvelle commande boutique</label>
-          <label style="display:flex;align-items:center;gap:.5rem;font-size:.85rem;cursor:pointer"><input type="checkbox" name="notif_new_topic" value="1" <?=Config::get('notif_new_topic')?'checked':''?>> Nouveau sujet forum</label>
-          <label style="display:flex;align-items:center;gap:.5rem;font-size:.85rem;cursor:pointer"><input type="checkbox" name="notif_new_booking" value="1" <?=Config::get('notif_new_booking')?'checked':''?>> Nouvelle inscription planning</label>
-        </div>
+      <!-- Alertes par email : réglées dans L'essentiel (« Me prévenir… ») et l'adresse dans l'onglet Emails -->
+      <div style="border-top:1px solid #f1f5f9;margin:.75rem 0;padding-top:.75rem;font-size:.85rem;color:#475569">
+        <?=Theme::icon('bell',16)?> Les alertes par email (nouvelle commande, inscription, réservation…) se règlent dans <a href="<?=u('/admin/essentiel')?>">L'essentiel</a>, et l'adresse qui les reçoit dans l'onglet <a href="<?=u('/admin/config?tab=email')?>">Emails</a>.
       </div>
       <!-- Cookies -->
       <div style="border-top:1px solid #f1f5f9;margin:.75rem 0;padding-top:.75rem">
-        <div style="font-weight:600;font-size:.82rem;color:#475569;margin-bottom:.625rem"><?=Theme::icon('dot',16)?> Bandeau cookies</div>
+        <div style="font-weight:600;font-size:.82rem;color:#475569;margin-bottom:.625rem"><?=Theme::icon('cookie',16)?> Bandeau cookies</div>
         <div class="fg" style="margin-bottom:.5rem">
           <label style="display:flex;align-items:center;gap:.5rem;text-transform:none">
             <input type="checkbox" name="cookie_banner_enabled" value="1" <?=Config::get('cookie_banner_enabled','1')?'checked':''?>> Afficher le bandeau de consentement aux cookies
@@ -248,11 +254,12 @@ if ($section === 'config') {
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem">
           <div class="fg">
             <label>Lien "En savoir plus" — Label</label>
-            <input type="text" name="cookie_link_label" class="input-std" value="<?=Helpers::e(Config::get('cookie_link_label','En savoir plus'))?>" placeholder="En savoir plus">
+            <?php $ckL = (string)Config::get('cookie_link_label','En savoir plus'); $ckU = (string)Config::get('cookie_link_url',''); if (preg_match('~^(https?://|/)~i', $ckL)) { if ($ckU === '') $ckU = $ckL; $ckL = 'En savoir plus'; } ?>
+            <input type="text" name="cookie_link_label" class="input-std" value="<?=Helpers::e($ckL)?>" placeholder="En savoir plus">
           </div>
           <div class="fg">
             <label>Lien "En savoir plus" — URL</label>
-            <input type="text" name="cookie_link_label" class="input-std" value="<?=Helpers::e(Config::get('cookie_link_url',''))?>" name="cookie_link_url" placeholder="/confidentialite">
+            <input type="text" name="cookie_link_url" class="input-std" value="<?=Helpers::e($ckU)?>" placeholder="/confidentialite">
           </div>
         </div>
       </div>
@@ -438,7 +445,7 @@ if ($section === 'config') {
         </select></div>
         <div class="fg"><label>Nombre de sauvegardes automatiques gardées</label><input type="number" name="backup_keep" min="2" max="60" value="<?=(int)Config::get('backup_keep',10)?>"></div>
       </div>
-      <p style="font-size:.8rem;color:#64748b;margin:.2rem 0 1.2rem">Les plus anciennes sont supprimées automatiquement. Fichiers protégés (accès direct interdit), téléchargeables dans <a href="<?=u('/admin/logs?tab=backups')?>">Logs &amp; Sauvegardes</a>. Pensez à en télécharger une de temps en temps sur votre ordinateur.</p>
+      <p style="font-size:.8rem;color:#64748b;margin:.2rem 0 1.2rem">Les plus anciennes sont supprimées automatiquement. Fichiers protégés (accès direct interdit), téléchargeables dans <a href="<?=u('/admin/logs?tab=backups')?>">Journal et sauvegardes</a>. Pensez à en télécharger une de temps en temps sur votre ordinateur.</p>
 
       <h3 style="margin:0 0 .35rem;font-size:.98rem;font-weight:700">Déclenchement</h3>
       <p style="font-size:.82rem;color:#475569;margin:0 0 .5rem">Rien à faire : ces tâches se lancent toutes seules (au plus une fois par heure) quand quelqu'un visite le site. Pour une exécution à heure fixe, même sans visite, vous pouvez ajouter cette adresse dans les « tâches cron » de votre hébergeur (facultatif) :</p>
@@ -483,8 +490,8 @@ if ($section === 'config') {
     </style>
 
     <!-- reCAPTCHA -->
-    <form method="post" class="ac" style="max-width:720px;margin-bottom:1.25rem">
-      <div class="ac-header"><h2><?=Theme::icon('dot',16)?> Protection anti-robots (reCAPTCHA v3)</h2></div>
+    <form method="post" class="ac" style="margin-bottom:1.25rem">
+      <div class="ac-header"><h2><?=Theme::icon('lock',16)?> Protection anti-robots (reCAPTCHA v3)</h2></div>
       <div class="ac-body">
         <?=Auth::csrfField()?><input type="hidden" name="group" value="auth">
         <div style="background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:10px;padding:1rem;margin-bottom:1.25rem">
@@ -525,7 +532,7 @@ if ($section === 'config') {
     $allowRegister = Config::get('allow_register', '1');
     $allowLogin    = Config::get('allow_login',    '1');
     ?>
-    <div class="ac" style="max-width:720px;margin-bottom:1.25rem">
+    <div class="ac" style="margin-bottom:1.25rem">
       <div class="ac-header"><h2><?=Theme::icon('lock',16)?> Accès au site</h2></div>
       <div class="ac-body">
         <style>
@@ -567,7 +574,7 @@ if ($section === 'config') {
       </div>
     </div>
 
-    <div class="ac" style="max-width:720px">
+    <div class="ac">
       <div class="ac-header">
         <h2><?=Theme::icon('list',16)?> Critères demandés à l'inscription</h2>
         <a href="<?=u('/admin/planning?tab=criteria')?>" class="btn btn-ghost btn-sm">+ Créer un critère</a>
@@ -670,7 +677,7 @@ if ($section === 'config') {
     </script>
 
     <?php elseif($tab==='membercard'): ?>
-    <form method="post" enctype="multipart/form-data" class="ac" style="max-width:720px">
+    <form method="post" enctype="multipart/form-data" class="ac">
       <div class="ac-header"><h2><?=Theme::icon('card',16)?> Personnalisation de la carte membre</h2></div>
       <div class="ac-body">
         <?=Auth::csrfField()?>
