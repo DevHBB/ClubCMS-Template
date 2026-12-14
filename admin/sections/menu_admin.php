@@ -32,7 +32,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $cleaned[] = $entry;
     }
     Config::set('menu_items', json_encode($cleaned, JSON_UNESCAPED_UNICODE), 'menu');
-    adminFlash('success','Menu sauvegardé ✓');
+    // Pages du club (forum, galerie, planning, boutique…) : « ouverte à tous » ou « fermée au public »
+    // (fermée = seuls les administrateurs la voient, avec un bandeau « Aperçu »). Indépendant de « Visible » (le lien).
+    $closed = [];
+    foreach ($raw as $item) {
+        $slug = Helpers::moduleFromUrl((string)($item['url'] ?? ''));
+        if (!$slug || !isset($item['page_state'])) continue;
+        $open = $item['page_state'] !== 'closed';
+        Database::run("UPDATE cc_modules SET enabled=? WHERE slug=?", [$open ? 1 : 0, $slug]);
+        if (!$open) $closed[] = (string)Database::scalar("SELECT label FROM cc_modules WHERE slug=?", [$slug]);
+    }
+    $closed = array_values(array_unique(array_filter($closed)));
+    adminFlash('success', 'Menu enregistré.' . ($closed ? ' Fermé au public (visible seulement par les admins) : ' . implode(', ', array_filter($closed)) . '.' : ''));
     Helpers::redirect(u('/admin/menu'));
 }
 
@@ -474,6 +485,13 @@ ob_start();
 <div class="page-head">
   <h1><?=Theme::icon('link',16)?> Menu de navigation</h1>
 </div>
+<div class="menu-help"><?=Theme::icon('info',16)?>
+  <div><b>« Visible »</b> affiche ou cache seulement le lien dans le menu : la page reste accessible à qui connaît l'adresse.
+  Pour vraiment cacher une page du club pendant que vous travaillez dessus, choisissez <b>« Page fermée (admins seulement) »</b> : les visiteurs ne peuvent plus l'ouvrir, vous la voyez toujours.
+  <small>Attention : les réservations passent par le Planning. Fermer le Planning empêche aussi de réserver.</small></div></div>
+<style>.menu-help{display:flex;gap:.6rem;align-items:flex-start;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:12px;padding:.8rem 1rem;margin-bottom:1rem;font-size:.85rem;line-height:1.5}
+.menu-help small{display:block;margin-top:.3rem;color:#9a3412}
+.menu-page-state.closed{border-color:#fdba74;background:#fff7ed;color:#9a3412;font-weight:600}</style>
 
 <form method="post" id="mform">
   <?= Auth::csrfField() ?>
@@ -526,6 +544,14 @@ ob_start();
                 <option value="members" <?=($item['access_mode']??'public')==='members'?'selected':''?>>Membres seulement</option>
               </select>
             </div>
+            <?php $mSlug = Helpers::moduleFromUrl((string)($item['url'] ?? '')); if ($mSlug): $mOpen = (int)Database::scalar("SELECT enabled FROM cc_modules WHERE slug=?", [$mSlug]) === 1; ?>
+            <div class="toggle-row" style="margin-top:.35rem">
+              <select name="items[<?=$mi?>][page_state]" class="menu-access-select menu-page-state <?=$mOpen ? '' : 'closed'?>" onchange="this.classList.toggle('closed',this.value==='closed')">
+                <option value="open" <?=$mOpen ? 'selected' : ''?>>Page ouverte à tous</option>
+                <option value="closed" <?=$mOpen ? '' : 'selected'?>>Page fermée (admins seulement)</option>
+              </select>
+            </div>
+            <?php endif; ?>
           </div>
 
           <!-- Actions -->

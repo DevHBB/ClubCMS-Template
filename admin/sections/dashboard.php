@@ -26,7 +26,7 @@ try {
 
 $nMembers  = $q("SELECT COUNT(*) FROM cc_users WHERE status='active'");
 $nBookings = $q("SELECT COUNT(*) FROM cc_planning_bookings b JOIN cc_planning_slots s ON s.id=b.slot_id WHERE b.status='pending' AND s.date_end >= NOW()");
-$nOrders   = $q("SELECT COUNT(*) FROM cc_shop_orders WHERE status='pending'");
+$nOrders   = $q("SELECT COUNT(*) FROM cc_shop_orders WHERE status IN ('pending','paid')");
 $nSlots    = $q("SELECT COUNT(*) FROM cc_planning_slots WHERE date_start >= NOW() AND published=1");
 $nTopics   = $q("SELECT COUNT(*) FROM cc_forum_topics WHERE created_at > DATE_SUB(NOW(),INTERVAL 7 DAY)");
 $nNews     = $q("SELECT COUNT(*) FROM cc_newsletter_subscribers WHERE active=1");
@@ -160,7 +160,7 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
       <?php if (Perm::can('planning')): ?><a class="main" href="<?=u('/admin/planning')?>"><?=$I('plus', 16)?>Nouveau créneau</a><?php endif; ?>
       <?php if (Perm::can('articles')): ?><a href="<?=u('/admin/articles')?>"><?=$I('news', 16)?>Nouvel article</a><?php endif; ?>
       <?php if ($nBookings && Perm::can('planning')): ?><a href="<?=u('/admin/planning')?>"><?=$I('check', 16)?>Réservations à confirmer <em><?=$nBookings?></em></a><?php endif; ?>
-      <?php if (Perm::can('shop')): ?><a href="<?=u('/admin/shop')?>"><?=$I('cart', 16)?>Commandes<?php if ($nOrders): ?> <em><?=$nOrders?></em><?php endif; ?></a><?php endif; ?>
+      <?php if (Perm::can('shop')): ?><a href="<?=u('/admin/shop?tab=orders')?>"><?=$I('cart', 16)?>Commandes<?php if ($nOrders): ?> <em><?=$nOrders?></em><?php endif; ?></a><?php endif; ?>
       <a href="<?=u('/')?>" target="_blank" rel="noopener"><?=$I('external', 16)?>Voir le site</a>
     </div>
   </section>
@@ -220,7 +220,7 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
     <?php foreach ([
       ['users', $nMembers, 'Membres actifs', '/admin/users', false, 'users'],
       ['check', $nBookings, 'Réservations à confirmer', '/admin/planning', $nBookings > 0, 'planning'],
-      ['cart', $nOrders, 'Commandes en attente', '/admin/shop', $nOrders > 0, 'shop'],
+      ['cart', $nOrders, 'Commandes à traiter', '/admin/shop?tab=orders', $nOrders > 0, 'shop'],
       ['calendar', $nSlots, 'Créneaux à venir', '/admin/planning', false, 'planning'],
       ['chat', $nTopics, 'Sujets cette semaine', '/admin/forum', false, 'forum'],
       ['send', $nNews, 'Abonnés newsletter', '/admin/newsletter', false, 'newsletter'],
@@ -266,7 +266,7 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
   <!-- Dernières commandes -->
   <?php if (Perm::can('shop')): ?>
   <section class="db-card">
-    <div class="db-card-h"><h2><?=$I('cart')?>Dernières commandes</h2><?php if (Perm::can('shop')): ?><a href="<?=u('/admin/shop')?>">Boutique <?=$I('right', 14)?></a><?php endif; ?></div>
+    <div class="db-card-h"><h2><?=$I('cart')?>Dernières commandes</h2><?php if (Perm::can('shop')): ?><a href="<?=u('/admin/shop?tab=orders')?>">Toutes les commandes <?=$I('right', 14)?></a><?php endif; ?></div>
     <?php if (!$lastOrders): ?><div class="db-empty">Aucune commande pour l'instant.</div><?php endif; ?>
     <?php foreach ($lastOrders as $o): $st = $stOrd[$o['status']] ?? [ucfirst((string)$o['status']), 'mute']; ?>
     <div class="db-row">

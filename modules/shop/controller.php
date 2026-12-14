@@ -334,6 +334,9 @@ ob_start();?>
   <!-- Filtres catégories -->
   <?php
   $categories = Database::all("SELECT * FROM cc_shop_categories ORDER BY `order` ASC");
+  // L'administrateur voit aussi les articles pas encore publiés (brouillons)
+  $shopAdmin = Auth::check() && (Auth::isSuperAdmin() || (class_exists('Perm') && Perm::can('shop')));
+  $pubSql    = $shopAdmin ? '1=1' : 'published = 1';
   $activeCat  = (int)($_GET['cat'] ?? 0);
   ?>
   <?php if ($categories): ?>
@@ -342,7 +345,7 @@ ob_start();?>
       Tout voir
     </a>
     <?php foreach ($categories as $c):
-      $nbC = (int)Database::scalar("SELECT COUNT(*) FROM cc_shop_products WHERE published=1 AND category_id=?",[$c['id']]);
+      $nbC = (int)Database::scalar("SELECT COUNT(*) FROM cc_shop_products WHERE $pubSql AND category_id=?",[$c['id']]);
       if ($nbC === 0) continue;
       $isActive = $activeCat === (int)$c['id'];
     ?>
@@ -359,45 +362,95 @@ ob_start();?>
   <!-- Produits -->
   <?php
   $where  = $activeCat ? "AND category_id = $activeCat" : '';
-  $total  = (int)Database::scalar("SELECT COUNT(*) FROM cc_shop_products WHERE published = 1 $where");
+  $total  = (int)Database::scalar("SELECT COUNT(*) FROM cc_shop_products WHERE $pubSql $where");
+  $drafts = $shopAdmin ? (int)Database::scalar("SELECT COUNT(*) FROM cc_shop_products WHERE published = 0") : 0;
   $pager  = Helpers::paginate($total, 12);
   $products = Database::all(
-      "SELECT * FROM cc_shop_products WHERE published = 1 $where ORDER BY id DESC LIMIT ? OFFSET ?",
+      "SELECT * FROM cc_shop_products WHERE $pubSql $where ORDER BY id DESC LIMIT ? OFFSET ?",
       [$pager['perPage'], $pager['offset']]
   );
   ?>
+  <?php if ($drafts): ?><div class="shop-draft-note"><?= Theme::icon('eye', 15) ?> Les articles marqués « Brouillon » ne sont visibles que par vous (administrateur).</div><?php endif; ?>
+  <?php
+    // Bandeau d'infos utiles (selon les réglages de la boutique)
+    $gMode = Config::get('delivery_global_mode', 'both');
+    $online = array_filter(array_keys(Payments::methods()), fn($m) => $m !== 'offline');
+    $perks = [];
+    $perks[] = ['box', $gMode === 'shipping' ? 'Envoi postal' : ($gMode === 'pickup' ? 'Retrait au club' : 'Retrait au club ou envoi'), $gMode !== 'shipping' ? Shop::pickupText([]) : 'Livré chez vous'];
+    $perks[] = ['lock', $online ? 'Paiement sécurisé' : 'Paiement au club', $online ? 'En ligne' . (isset(Payments::methods()['offline']) ? ' ou au club' : '') : 'Espèces, chèque ou virement'];
+    $perks[] = ['heart', 'Soutenez le club', trim((string)Config::get('shop_policy_note', '')) ?: 'Chaque achat aide le club'];
+    // « À la une » : le dernier article, en grand, sur la première page sans filtre
+    $hero = (!$activeCat && $pager['page'] === 1 && $products) ? $products[0] : null;
+    $rest = $hero ? array_slice($products, 1) : $products;
+  ?>
+  <?php if ($hero):
+    $hImgs = json_decode($hero['images'] ?? '[]', true) ?: [];
+    $hUrl  = u('/boutique/produit/' . Helpers::e($hero['slug']));
+    $hChips = Shop::sizeChips($hero);
+  ?>
+  <a class="shop-feat" href="<?= $hUrl ?>">
+    <div class="shop-feat-img">
+      <?php if ($hImgs): ?><img src="<?= asset(Helpers::e($hImgs[0])) ?>" alt="<?= Helpers::e($hero['name']) ?>"><?php else: ?><div class="product-img-placeholder"><?= Theme::icon('tag', 28) ?></div><?php endif; ?>
+      <?php if (empty($hero['published'])): ?><span class="product-stock-badge draft">Brouillon</span><?php endif; ?>
+    </div>
+    <div class="shop-feat-body">
+      <span class="shop-feat-kicker"><?= !empty($hero['preorder_note']) ? 'Précommande' : 'À la une' ?></span>
+      <h2><?= Helpers::e($hero['name']) ?></h2>
+      <?php if ($hero['description']): ?><p><?= Helpers::e(Helpers::excerpt(Shop::plain((string)$hero['description']), 220)) ?></p><?php endif; ?>
+      <?php if ($hChips): ?><div class="shop-chips"><?php foreach ($hChips as $ch): ?><span class="<?= $ch['out'] ? 'out' : '' ?>"><?= Helpers::e($ch['t']) ?></span><?php endforeach; ?></div><?php endif; ?>
+      <div class="shop-feat-foot">
+        <span class="shop-feat-price"><?= Helpers::price((float)$hero['price']) ?></span>
+        <span class="shop-feat-cta"><?= (int)$hero['stock'] === 0 ? 'Épuisé' : ($hChips ? 'Choisir ma taille' : 'Voir l\'article') ?> <?= Theme::icon('arrow', 16) ?></span>
+      </div>
+    </div>
+  </a>
+  <?php endif; ?>
+
+  <div class="shop-perks">
+    <?php foreach ($perks as [$ic, $t, $sub]): ?>
+    <div><span><?= Theme::icon($ic, 18) ?></span><p><b><?= Helpers::e($t) ?></b><small><?= Helpers::e($sub) ?></small></p></div>
+    <?php endforeach; ?>
+  </div>
+
+  <?php if ($rest): ?><?php if ($hero): ?><h2 class="shop-h2">Tous les articles</h2><?php endif; ?>
   <div class="products-grid">
-    <?php foreach ($products as $p):
+    <?php foreach ($rest as $p):
       $images = json_decode($p['images'] ?? '[]', true);
       $img    = $images[0] ?? null;
+      $chips  = Shop::sizeChips($p);
+      $pUrl   = u('/boutique/produit/'.Helpers::e($p['slug']));
     ?>
     <div class="product-card card">
-      <a href="<?=u('/boutique/produit/'.Helpers::e($p['slug']))?>" class="product-image-link">
+      <a href="<?= $pUrl ?>" class="product-image-link">
         <?php if ($img): ?>
           <img src="<?=asset(Helpers::e($img))?>" alt="<?= Helpers::e($p['name']) ?>" class="product-img" loading="lazy">
         <?php else: ?>
           <div class="product-img-placeholder"><?=Theme::icon('tag',18)?></div>
         <?php endif; ?>
-        <?php if ($p['stock'] === 0): ?>
+        <?php if (empty($p['published'])): ?>
+          <span class="product-stock-badge draft">Brouillon</span>
+        <?php elseif ($p['stock'] === 0): ?>
           <span class="product-stock-badge">Épuisé</span>
+        <?php elseif (!empty($p['preorder_note'])): ?>
+          <span class="product-stock-badge pre">Précommande</span>
         <?php elseif ($p['stock'] !== -1 && $p['stock'] <= 5): ?>
           <span class="product-stock-badge low">Plus que <?= $p['stock'] ?></span>
         <?php endif; ?>
       </a>
       <div class="product-body">
-        <h3 class="product-name"><a href="<?=u('/boutique/produit/'.Helpers::e($p['slug']))?>"><?= Helpers::e($p['name']) ?></a></h3>
-        <?php if ($p['description']): ?>
-          <p class="product-desc"><?= Helpers::e(Helpers::excerpt($p['description'], 70)) ?></p>
+        <h3 class="product-name"><a href="<?= $pUrl ?>"><?= Helpers::e($p['name']) ?></a></h3>
+        <?php if ($chips): ?><div class="shop-chips sm"><?php foreach ($chips as $ch): ?><span class="<?= $ch['out'] ? 'out' : '' ?>"><?= Helpers::e($ch['t']) ?></span><?php endforeach; ?></div>
+        <?php elseif ($p['description']): ?>
+          <p class="product-desc"><?= Helpers::e(Helpers::excerpt(Shop::plain((string)$p['description']), 70)) ?></p>
         <?php endif; ?>
         <div class="product-footer">
           <span class="product-price"><?= Helpers::price((float)$p['price']) ?></span>
           <?php if ($p['stock'] !== 0 && json_decode($p['variants'] ?? '[]', true)): ?>
-            <a class="btn-add-cart" href="<?=u('/boutique/produit/'.Helpers::e($p['slug']))?>" style="text-decoration:none">Choisir</a>
+            <a class="btn-add-cart" href="<?= $pUrl ?>" style="text-decoration:none">Choisir</a>
           <?php elseif ($p['stock'] !== 0): ?>
             <button class="btn-add-cart"
               onclick="addToCart(<?= (int)$p['id'] ?>, <?= Helpers::js($p['name']) ?>, this)"
-              data-id="<?= $p['id'] ?>"
-              <?= $p['stock'] === 0 ? 'disabled' : '' ?>>
+              data-id="<?= $p['id'] ?>">
               Ajouter
             </button>
           <?php else: ?>
@@ -407,14 +460,15 @@ ob_start();?>
       </div>
     </div>
     <?php endforeach; ?>
-
-    <?php if (empty($products)): ?>
-      <div class="empty-state" style="grid-column:1/-1">
-        <div class="empty-icon"><?=Theme::icon('cart',18)?></div>
-        <p>Aucun produit disponible pour le moment.</p>
-      </div>
-    <?php endif; ?>
   </div>
+  <?php endif; ?>
+
+  <?php if (empty($products)): ?>
+    <div class="empty-state">
+      <div class="empty-icon"><?=Theme::icon('cart',18)?></div>
+      <p>Aucun produit disponible pour le moment.</p>
+    </div>
+  <?php endif; ?>
 
   <?php if ($pager['pages'] > 1): ?>
   <div class="pagination">
@@ -428,7 +482,8 @@ ob_start();?>
 <?php elseif ($action === 'produit' && $param): ?>
 <!-- ═══════════════════════════════════════ FICHE PRODUIT -->
 <?php
-$p = Database::one("SELECT * FROM cc_shop_products WHERE slug = ? AND published = 1", [$param]);
+$shopAdmin = Auth::check() && (Auth::isSuperAdmin() || (class_exists('Perm') && Perm::can('shop')));
+$p = Database::one("SELECT * FROM cc_shop_products WHERE slug = ?" . ($shopAdmin ? '' : ' AND published = 1'), [$param]);
 if (!$p) { http_response_code(404); include CC_ROOT . '/templates/404.php'; exit; }
 $images   = json_decode($p['images'] ?? '[]', true);
 $variants = json_decode($p['variants'] ?? '[]', true);
@@ -470,16 +525,24 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
       <?php endif; ?>
 
       <?php if ($p['description']): ?>
-        <div class="product-description"><?= nl2br(Helpers::e($p['description'])) ?></div>
+        <div class="product-description"><?= Shop::rich((string)$p['description']) ?></div>
       <?php endif; ?>
 
       <?php if (!empty($p['preorder_note'])): ?>
         <div class="pd-preorder"><?= Theme::icon('calendar', 16) ?> <span><strong>Précommande</strong> - <?= Helpers::e($p['preorder_note']) ?></span></div>
       <?php endif; ?>
 
-      <?php $sizeGuide = trim((string)($p['size_guide'] ?? '')) ?: ($variants ? trim((string)Config::get('shop_size_guide', '')) : ''); ?>
-      <?php if ($sizeGuide !== ''): ?>
-        <details class="pd-guide"><summary><?= Theme::icon('info', 15) ?> Guide des tailles</summary><div><?= nl2br(Helpers::e($sizeGuide)) ?></div></details>
+      <?php
+        // Guide du produit (texte et/ou image), sinon guide général si le produit a des tailles
+        $own = trim((string)($p['size_guide'] ?? '')) !== '' || !empty($p['size_guide_img']);
+        $sizeGuide = $own ? trim((string)($p['size_guide'] ?? '')) : ($variants ? trim((string)Config::get('shop_size_guide', '')) : '');
+        $sizeImg   = $own ? (string)($p['size_guide_img'] ?? '') : ($variants ? (string)Config::get('shop_size_guide_img', '') : '');
+      ?>
+      <?php if ($sizeGuide !== '' || $sizeImg !== ''): ?>
+        <details class="pd-guide"><summary><?= Theme::icon('info', 15) ?> Guide des tailles</summary><div>
+          <?php if ($sizeImg !== ''): ?><a href="<?= asset(Helpers::e($sizeImg)) ?>" target="_blank" rel="noopener" class="pd-guide-img"><img src="<?= asset(Helpers::e($sizeImg)) ?>" alt="Guide des tailles" loading="lazy"><small>Agrandir</small></a><?php endif; ?>
+          <?php if ($sizeGuide !== ''): ?><div><?= nl2br(Helpers::e($sizeGuide)) ?></div><?php endif; ?>
+        </div></details>
       <?php endif; ?>
 
       <?php if ($variants): ?>
@@ -538,7 +601,10 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
         </div>
       </div>
 
-      <?php if ($p['stock'] === 0): ?>
+      <?php if (empty($p['published'])): ?>
+        <button class="btn btn-primary btn-add-cart-full" disabled>Brouillon : pas encore en vente</button>
+        <p class="pd-policy">Cet article n'est visible que par vous. Publiez-le dans Admin &gt; Boutique pour le mettre en vente.</p>
+      <?php elseif ($p['stock'] === 0): ?>
         <button class="btn btn-primary btn-add-cart-full" disabled>Épuisé</button>
       <?php else: ?>
       <button class="btn btn-primary btn-add-cart-full" id="add-to-cart-btn"
@@ -968,9 +1034,40 @@ function updateCart(key, qty) {
 .shop-filters{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:2rem}
 .filter-btn{padding:.4rem 1rem;border-radius:99px;border:1.5px solid var(--color-border);font-size:.875rem;font-weight:500;color:var(--color-muted);transition:all .2s;text-decoration:none;display:inline-block}
 .filter-btn:hover,.filter-btn.active{background:var(--color-primary);color:#fff;border-color:var(--color-primary)}
-.products-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1.25rem}
-.product-card{padding:0;overflow:hidden}
-.product-image-link{display:block;position:relative;aspect-ratio:1;overflow:hidden;background:var(--color-surface)}
+.products-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:1.4rem}
+.product-card{padding:0;overflow:hidden;border-radius:18px;border:1px solid var(--color-border);transition:transform .25s,box-shadow .25s;display:flex;flex-direction:column}
+.product-card:hover{transform:translateY(-4px);box-shadow:0 18px 40px -18px rgba(15,23,42,.35)}
+.product-card .product-body{display:flex;flex-direction:column;flex:1}.product-card .product-footer{margin-top:auto;padding-top:.75rem}
+.product-image-link{display:block;position:relative;aspect-ratio:4/5;overflow:hidden;background:var(--color-surface)}
+.product-stock-badge.pre{background:var(--color-primary)}
+/* Vitrine */
+.shop-feat{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:0;border-radius:24px;overflow:hidden;background:#0f172a;color:#fff;text-decoration:none;margin-bottom:1.5rem;box-shadow:0 30px 60px -30px rgba(15,23,42,.6);transition:transform .3s}
+.shop-feat:hover{transform:translateY(-3px)}
+.shop-feat-img{position:relative;min-height:340px;background:#1e293b;overflow:hidden}
+.shop-feat-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .6s}
+.shop-feat:hover .shop-feat-img img{transform:scale(1.04)}
+.shop-feat-body{padding:clamp(1.5rem,4vw,3rem);display:flex;flex-direction:column;justify-content:center;gap:.9rem;background:radial-gradient(circle at 100% 0,color-mix(in srgb,var(--color-primary) 35%,transparent),transparent 60%)}
+.shop-feat-kicker{align-self:flex-start;font-size:.72rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;background:var(--color-primary);padding:.3rem .75rem;border-radius:99px}
+.shop-feat h2{font-family:var(--font-heading);font-size:clamp(2rem,4.5vw,3.4rem);line-height:.95;letter-spacing:.02em;margin:0;text-transform:uppercase}
+.shop-feat p{color:rgba(255,255,255,.75);line-height:1.6;margin:0;font-size:.95rem}
+.shop-feat-foot{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-top:.5rem}
+.shop-feat-price{font-size:2rem;font-weight:800}
+.shop-feat-cta{display:inline-flex;align-items:center;gap:.5rem;background:#fff;color:#0f172a;font-weight:800;padding:.8rem 1.3rem;border-radius:99px}
+.shop-chips{display:flex;flex-wrap:wrap;gap:.35rem}
+.shop-chips span{min-width:2.2rem;text-align:center;padding:.3rem .55rem;border-radius:8px;border:1.5px solid rgba(255,255,255,.35);font-size:.8rem;font-weight:700}
+.shop-chips span.out{opacity:.4;text-decoration:line-through}
+.shop-chips.sm{margin:.2rem 0 .1rem}.shop-chips.sm span{border-color:var(--color-border);color:var(--color-muted);font-size:.72rem;padding:.15rem .45rem;min-width:1.8rem}
+.shop-perks{display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem;margin-bottom:2.25rem}
+.shop-perks>div{display:flex;gap:.75rem;align-items:center;background:var(--color-surface,#fff);border:1px solid var(--color-border);border-radius:14px;padding:.85rem 1rem}
+.shop-perks>div>span{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--color-primary) 12%,transparent);color:var(--color-primary)}
+.shop-perks p{margin:0;display:flex;flex-direction:column;min-width:0}.shop-perks b{font-size:.9rem}.shop-perks small{color:var(--color-muted);font-size:.78rem;overflow-wrap:anywhere}
+.shop-h2{font-family:var(--font-heading);font-size:1.6rem;letter-spacing:.04em;text-transform:uppercase;margin:0 0 1rem}
+@media(max-width:760px){.shop-feat{grid-template-columns:1fr}.shop-feat-img{min-height:0;aspect-ratio:1}.shop-feat-price{font-size:1.6rem}
+  .shop-perks{gap:.5rem}.shop-perks>div{flex-direction:column;text-align:center;padding:.7rem .4rem;gap:.4rem}.shop-perks>div>span{width:34px;height:34px}
+  .shop-perks b{font-size:.74rem;line-height:1.25}.shop-perks small{display:none}
+  .products-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.product-card .product-body{padding:.75rem}
+  .product-name{font-size:.85rem}.product-price{font-size:.95rem}.product-footer{flex-wrap:wrap;gap:.4rem}.btn-add-cart{padding:.35rem .65rem;font-size:.75rem}
+  .shop-chips.sm span{min-width:1.5rem;font-size:.66rem;padding:.1rem .3rem}}
 .product-img{width:100%;height:100%;object-fit:cover;transition:transform .3s}
 .product-card:hover .product-img{transform:scale(1.04)}
 .product-img-placeholder{display:flex;align-items:center;justify-content:center;height:100%;font-size:3rem;color:var(--color-muted)}
@@ -1026,6 +1123,11 @@ function updateCart(key, qty) {
 .pd-guide summary{cursor:pointer;padding:.65rem .9rem;font-weight:600;font-size:.88rem;display:flex;gap:.4rem;align-items:center;list-style:none}
 .pd-guide summary::-webkit-details-marker{display:none}
 .pd-guide>div{padding:0 .9rem .8rem;font-size:.86rem;line-height:1.6;color:var(--color-muted)}
+.pd-guide-img{display:block;margin-bottom:.6rem;text-decoration:none}
+.pd-guide-img img{display:block;max-width:100%;height:auto;border-radius:8px;border:1px solid var(--color-border)}
+.pd-guide-img small{display:block;text-align:right;color:var(--color-primary);font-weight:600;margin-top:.2rem}
+.product-stock-badge.draft{background:#0f172a;color:#fff}
+.shop-draft-note{display:flex;gap:.4rem;align-items:center;font-size:.85rem;background:#f1f5f9;border-radius:10px;padding:.6rem .9rem;margin-bottom:1rem;color:#334155}
 .pd-policy{margin-top:.5rem;font-size:.8rem;color:var(--color-muted)}
 .product-delivery{display:flex;align-items:center;gap:.4rem;margin-top:.85rem;font-size:.85rem;color:var(--color-muted)}
 /* Panier */

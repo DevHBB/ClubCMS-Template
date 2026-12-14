@@ -169,6 +169,7 @@ CREATE TABLE IF NOT EXISTS `cc_shop_products` (
   `price_mode`     enum('ttc','ht') DEFAULT 'ttc',
   `pickup_info`    varchar(255) DEFAULT NULL,
   `size_guide`     text DEFAULT NULL,
+  `size_guide_img` varchar(255) DEFAULT NULL,
   `preorder_note`  varchar(255) DEFAULT NULL,
   `size_stock`     json DEFAULT NULL,
   `created_at`     datetime DEFAULT CURRENT_TIMESTAMP,

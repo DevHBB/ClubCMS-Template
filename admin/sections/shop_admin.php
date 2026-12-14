@@ -1,6 +1,25 @@
 <?php defined('CC_ROOT') || exit; // accès direct interdit
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Auth::verifyCsrf()) { adminFlash('error','CSRF'); Helpers::redirect(u('/admin/shop')); }
 
+// Ouvrir / fermer la boutique au public (l'admin la voit toujours en aperçu)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['shop_open']) || isset($_POST['shop_close']))) {
+    $open = isset($_POST['shop_open']);
+    Database::run("UPDATE cc_modules SET enabled=? WHERE slug='shop'", [$open ? 1 : 0]);
+    adminFlash('success', $open ? 'La boutique est ouverte au public.' : 'La boutique est fermée au public. Vous pouvez toujours la voir en aperçu.');
+    Helpers::redirect(u($open && str_contains((string)($_SERVER['HTTP_REFERER'] ?? ''), 'boutique') ? '/boutique' : '/admin/shop'));
+}
+
+// Image du guide des tailles (produit ou général) : envoi / retrait
+if (!function_exists('shopGuideImg')) { function shopGuideImg(string $field, string $removeField, ?string $current): ?string {
+    if (!empty($_POST[$removeField])) $current = null;
+    if (!empty($_FILES[$field]['tmp_name'])) {
+        $up = Helpers::uploadImage($_FILES[$field], CC_ROOT . '/assets/uploads/shop', 10);
+        if ($up['success']) $current = 'assets/uploads/shop/' . $up['filename'];
+        else adminFlash('error', 'Image du guide : ' . ($up['error'] ?? 'envoi impossible'));
+    }
+    return $current;
+} }
+
 // Sauvegarde produit
 // Suppression article
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_product'])) {
@@ -26,6 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_product'])) {
         'shipping_price'  => (float)($_POST['shipping_price'] ?? 0),
         'pickup_info'     => Helpers::sanitize($_POST['pickup_info'] ?? ''),
         'size_guide'      => mb_substr(trim(strip_tags((string)($_POST['size_guide'] ?? ''))), 0, 3000) ?: null,
+        'size_guide_img'  => shopGuideImg('size_guide_img', 'size_guide_img_rm', $id ? (Database::scalar("SELECT size_guide_img FROM cc_shop_products WHERE id=?", [$id]) ?: null) : null),
         'preorder_note'   => mb_substr(Helpers::sanitize($_POST['preorder_note'] ?? ''), 0, 255) ?: null,
     ];
     // Variants (label + type + options + required)
@@ -127,6 +147,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_delivery_setting
     Config::set('delivery_free_above', (float)($_POST['free_above'] ?? 0), 'shop');
     Config::set('shop_offline_info', mb_substr(trim(strip_tags((string)($_POST['offline_info'] ?? ''))), 0, 600), 'shop');
     Config::set('shop_size_guide', mb_substr(trim(strip_tags((string)($_POST['size_guide_global'] ?? ''))), 0, 5000), 'shop');
+    Config::set('shop_size_guide_img', (string)shopGuideImg('size_guide_img_global', 'size_guide_img_global_rm', Config::get('shop_size_guide_img', '') ?: null), 'shop');
     Config::set('shop_size_confirm', !empty($_POST['size_confirm']) ? '1' : '0', 'shop');
     Config::set('shop_low_stock', (string)max(0, min(99, (int)($_POST['low_stock'] ?? 2))), 'shop');
     Config::set('shop_pending_hours', (string)max(0, min(720, (int)($_POST['pending_hours'] ?? 48))), 'shop');
@@ -274,7 +295,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_order_status']
         }
     }
     adminFlash('success','Commande mise à jour.');
-    Helpers::redirect(u('/admin/shop?tab=orders' . (preg_match('/^[a-z]+$/', $_POST['back_status'] ?? '') ? '&status=' . $_POST['back_status'] : '')));
+    Helpers::redirect(u('/admin/shop?tab=orders' . (preg_match('/^[a-z]+$/', $_POST['back_status'] ?? '') && ($_POST['back_status'] ?? '') !== '' ? '&status=' . $_POST['back_status'] : '')));
 }
 
 // Vérifier un paiement en ligne auprès du prestataire
@@ -438,7 +459,9 @@ try { Database::run("ALTER TABLE cc_shop_categories ADD COLUMN color VARCHAR(7) 
 try { Database::run("ALTER TABLE cc_shop_categories ADD COLUMN icon VARCHAR(10) NOT NULL DEFAULT ''"); } catch(Exception $e) {}
 try { Database::run("ALTER TABLE cc_shop_categories ADD COLUMN `order` INT NOT NULL DEFAULT 0"); } catch(Exception $e) {}
 
-$tab      = $_GET['tab'] ?? 'products';
+// Onglet par défaut : les commandes s'il y en a à traiter, sinon les produits
+$todoOrders = (int)Database::scalar("SELECT COUNT(*) FROM cc_shop_orders WHERE status IN ('pending','paid')");
+$tab      = $_GET['tab'] ?? ($todoOrders ? 'orders' : 'products');
 $editId   = (int)($_GET['edit'] ?? 0);
 $editProd = $editId ? Database::one("SELECT * FROM cc_shop_products WHERE id=?",[$editId]) : null;
 $cats     = Database::all("SELECT * FROM cc_shop_categories ORDER BY name");
@@ -446,12 +469,21 @@ $cats     = Database::all("SELECT * FROM cc_shop_categories ORDER BY name");
 $pageTitle = 'Boutique — Administration';
 ob_start();
 ?>
+<?php $shopOpen = (int)Database::scalar("SELECT enabled FROM cc_modules WHERE slug='shop'") === 1; ?>
 <div class="page-head">
   <h1><?=Theme::icon('cart',16)?> Boutique</h1>
+  <div class="sh-open <?=$shopOpen ? 'on' : 'off'?>">
+    <span class="sh-dot"></span><b><?=$shopOpen ? 'Ouverte au public' : 'Fermée au public'?></b>
+    <a href="<?=u('/boutique')?>" target="_blank" class="btn btn-ghost btn-sm"><?=Theme::icon('eye',15)?> <?=$shopOpen ? 'Voir' : 'Aperçu'?></a>
+    <form method="post"><?=Auth::csrfField()?>
+      <?php if ($shopOpen): ?><button name="shop_close" value="1" class="btn btn-ghost btn-sm" onclick="return confirm('Fermer la boutique au public ? Vous pourrez toujours la voir en aperçu.')">Fermer</button>
+      <?php else: ?><button name="shop_open" value="1" class="btn btn-primary btn-sm">Ouvrir au public</button><?php endif; ?>
+    </form>
+  </div>
   <div style="display:flex;gap:.5rem;flex-wrap:wrap">
     <a href="<?=u('/admin/shop?tab=products')?>"   class="btn <?=$tab==='products'  ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('tag',16)?> Produits</a>
     <a href="<?=u('/admin/shop?tab=categories')?>" class="btn <?=$tab==='categories'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('folder',16)?> Catégories</a>
-    <a href="<?=u('/admin/shop?tab=orders')?>"     class="btn <?=$tab==='orders'    ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('box',16)?> Commandes</a>
+    <a href="<?=u('/admin/shop?tab=orders')?>"     class="btn <?=$tab==='orders'    ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('box',16)?> Commandes<?php if ($todoOrders): ?> <span class="sh-nb"><?=$todoOrders?></span><?php endif; ?></a>
     <a href="<?=u('/admin/shop?tab=promos')?>"     class="btn <?=$tab==='promos'    ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('tag',16)?> Codes promo</a>
     <a href="<?=u('/admin/shop?tab=delivery')?>"   class="btn <?=$tab==='delivery'  ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('settings',16)?> Réglages</a>
   </div>
@@ -542,7 +574,9 @@ ob_start();
           <input type="text" name="preorder_note" maxlength="255" value="<?=Helpers::e($editProd['preorder_note']??'')?>" placeholder="Ex : commande groupée jusqu'au 15 mars, livraison fin avril">
           <small style="color:#94a3b8">Rempli = affiché au client sur la fiche et dans le panier.</small></div>
         <div class="fg"><label>Guide des tailles de ce produit <small style="font-weight:400;color:#94a3b8">(vide = guide général)</small></label>
-          <textarea name="size_guide" rows="3" maxlength="3000" placeholder="Ex : S = 88-96 cm de tour de poitrine, M = 96-104 cm..."><?=Helpers::e($editProd['size_guide']??'')?></textarea></div>
+          <textarea name="size_guide" rows="3" maxlength="3000" placeholder="Écrit : S = 88-96 cm de tour de poitrine, M = 96-104 cm..."><?=Helpers::e($editProd['size_guide']??'')?></textarea>
+          <div class="sh-gimg"><span style="font-size:.8rem;color:#64748b">ou / et une image (tableau du fabricant…) :</span><input type="file" name="size_guide_img" accept="image/*">
+            <?php if (!empty($editProd['size_guide_img'])): ?><img src="<?=asset(Helpers::e($editProd['size_guide_img']))?>" alt=""><label><input type="checkbox" name="size_guide_img_rm" value="1"> Retirer l'image</label><?php endif; ?></div></div>
 
         <!-- Variants -->
         <div class="fg">
@@ -712,15 +746,17 @@ $editCat   = $editCatId ? Database::one("SELECT * FROM cc_shop_categories WHERE 
 
 <?php elseif($tab === 'orders'): ?>
 <?php
-$stF = in_array($_GET['status'] ?? '', ['pending','paid','shipped','cancelled','refunded'], true) ? $_GET['status'] : '';
+// Filtre : « à traiter » par défaut quand il y a des commandes en cours
+$stF = in_array($_GET['status'] ?? '', ['todo','all','pending','paid','shipped','cancelled','refunded'], true) ? $_GET['status'] : ($todoOrders ? 'todo' : 'all');
 $cnt = []; foreach (Database::all("SELECT status, COUNT(*) n FROM cc_shop_orders GROUP BY status") as $r) $cnt[$r['status']] = (int)$r['n'];
+$ordWhere = match ($stF) { 'all' => '', 'todo' => " WHERE o.status IN ('pending','paid')", default => " WHERE o.status=?" };
 $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders o LEFT JOIN cc_users u ON o.user_id=u.id"
-    . ($stF ? " WHERE o.status=?" : '') . " ORDER BY o.created_at DESC LIMIT 200", $stF ? [$stF] : []);
+    . $ordWhere . " ORDER BY o.created_at DESC LIMIT 200", in_array($stF, ['all','todo'], true) ? [] : [$stF]);
 ?>
 <div class="ac">
   <div class="ac-header" style="flex-wrap:wrap;gap:.6rem">
     <h2>Commandes</h2>
-    <a href="<?=u('/admin/shop?tab=orders&export=orders' . ($stF ? '&status=' . $stF : ''))?>" class="btn btn-ghost btn-sm"><?=Theme::icon('upload',15)?> Exporter (tableur)</a>
+    <a href="<?=u('/admin/shop?tab=orders&export=orders' . (!in_array($stF, ['all','todo'], true) ? '&status=' . $stF : ''))?>" class="btn btn-ghost btn-sm"><?=Theme::icon('upload',15)?> Exporter (tableur)</a>
   </div>
   <?php
   // Récap : ce qu'il faut préparer / commander au fournisseur (commandes payées pas encore remises)
@@ -775,8 +811,20 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
     })();
     </script>
   </details>
+  <div class="sh-todo">
+    <a href="<?=u('/admin/shop?tab=orders&status=pending')?>" class="sh-step <?=($cnt['pending'] ?? 0) ? 'hot' : ''?>">
+      <span class="sh-step-n"><?=$cnt['pending'] ?? 0?></span>
+      <span><b>1. En attente de paiement</b><small>Paiement en ligne en cours, ou à régler au club. Argent reçu ? Cliquez « Paiement reçu ».</small></span></a>
+    <a href="<?=u('/admin/shop?tab=orders&status=paid')?>" class="sh-step <?=($cnt['paid'] ?? 0) ? 'hot' : ''?>">
+      <span class="sh-step-n"><?=$cnt['paid'] ?? 0?></span>
+      <span><b>2. Payées, à préparer</b><small>Préparez le colis ou le retrait, puis cliquez « Remise au client » ou « Expédiée ».</small></span></a>
+    <a href="<?=u('/admin/shop?tab=orders&status=shipped')?>" class="sh-step">
+      <span class="sh-step-n"><?=$cnt['shipped'] ?? 0?></span>
+      <span><b>3. Terminées</b><small>Remises ou expédiées. Le client est prévenu par email à chaque étape.</small></span></a>
+  </div>
   <div class="sh-chips">
-    <a href="<?=u('/admin/shop?tab=orders')?>" class="<?=$stF===''?'on':''?>">Toutes <b><?=array_sum($cnt)?></b></a>
+    <a href="<?=u('/admin/shop?tab=orders&status=todo')?>" class="<?=$stF==='todo'?'on':''?>">À traiter <b><?=($cnt['pending'] ?? 0) + ($cnt['paid'] ?? 0)?></b></a>
+    <a href="<?=u('/admin/shop?tab=orders&status=all')?>" class="<?=$stF==='all'?'on':''?>">Toutes <b><?=array_sum($cnt)?></b></a>
     <?php foreach (['pending'=>'En attente','paid'=>'À préparer (payées)','shipped'=>'Expédiées / remises','cancelled'=>'Annulées','refunded'=>'Remboursées'] as $sk=>$sl): ?>
       <a href="<?=u('/admin/shop?tab=orders&status='.$sk)?>" class="<?=$stF===$sk?'on':''?>"><?=$sl?> <b><?=$cnt[$sk] ?? 0?></b></a>
     <?php endforeach; ?>
@@ -784,7 +832,7 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
   <div class="at-wrap"><table class="at">
     <thead><tr><th>#</th><th>Client</th><th>Total</th><th>Paiement</th><th>Statut</th><th>Date</th><th>Actions</th></tr></thead>
     <tbody>
-      <?php if (!$orders): ?><tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:2rem">Aucune commande.</td></tr><?php endif; ?>
+      <?php if (!$orders): ?><tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:2rem"><?=$stF === 'todo' ? 'Rien à traiter pour le moment.' : 'Aucune commande.'?></td></tr><?php endif; ?>
       <?php foreach($orders as $o):
         $addr = json_decode($o['shipping_address']??'{}',true)??[];
         $dlv  = $addr['delivery'] ?? '';
@@ -799,6 +847,13 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
           <form method="post" style="display:inline"><?=Auth::csrfField()?><input type="hidden" name="order_id" value="<?=(int)$o['id']?>"><button type="submit" name="verify_payment" class="btn btn-ghost btn-sm" style="font-size:.72rem;padding:.15rem .45rem;margin-top:.25rem">Vérifier le paiement</button></form>
           <?php endif; ?></td>
         <td>
+          <span class="sh-st sh-st-<?=$o['status']?>"><?=Shop::statusLabel($o['status'], $dlv)?></span>
+          <?php $next = $o['status'] === 'pending' ? ['paid', 'Paiement reçu'] : ($o['status'] === 'paid' ? ['shipped', $dlv === 'shipping' ? 'Expédiée' : 'Remise au client'] : null); ?>
+          <?php if ($next): ?>
+          <form method="post" class="sh-next"><?=Auth::csrfField()?><input type="hidden" name="order_id" value="<?=(int)$o['id']?>"><input type="hidden" name="back_status" value="<?=$stF?>"><input type="hidden" name="new_status" value="<?=$next[0]?>">
+            <button type="submit" name="update_order_status" value="1" class="btn btn-primary btn-sm"><?=Theme::icon('check',14)?> <?=$next[1]?></button></form>
+          <?php endif; ?>
+          <details class="sh-more"><summary>Changer le statut</summary>
           <form method="post" style="display:inline-flex;gap:.35rem;align-items:center">
             <?=Auth::csrfField()?>
             <input type="hidden" name="order_id" value="<?=$o['id']?>">
@@ -809,7 +864,7 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
               <?php endforeach; ?>
             </select>
             <button type="submit" name="update_order_status" class="btn btn-ghost btn-sm" aria-label="Enregistrer le statut"><?=Theme::icon('check',14)?></button>
-          </form>
+          </form></details>
         </td>
         <td style="font-size:.78rem"><?=Helpers::dateFormat($o['created_at'])?></td>
         <td>
@@ -907,7 +962,7 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
 <div class="ac">
   <div class="ac-header"><h2><?=Theme::icon('settings',16)?> Réglages de la boutique</h2></div>
   <div class="ac-body">
-    <form method="post">
+    <form method="post" enctype="multipart/form-data">
       <?=Auth::csrfField()?>
       <p style="color:#64748b;font-size:.875rem;margin-bottom:1.25rem">Ces paramètres s'appliquent à tous les produits qui n'ont pas de réglage spécifique.</p>
       <div class="form-row">
@@ -931,6 +986,10 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
       </div>
       <h3 class="sh-h3">Tailles et échanges</h3>
       <div class="fg"><label>Guide des tailles (affiché sur chaque produit qui a des tailles)</label>
+        <?php $gImg = Config::get('shop_size_guide_img', ''); ?>
+        <div class="sh-gimg" style="margin:0 0 .5rem"><span style="font-size:.8rem;color:#64748b">Une image (tableau des tailles) :</span><input type="file" name="size_guide_img_global" accept="image/*">
+          <?php if ($gImg): ?><img src="<?=asset(Helpers::e($gImg))?>" alt=""><label><input type="checkbox" name="size_guide_img_global_rm" value="1"> Retirer l'image</label><?php endif; ?></div>
+        <span style="font-size:.8rem;color:#64748b">et / ou un texte :</span>
         <textarea name="size_guide_global" rows="5" maxlength="5000" placeholder="Ex :&#10;S : tour de poitrine 88-96 cm&#10;M : 96-104 cm&#10;L : 104-112 cm&#10;Conseil : le maillot taille près du corps, prenez une taille au-dessus en cas de doute."><?=Helpers::e(Config::get('shop_size_guide',''))?></textarea></div>
       <label class="sh-check"><input type="checkbox" name="size_confirm" value="1" <?=Config::get('shop_size_confirm','0')==='1'?'checked':''?>>
         <span><strong>Pas d'échange de taille</strong><small>À la commande, le client coche « J'ai vérifié ma taille » avant de payer.</small></span></label>
@@ -949,6 +1008,20 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
 .sh-grid{display:grid;grid-template-columns:1fr 380px;gap:1.5rem;align-items:start}
 @media(max-width:980px){.sh-grid{grid-template-columns:1fr}}
 .page-head>div{flex-wrap:wrap}
+.sh-nb{background:#ef4444;color:#fff;border-radius:99px;font-size:.7rem;font-weight:800;padding:.05rem .45rem;margin-left:.2rem}
+.sh-todo{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.6rem;padding:1rem}
+.sh-step{display:flex;gap:.75rem;align-items:flex-start;border:1.5px solid #e2e8f0;border-radius:12px;padding:.8rem .9rem;text-decoration:none;color:#0f172a;background:#fff}
+.sh-step:hover{border-color:#94a3b8}.sh-step b{display:block;font-size:.88rem}.sh-step small{display:block;color:#64748b;font-size:.78rem;line-height:1.45;margin-top:.15rem}
+.sh-step-n{min-width:34px;height:34px;border-radius:10px;background:#f1f5f9;display:grid;place-items:center;font-weight:800;font-size:1rem}
+.sh-step.hot{border-color:#fdba74;background:#fff7ed}.sh-step.hot .sh-step-n{background:#f97316;color:#fff}
+.sh-st{display:inline-block;font-size:.74rem;font-weight:700;border-radius:99px;padding:.15rem .6rem;background:#f1f5f9;color:#475569}
+.sh-st-pending{background:#fff7ed;color:#c2410c}.sh-st-paid{background:#eff6ff;color:#1d4ed8}.sh-st-shipped{background:#f0fdf4;color:#15803d}.sh-st-cancelled,.sh-st-refunded{background:#f1f5f9;color:#64748b}
+.sh-next{margin:.35rem 0 0}.sh-more{margin-top:.3rem}.sh-more summary{cursor:pointer;font-size:.72rem;color:#64748b;list-style:none}.sh-more summary::-webkit-details-marker{display:none}.sh-more form{margin-top:.3rem}
+.sh-open{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;border:1.5px solid #e2e8f0;border-radius:12px;padding:.4rem .5rem .4rem .75rem;background:#fff}
+.sh-open form{margin:0}.sh-open b{font-size:.85rem}
+.sh-dot{width:9px;height:9px;border-radius:50%;background:#94a3b8}.sh-open.on .sh-dot{background:#16a34a;box-shadow:0 0 0 3px #dcfce7}.sh-open.off{border-color:#fed7aa;background:#fff7ed}.sh-open.off .sh-dot{background:#f97316}
+.sh-gimg{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-top:.4rem}.sh-gimg img{height:64px;border-radius:8px;border:1px solid #e2e8f0}
+.sh-gimg label{display:flex;gap:.35rem;align-items:center;font-size:.78rem;text-transform:none;font-weight:400}
 .sh-warn{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:10px;padding:.7rem 1rem;margin-bottom:1rem;font-size:.86rem}
 .sh-ss-grid{display:flex;flex-wrap:wrap;gap:.5rem}
 .sh-ss-grid label{display:flex;flex-direction:column;gap:.2rem;width:78px;text-transform:none;font-size:.75rem;font-weight:600}

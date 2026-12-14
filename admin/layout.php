@@ -295,7 +295,7 @@ try {
         if (class_exists('Mailbox')) $admBadges['contact'] += Mailbox::unread(); // + emails non lus de la boîte mail du club
         if (class_exists('Community')) $admBadges['logs'] = Community::openReports(); // discussions signalées par des membres
         $admBadges['gallery'] = (int)Database::scalar("SELECT COUNT(*) FROM cc_gallery_submissions WHERE status='pending'");
-        $admBadges['shop']    = (int)Database::scalar("SELECT COUNT(*) FROM cc_shop_orders WHERE status='pending'");
+        $admBadges['shop']    = (int)Database::scalar("SELECT COUNT(*) FROM cc_shop_orders WHERE status IN ('pending','paid')"); // à traiter : à payer + à préparer
         if (class_exists('Meta')) $admBadges['social'] = Meta::unread();
         if (class_exists('WhatsApp')) $admBadges['whatsapp'] = WhatsApp::unread(); // conversations Messenger / Instagram non lues
     }

@@ -155,6 +155,18 @@ class Helpers {
      * (un fichier « photo.php » déguisé en image ne peut donc pas devenir exécutable).
      * $extra : types supplémentaires acceptés, ex. ['application/pdf'] ou ['image/svg+xml'].
      */
+    /** Module du club correspondant à un lien du menu (« /boutique » -> shop), sinon null */
+    public static function moduleFromUrl(string $url): ?string {
+        $path = strtolower(trim((string)parse_url($url, PHP_URL_PATH), '/'));
+        if (str_contains($path, 'index.php') || $path === '') {
+            parse_str((string)parse_url($url, PHP_URL_QUERY), $q);
+            $path = strtolower(trim((string)($q['route'] ?? $path), '/'));
+        }
+        $first = explode('/', $path)[0] ?? '';
+        return ['forum' => 'forum', 'galerie' => 'gallery', 'planning' => 'planning', 'boutique' => 'shop',
+                'resultats' => 'results', 'videos' => 'videos'][$first] ?? null;
+    }
+
     public static function uploadImage(array $file, string $destDir, int $maxMb = 10, ?array $extra = null): array {
         if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'] ?? '')) {
             return ['success'=>false,'error'=>'Erreur d\'envoi du fichier.'];

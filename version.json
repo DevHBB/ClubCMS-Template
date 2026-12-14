@@ -1,7 +1,12 @@
 {
-  "version": "1.9.6",
+  "version": "1.9.8",
   "released": "2026-12-13",
   "changelog": [
+    "Emails : un seul endroit de réglage (Paramètres > Emails) pour la boîte mail du club, l'envoi des emails du site et l'adresse des alertes ; Contact et L'essentiel renvoient vers ce réglage",
+    "Commandes : étapes « En attente de paiement / À préparer / Terminées », bouton de l'action suivante sur chaque commande, liste « À traiter » par défaut, pastille et tableau de bord menant aux commandes",
+    "Menu : « Page fermée (admins seulement) » pour les pages du club (boutique, forum, galerie…) ; le lien d'une page fermée est caché au public dans le menu et le pied de page",
+    "Boutique : nouvelle vitrine (article à la une, tailles visibles, infos retrait / paiement / soutien, cartes plus belles, 2 colonnes sur téléphone), **gras** possible dans les descriptions",
+    "Boutique : bouton Ouvrir / Fermer au public, aperçu de la boutique fermée et des articles en brouillon pour les administrateurs ; guide des tailles en image et/ou en texte (général ou par produit)",
     "Emails tout en un : la boîte mail reliée (Gmail, Outlook, OVH, Infomaniak, hébergeur) sert à lire les emails reçus ET à envoyer ceux du site ; envoi de secours facultatif ; serveur SMTP séparé rangé en « Avancé »",
     "Emails : envoi de secours par l'hébergeur activable ou non (Paramètres > Emails), prend aussi le relais si le SMTP ne répond pas ; état de l'envoi affiché et bouton « M'envoyer un test »",
     "Messages Instagram / Messenger : liste affichée tout de suite (mise à jour en arrière-plan), plus d'attente de plusieurs minutes quand Meta est lent",

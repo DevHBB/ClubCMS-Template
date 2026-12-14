@@ -180,8 +180,13 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
               ];
           }
       }
+      // Pages du club fermées au public : leur lien est caché (sauf pour les admins qui peuvent les voir)
+      $closedMods = [];
+      try { foreach (Database::all("SELECT slug FROM cc_modules WHERE enabled=0") as $cm) $closedMods[$cm['slug']] = true; } catch (Throwable $e) {}
+      $canSeeClosed = fn($s) => Auth::check() && (Auth::isSuperAdmin() || (class_exists('Perm') && Perm::can(['members' => 'users'][$s] ?? $s)));
       foreach ($navItems as $ni):
         if (!($ni['visible'] ?? 1)) continue;
+        if (($ms = Helpers::moduleFromUrl((string)($ni['url'] ?? ''))) && isset($closedMods[$ms]) && !$canSeeClosed($ms)) continue;
         $niAccess = $ni['access_mode'] ?? ($ni['require_login'] ?? 0 ? 'members' : 'public');
         // 'members' = cacher aux non-connectés | 'teaser'/'public' = toujours visible
         if ($niAccess === 'members' && !Auth::check()) continue;
@@ -285,6 +290,17 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
   </nav>
 </header>
 
+<?php if (!empty($GLOBALS['cc_closed_preview'])): $cp = $GLOBALS['cc_closed_preview']; ?>
+<div class="cc-preview-bar" role="status">
+  <span><?= Theme::icon('eye', 16) ?> <strong>Aperçu :</strong> « <?= Helpers::e($cp['label']) ?> » est fermé au public. Vous le voyez parce que vous êtes administrateur.</span>
+  <?php if ($cp['slug'] === 'shop'): ?>
+  <form method="post" action="<?= u('/admin/shop') ?>"><?= Auth::csrfField() ?><input type="hidden" name="shop_open" value="1"><button type="submit">Ouvrir la boutique au public</button></form>
+  <?php elseif (Auth::isSuperAdmin()): ?><a href="<?= u('/admin/modules') ?>">Ouvrir au public</a><?php endif; ?>
+</div>
+<style>.cc-preview-bar{position:sticky;top:0;z-index:90;display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;justify-content:center;padding:.6rem 1rem;background:#0f172a;color:#fff;font-size:.85rem;text-align:center}
+.cc-preview-bar span{display:inline-flex;gap:.4rem;align-items:center;flex-wrap:wrap;justify-content:center}.cc-preview-bar form{margin:0}
+.cc-preview-bar button,.cc-preview-bar a{background:#fff;color:#0f172a;border:0;border-radius:99px;padding:.35rem .9rem;font:inherit;font-weight:700;cursor:pointer;text-decoration:none}</style>
+<?php endif; ?>
 <main id="main-content"><?= Helpers::hideRegisterLinks(class_exists('Theme') ? Theme::stripEmoji($content ?? '') : ($content ?? '')) ?></main>
 
 <!-- ── FOOTER ── -->
@@ -326,6 +342,7 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
         $fiAccess = $fi['access_mode'] ?? ($fi['require_login']??0 ? 'members' : 'public');
         if ($fiAccess === 'members' && !Auth::check()) continue;
         if (!Helpers::registerOpen() && Helpers::isRegisterUrl($fi['url'] ?? '')) continue;
+        if (($ms = Helpers::moduleFromUrl((string)($fi['url'] ?? ''))) && !empty($closedMods[$ms]) && isset($canSeeClosed) && !$canSeeClosed($ms)) continue;
       ?>
       <a href="<?= u($fi['url']??'#') ?>" class="footer-nav-link"><?= Helpers::e($fi['label']??'') ?></a>
       <?php endforeach; ?>

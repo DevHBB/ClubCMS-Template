@@ -142,6 +142,13 @@ if ($section === 'config') {
             Config::set('helloasso_token_cache', '', 'system');
             if (isset($_POST['paypal_mode']) && !in_array($_POST['paypal_mode'], ['sandbox','live'], true)) $_POST['paypal_mode'] = 'sandbox';
         }
+        if (isset($_POST['notify_emails'])) {
+            $ok = []; $bad = [];
+            foreach (preg_split('/[\s,;]+/', (string)$_POST['notify_emails']) as $em) { $em = strtolower(trim($em)); if ($em === '') continue; if (filter_var($em, FILTER_VALIDATE_EMAIL)) $ok[] = $em; else $bad[] = $em; }
+            if ($bad) { adminFlash('error', 'Adresse incorrecte : ' . implode(', ', $bad)); Helpers::redirect(u('/admin/config?tab=email')); }
+            Config::set('notify_emails', implode(', ', array_unique($ok)), 'notify');
+            unset($_POST['notify_emails']);
+        }
         foreach($_POST as $k => $v) {
             if (in_array($k,$skip) || str_starts_with($k,'_')) continue;
             if (in_array($k, $secretKeys, true) && trim((string)$v) === '') continue;
@@ -278,35 +285,38 @@ if ($section === 'config') {
     </div></form>
 
     <?php elseif($tab==='email'): ?>
-    <?php $accs = Mailbox::accounts(); $siteAcc = Mailer::siteAccount(); $fb = Config::get('mail_fallback', '1') === '1'; $route = Mailer::route(); ?>
-    <form method="post" class="ac"><div class="ac-body"><?=Auth::csrfField()?><input type="hidden" name="group" value="api">
-
-      <div class="ml-state <?=$route !== '' ? 'ok' : 'ko'?>"><?=Theme::icon($route !== '' ? 'check' : 'alert', 18)?>
+    <?php $accs = Mailbox::accounts(); $siteAcc = Mailer::siteAccount(); $fb = Config::get('mail_fallback', '1') === '1'; $route = Mailer::route();
+          $notifyEmails = (string)Config::get('notify_emails', '') ?: (string)Config::get('club_email', ''); ?>
+    <div class="ac"><div class="ac-body">
+      <p class="ml-p" style="margin-bottom:1rem"><b>Tous les réglages des emails sont ici, et seulement ici</b> : la boîte mail du club (pour lire vos emails dans Contact), l'envoi des emails du site, et l'adresse qui reçoit les alertes.</p>
+      <form method="post" class="ml-state <?=$route !== '' ? 'ok' : 'ko'?>"><?=Auth::csrfField()?><?=Theme::icon($route !== '' ? 'check' : 'alert', 18)?>
         <div><b><?=$route !== '' ? 'Les emails du site partent par ' . Helpers::e($route) . '.' : 'Aucun email ne peut partir.'?></b>
         <small>Confirmations d'inscription, réservations, commandes, mots de passe oubliés, newsletter.</small></div>
-        <button type="submit" name="mail_send_test" value="1" formnovalidate class="btn btn-ghost btn-sm"><?=Theme::icon('mail',15)?> M'envoyer un test</button>
-      </div>
+        <button type="submit" name="mail_send_test" value="1" class="btn btn-ghost btn-sm"><?=Theme::icon('mail',15)?> M'envoyer un test</button>
+      </form>
 
-      <h3 class="ml-h"><span>1</span> Votre boîte mail</h3>
-      <p class="ml-p">Reliez la boîte du club (Gmail, Outlook, votre hébergeur…) : vous lisez et répondez aux emails reçus dans <b>Contact</b>, et les emails du site partent de cette adresse. Il suffit de l'adresse et du mot de passe.</p>
+      <h3 class="ml-h" id="boite"><span>1</span> La boîte mail du club</h3>
+      <p class="ml-p">Pour lire et répondre à vos emails dans <b>Contact</b>. Elle sert aussi à envoyer les emails du site.</p>
+      <?php include __DIR__ . '/mailbox_accounts.php'; ?>
+
+    <form method="post"><?=Auth::csrfField()?><input type="hidden" name="group" value="api">
+      <h3 class="ml-h"><span>2</span> Envoi des emails du site</h3>
       <?php if ($accs): ?>
         <?php foreach ($accs as $a): ?>
         <label class="ml-acc"><input type="radio" name="mail_via" value="<?=Helpers::e($a['id'])?>" <?=$siteAcc && $siteAcc['id'] === $a['id'] ? 'checked' : ''?>>
-          <span class="ml-av"><?=Helpers::e(mb_strtoupper(mb_substr($a['email'], 0, 1)))?></span>
-          <span class="ml-acc-t"><b><?=Helpers::e($a['email'])?></b><small>Reçoit les emails<?=$siteAcc && $siteAcc['id'] === $a['id'] ? ' et envoie ceux du site' : ''?></small></span>
-          <a href="<?=u('/admin/contact?tab=mail&edit=' . urlencode($a['id']))?>" class="btn btn-ghost btn-sm">Modifier</a>
-        </label>
+          <span class="ml-acc-t"><b>Par la boîte <?=Helpers::e($a['email'])?></b><small>Les emails du site partent de cette adresse.</small></span></label>
         <?php endforeach; ?>
-        <label class="ml-acc ml-none"><input type="radio" name="mail_via" value="none" <?=!$siteAcc ? 'checked' : ''?>><span class="ml-acc-t"><b>Ne pas envoyer les emails du site par la boîte mail</b><small>Ils partent alors par l'envoi de secours (ou le serveur avancé ci-dessous).</small></span></label>
-        <div class="ml-links"><a href="<?=u('/admin/contact?tab=mail')?>" class="btn btn-primary btn-sm"><?=Theme::icon('mail',15)?> Lire mes emails</a><a href="<?=u('/admin/contact?tab=mail&comptes=1')?>" class="btn btn-ghost btn-sm"><?=Theme::icon('plus',15)?> Relier une autre boîte</a></div>
+        <label class="ml-acc"><input type="radio" name="mail_via" value="none" <?=!$siteAcc ? 'checked' : ''?>><span class="ml-acc-t"><b>Par le serveur de l'hébergeur</b><small>Sans passer par la boîte mail.</small></span></label>
       <?php else: ?>
-        <a href="<?=u('/admin/contact?tab=mail&comptes=1')?>" class="ml-cta"><?=Theme::icon('mail',22)?><span><b>Relier ma boîte mail</b><small>Gmail, Outlook, OVH, Infomaniak ou l'adresse de votre site chez l'hébergeur</small></span><?=Theme::icon('arrow',18)?></a>
+        <p class="ml-p">Pas encore de boîte reliée : les emails partent par le serveur de l'hébergeur (si l'envoi de secours ci-dessous est coché).</p>
       <?php endif; ?>
-
-      <h3 class="ml-h"><span>2</span> Envoi de secours</h3>
       <input type="hidden" name="mail_fallback" value="0">
       <label class="ml-fb"><input type="checkbox" name="mail_fallback" value="1" <?=$fb ? 'checked' : ''?>>
-        <span><b>Envoyer par le serveur de l'hébergeur si besoin</b><small>Sans boîte mail reliée, ou si elle ne répond pas, les emails partent quand même par l'hébergeur du site. Rien à régler.</small></span></label>
+        <span><b>Envoi de secours par l'hébergeur</b><small>Si aucune boîte n'est reliée, ou si elle ne répond pas, les emails partent quand même. Rien à régler.</small></span></label>
+
+      <h3 class="ml-h"><span>3</span> Adresse qui reçoit les alertes</h3>
+      <p class="ml-p">Tous les « Me prévenir » (nouvelle commande, réservation, message de contact…) arrivent à cette adresse. Plusieurs adresses possibles, séparées par une virgule.</p>
+      <input type="text" name="notify_emails" value="<?=Helpers::e($notifyEmails)?>" placeholder="contact@motoclubcabannais.fr" inputmode="email" style="width:100%">
 
       <details class="ml-adv" <?=Config::get('mail_host') ? 'open' : ''?>><summary>Avancé : un autre serveur d'envoi (SMTP)</summary>
         <p class="ml-p">À remplir seulement si les emails du site doivent partir d'un serveur différent de la boîte mail reliée. Laissez vide sinon.</p>
@@ -320,7 +330,7 @@ if ($section === 'config') {
         </div>
       </details>
       <style>
-        .ml-state{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;border-radius:12px;padding:.85rem 1rem;margin-bottom:1.25rem}
+        .ml-state{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;border-radius:12px;padding:.85rem 1rem;margin:0 0 1.25rem}
         .ml-state.ok{background:#f0fdf4;border:1.5px solid #bbf7d0;color:#166534}.ml-state.ko{background:#fef2f2;border:1.5px solid #fecaca;color:#991b1b}
         .ml-state div{display:flex;flex-direction:column;flex:1;min-width:200px}.ml-state small{opacity:.85;font-size:.8rem}
         .ml-h{display:flex;align-items:center;gap:.55rem;font-size:1rem;margin:1.5rem 0 .4rem}
@@ -341,7 +351,8 @@ if ($section === 'config') {
         .ml-adv{margin-top:1.5rem;border-top:1px solid #f1f5f9;padding-top:1rem}.ml-adv summary{cursor:pointer;font-weight:600;color:#475569;font-size:.88rem;margin-bottom:.8rem}
       </style>
       <div style="display:flex;justify-content:flex-end;margin-top:1.25rem"><button type="submit" name="save_config" class="btn btn-primary"><?=Theme::icon('save',16)?> Enregistrer</button></div>
-    </div></form>
+    </form>
+    </div></div>
 
     <?php elseif($tab==='payments'): ?>
     <?php

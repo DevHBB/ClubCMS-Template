@@ -161,10 +161,9 @@ ob_start(); ?>
     <?php $tog('home_news_on', 'Afficher les news sur l\'accueil', 'Les petites nouvelles publiées depuis « Réseaux sociaux ».'); ?>
   </div>
   <div class="ess-card">
-    <div class="ess-h"><span class="ess-ic"><?=Theme::icon('mail', 22)?></span><div><h2>Adresse qui reçoit les emails</h2></div></div>
-    <input type="text" class="ess-mail" id="ess-mail" value="<?=Helpers::e($notifyEmails)?>" placeholder="contact@monclub.fr" inputmode="email">
-    <p class="ess-help"><?=Theme::icon('info', 16)?> Tous les « Me prévenir » arrivent ici. Plusieurs adresses possibles, séparées par une virgule.</p>
-    <?php if (Auth::isSuperAdmin()): ?><a class="ess-more" href="<?=u('/admin/config?tab=email')?>">Réglage de l'envoi des emails (serveur) <?=Theme::icon('arrow', 15)?></a>
+    <div class="ess-h"><span class="ess-ic"><?=Theme::icon('mail', 22)?></span><div><h2>Emails</h2></div></div>
+    <?php $rt = Mailer::route(); ?><p class="ess-help"><?=Theme::icon('info', 16)?> <span>Les alertes « Me prévenir » arrivent à <b><?=Helpers::e($notifyEmails ?: 'aucune adresse')?></b>. Les emails du site partent <?=$rt !== '' ? 'par ' . Helpers::e($rt) : '<b>pas du tout</b> (rien de réglé)'?>.</span></p>
+    <?php if (Auth::isSuperAdmin()): ?><a class="ess-more" href="<?=u('/admin/config?tab=email')?>">Régler les emails (boîte mail, envoi, alertes) <?=Theme::icon('arrow', 15)?></a>
     <a class="ess-more" href="<?=u('/admin/config?tab=automation')?>">Rappels automatiques et sauvegardes <?=Theme::icon('arrow', 15)?></a><?php endif; ?>
   </div>
 </div>
@@ -239,8 +238,7 @@ ob_start(); ?>
   });
   document.querySelectorAll('.ess-yn').forEach(function(y){y.classList.toggle('off',y.textContent.trim()==='Non')});
   document.querySelectorAll('input[name=register_mode]').forEach(function(r){r.addEventListener('change',function(){save('register_mode',r.value)})});
-  var mail=document.getElementById('ess-mail'),last=mail.value;
-  mail.addEventListener('change',function(){save('notify_emails',mail.value,function(j){if(j.ok){mail.value=j.value;last=j.value}})});
+
   document.querySelectorAll('.ess-chip').forEach(function(c){c.addEventListener('click',function(){
     var box=document.getElementById('oauth-'+c.dataset.oauth),open=box.hidden;
     document.querySelectorAll('.ess-oauth').forEach(function(b){b.hidden=true});document.querySelectorAll('.ess-chip').forEach(function(x){x.classList.remove('open')});

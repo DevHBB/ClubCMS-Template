@@ -225,6 +225,29 @@ class Shop
     }
     public const CARRIERS = ['colissimo' => 'Colissimo / La Poste', 'mondialrelay' => 'Mondial Relay', 'chronopost' => 'Chronopost', 'dpd' => 'DPD', 'ups' => 'UPS', 'autre' => 'Autre'];
 
+    /* ── Textes produit : **gras** autorisé dans la description ── */
+
+    /** Texte sans les marques de mise en forme (aperçus) */
+    public static function plain(string $t): string
+    {
+        return trim(preg_replace(['/\*\*(.+?)\*\*/su', '/__(.+?)__/su', '/\s+/u'], ['$1', '$1', ' '], $t));
+    }
+
+    /** Description affichée : texte échappé, **gras** et retours à la ligne */
+    public static function rich(string $t): string
+    {
+        return nl2br(preg_replace('/\*\*(.+?)\*\*/su', '<strong>$1</strong>', Helpers::e($t)));
+    }
+
+    /** Tailles à afficher sur la carte produit : [['t' => 'M', 'out' => false]] */
+    public static function sizeChips(array $p): array
+    {
+        $g = self::sizeGroup($p);
+        if (!$g) return [];
+        $ss = self::sizeStock($p);
+        return array_map(fn($o) => ['t' => trim(preg_replace('/\s*\+\s*\d.*$/u', '', (string)$o)), 'out' => array_key_exists($o, $ss) && $ss[$o] <= 0], $g['options']);
+    }
+
     /** Modes de livraison possibles pour ce panier : ['pickup', 'shipping'] */
     public static function deliveryModes(array $products): array
     {

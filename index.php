@@ -4,7 +4,7 @@
  * Compatible XAMPP : toutes les URLs = index.php?route=xxx
  */
 if (!defined('CC_ROOT'))    define('CC_ROOT', __DIR__);
-if (!defined('CC_VERSION')) define('CC_VERSION', '1.9.6');
+if (!defined('CC_VERSION')) define('CC_VERSION', '1.9.8');
 
 // ── Vérification config + BDD ────────────────────────────────
 if (!file_exists(__DIR__ . '/config/config.php')) {
@@ -126,11 +126,19 @@ if ($route === 'planning/abonnement') Ical::feed();
 function moduleEnabled(string $slug): bool {
     static $mods = null;
     if ($mods === null) {
-        foreach (Database::all("SELECT slug,enabled,require_login FROM cc_modules") as $r)
+        foreach (Database::all("SELECT slug,label,enabled,require_login FROM cc_modules") as $r)
             $mods[$r['slug']] = $r;
     }
     if (!isset($mods[$slug])) return true;
-    if (!$mods[$slug]['enabled']) { http_response_code(404); include CC_ROOT.'/templates/404.php'; exit; }
+    if (!$mods[$slug]['enabled']) {
+        // Module fermé au public : un administrateur qui le gère peut quand même le voir (aperçu avant ouverture)
+        $perm = ['members' => 'users'][$slug] ?? $slug;
+        if (Auth::check() && (Auth::isSuperAdmin() || (class_exists('Perm') && Perm::can($perm)))) {
+            $GLOBALS['cc_closed_preview'] = ['slug' => $slug, 'label' => (string)($mods[$slug]['label'] ?? $slug)];
+            return true;
+        }
+        http_response_code(404); include CC_ROOT.'/templates/404.php'; exit;
+    }
     if ($mods[$slug]['require_login'] && !Auth::check()) { header('Location: '.u('/login')); exit; }
     return true;
 }
