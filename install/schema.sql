@@ -581,13 +581,16 @@ CREATE TABLE IF NOT EXISTS `cc_page_views` (
 CREATE TABLE IF NOT EXISTS `cc_contact_messages` (
   `id`         int(11) NOT NULL AUTO_INCREMENT,
   `name`       varchar(200) NOT NULL,
+  `firstname`  varchar(100) DEFAULT NULL,
   `email`      varchar(200) NOT NULL,
+  `phone`      varchar(30) DEFAULT NULL,
   `subject`    varchar(300) DEFAULT '',
   `message`    text NOT NULL,
   `ip`         varchar(45) DEFAULT '',
   `read_at`    datetime DEFAULT NULL,
   `replied_at` datetime DEFAULT NULL,
   `reply`      text DEFAULT NULL,
+  `replied_by` int(11) DEFAULT NULL,
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

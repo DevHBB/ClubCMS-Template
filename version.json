@@ -1,7 +1,10 @@
 {
-  "version": "1.9.12",
+  "version": "3.9.8",
   "released": "2026-12-14",
   "changelog": [
+    "Contact : champs prénom et téléphone facultatifs dans le formulaire (le téléphone peut être masqué dans Contact > Page contact) ; prénom, nom et téléphone cliquable dans les messages reçus et dans l'email de notification",
+    "Contact : le panel indique quel admin a répondu à un message (« Répondu par … »), sans que ce nom apparaisse dans l'email envoyé",
+    "Contact : sur téléphone, formulaire et coordonnées l'un sous l'autre en pleine largeur (le formulaire était écrasé)",
     "Sécurité boutique : parcours d'achat audité de bout en bout (44 scénarios d'attaque bloqués : prix, quantités, options, codes promo, paiement falsifié, commandes d'autrui, clés secrètes)",
     "Boutique : quantité limitée à 99 par article, essais de codes promo limités par compte, contrôle du montant total renvoyé par HelloAsso",
     "Emails : un email ne peut partir que vers une seule adresse valide ; serveur SMTP avancé limité aux ports de messagerie (25, 465, 587, 2525)",

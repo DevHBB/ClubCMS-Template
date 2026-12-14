@@ -8,7 +8,9 @@ try {
     Database::run("CREATE TABLE IF NOT EXISTS cc_contact_messages (
         id INT AUTO_INCREMENT PRIMARY KEY,
         name VARCHAR(200) NOT NULL,
+        firstname VARCHAR(100) DEFAULT NULL,
         email VARCHAR(200) NOT NULL,
+        phone VARCHAR(30) DEFAULT NULL,
         subject VARCHAR(300) DEFAULT '',
         message TEXT NOT NULL,
         ip VARCHAR(45) DEFAULT '',
@@ -27,6 +29,7 @@ $contactConfig = [
     'subtitle'    => Config::get('contact_subtitle',   'Une question ? N\'hésitez pas à nous écrire.'),
     'show_form'   => Config::get('contact_show_form',  '1'),
     'show_info'   => Config::get('contact_show_info',  '1'),
+    'ask_phone'   => Config::get('contact_ask_phone',  '1'),
     'address'     => Config::get('contact_address',    Config::get('club_address', '')),
     'city'        => Config::get('contact_city',       Config::get('club_city', '')),
     'phone'       => Config::get('contact_phone',      Config::get('club_phone', '')),
@@ -39,12 +42,19 @@ $contactConfig = [
 // Traitement POST
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_contact']) && Auth::verifyCsrf()) {
     $name    = Helpers::sanitize($_POST['name']    ?? '');
+    $first   = mb_substr(trim(Helpers::sanitize($_POST['firstname'] ?? '')), 0, 100); // prénom facultatif
+    $full    = trim($first . ' ' . $name);
     $email   = Helpers::sanitize($_POST['email']   ?? '');
     $subject = Helpers::sanitize($_POST['subject']  ?? '');
     $message = Helpers::sanitize($_POST['message']  ?? '');
+    // Téléphone facultatif : chiffres, espaces, + . - ( ) uniquement
+    $phone   = $contactConfig['ask_phone'] ? trim(preg_replace('/\s+/', ' ', (string)($_POST['phone'] ?? ''))) : '';
 
     if (!$name || !$email || !$message) {
         $error = 'Merci de remplir tous les champs obligatoires.';
+        $fields = $_POST;
+    } elseif ($phone !== '' && (!preg_match('/^\+?[0-9 .()\-]{6,25}$/', $phone) || preg_match_all('/[0-9]/', $phone) < 6)) {
+        $error = 'Numéro de téléphone invalide.';
         $fields = $_POST;
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'Adresse email invalide.';
@@ -59,15 +69,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_contact']) && Au
         // Sauvegarder en BDD
         try {
             Database::run(
-                "INSERT INTO cc_contact_messages (name,email,subject,message,ip) VALUES (?,?,?,?,?)",
-                [$name, $email, $subject, $message, $_SERVER['REMOTE_ADDR'] ?? '']
+                "INSERT INTO cc_contact_messages (name,firstname,email,phone,subject,message,ip) VALUES (?,?,?,?,?,?,?)",
+                [$name, $first !== '' ? $first : null, $email, $phone !== '' ? $phone : null, $subject, $message, $_SERVER['REMOTE_ADDR'] ?? '']
             );
         } catch(Exception $e) {}
 
         // Prévenir les responsables (si activé dans L'essentiel)
         try {
             Notify::admins('admin_contact', 'Nouveau message : ' . $subject,
-                '<p><strong>De :</strong> ' . Notify::e($name) . ' &lt;' . Notify::e($email) . '&gt;</p>'
+                '<p><strong>De :</strong> ' . Notify::e($full) . ' &lt;' . Notify::e($email) . '&gt;</p>'
+                . ($phone !== '' ? '<p><strong>Téléphone :</strong> <a href="tel:' . Notify::e(preg_replace('/[^0-9+]/', '', $phone)) . '">' . Notify::e($phone) . '</a></p>' : '')
                 . '<p><strong>Sujet :</strong> ' . Notify::e($subject) . '</p>'
                 . '<div style="background:#f8fafc;padding:1rem;border-radius:8px;white-space:pre-wrap">' . Notify::e($message) . '</div>',
                 '/admin/contact');
@@ -93,7 +104,7 @@ ob_start();
 </section>
 
 <div class="container" style="max-width:1000px;margin:2rem auto;padding:0 1rem">
-  <div style="display:grid;grid-template-columns:<?=($contactConfig['show_form'] && $contactConfig['show_info']) ? '1fr 380px' : '1fr'?>;gap:2rem;align-items:start">
+  <div class="ct-grid" style="display:grid;grid-template-columns:<?=($contactConfig['show_form'] && $contactConfig['show_info']) ? 'minmax(0,1fr) 380px' : '1fr'?>;gap:2rem;align-items:start">
 
     <?php if($contactConfig['show_form']): ?>
     <!-- ── Formulaire de contact ── -->
@@ -102,7 +113,7 @@ ob_start();
       <div style="background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:12px;padding:1.5rem;text-align:center">
         <div style="font-size:2.5rem;margin-bottom:.5rem"><?=Theme::icon('check',34)?></div>
         <div style="font-weight:700;font-size:1.1rem;color:#166534;margin-bottom:.35rem">Message envoyé !</div>
-        <p style="color:#15803d;font-size:.9rem">Merci <?=Helpers::e($name)?>, nous vous répondrons dans les meilleurs délais.</p>
+        <p style="color:#15803d;font-size:.9rem">Merci <?=Helpers::e($first !== '' ? $first : $name)?>, nous vous répondrons dans les meilleurs délais.</p>
       </div>
       <?php else: ?>
       <?php if($error): ?>
@@ -112,17 +123,32 @@ ob_start();
         <h2 style="font-size:1.1rem;font-weight:700;margin-bottom:1.25rem">Envoyer un message</h2>
         <form method="post">
           <?=Auth::csrfField()?>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:.875rem;margin-bottom:.875rem">
+          <div class="ct-two" style="display:grid;grid-template-columns:1fr 1fr;gap:.875rem;margin-bottom:.875rem">
             <div>
               <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">Votre nom *</label>
-              <input type="text" name="name" value="<?=Helpers::e($fields['name']??'')?>" required
+              <input type="text" name="name" value="<?=Helpers::e($fields['name']??'')?>" required autocomplete="family-name"
                 style="width:100%;border:1.5px solid #e2e8f0;border-radius:8px;padding:.6rem .875rem;font-family:inherit;font-size:.875rem;box-sizing:border-box">
             </div>
             <div>
-              <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">Votre email *</label>
-              <input type="email" name="email" value="<?=Helpers::e($fields['email']??'')?>" required
+              <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">Votre prénom <span style="font-weight:500;text-transform:none;letter-spacing:0">(facultatif)</span></label>
+              <input type="text" name="firstname" value="<?=Helpers::e($fields['firstname']??'')?>" maxlength="100" autocomplete="given-name"
                 style="width:100%;border:1.5px solid #e2e8f0;border-radius:8px;padding:.6rem .875rem;font-family:inherit;font-size:.875rem;box-sizing:border-box">
             </div>
+          </div>
+          <div class="ct-two" style="display:grid;grid-template-columns:<?=$contactConfig['ask_phone'] ? '1fr 1fr' : '1fr'?>;gap:.875rem;margin-bottom:.875rem">
+            <div>
+              <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">Votre email *</label>
+              <input type="email" name="email" value="<?=Helpers::e($fields['email']??'')?>" required autocomplete="email"
+                style="width:100%;border:1.5px solid #e2e8f0;border-radius:8px;padding:.6rem .875rem;font-family:inherit;font-size:.875rem;box-sizing:border-box">
+            </div>
+            <?php if($contactConfig['ask_phone']): ?>
+            <div>
+              <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">Votre téléphone <span style="font-weight:500;text-transform:none;letter-spacing:0">(facultatif)</span></label>
+              <input type="tel" name="phone" value="<?=Helpers::e($fields['phone']??'')?>" maxlength="25" inputmode="tel" autocomplete="tel"
+                placeholder="06 12 34 56 78"
+                style="width:100%;border:1.5px solid #e2e8f0;border-radius:8px;padding:.6rem .875rem;font-family:inherit;font-size:.875rem;box-sizing:border-box">
+            </div>
+            <?php endif; ?>
           </div>
           <div style="margin-bottom:.875rem">
             <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">Sujet</label>
@@ -199,6 +225,11 @@ ob_start();
   <?php endif; ?>
 </div>
 
+<style>
+/* Téléphone : formulaire et coordonnées l'un sous l'autre, champs en pleine largeur */
+@media (max-width: 860px) { .ct-grid { grid-template-columns: 1fr !important; } }
+@media (max-width: 520px) { .ct-two { grid-template-columns: 1fr !important; } }
+</style>
 <?php
 $content = ob_get_clean();
 include CC_ROOT . '/templates/layout.php';

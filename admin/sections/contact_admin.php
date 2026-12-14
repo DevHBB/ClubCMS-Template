@@ -205,6 +205,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mbx_send'])) {
 // ── Réponse par email à un message du formulaire ──────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (int)($_POST['reply_msg'] ?? 0)) {
     $msg = Database::one("SELECT * FROM cc_contact_messages WHERE id=?", [(int)$_POST['reply_msg']]);
+    if ($msg) $msg['name'] = trim(($msg['firstname'] ?? '') . ' ' . $msg['name']); // prénom + nom
     $text = trim((string)($_POST['reply_text'] ?? ''));
     if (!$msg || $text === '' || !filter_var($msg['email'], FILTER_VALIDATE_EMAIL)) { adminFlash('error', 'Écrivez votre réponse.'); Helpers::redirect(u('/admin/contact?tab=messages')); }
     $subject = 'Re: ' . ($msg['subject'] !== '' ? $msg['subject'] : 'Votre message au ' . Config::get('club_name', 'club'));
@@ -220,7 +221,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (int)($_POST['reply_msg'] ?? 0)) {
         } catch (Throwable $e) { $err = $e->getMessage(); }
     } else $ok = Mailer::send($msg['email'], $msg['name'], $subject, $html);
     if ($ok) {
-        Database::run("UPDATE cc_contact_messages SET replied_at=NOW(), reply=?, read_at=COALESCE(read_at, NOW()) WHERE id=?", [mb_substr($text, 0, 10000), (int)$msg['id']]);
+        Database::run("UPDATE cc_contact_messages SET replied_at=NOW(), reply=?, replied_by=?, read_at=COALESCE(read_at, NOW()) WHERE id=?", [mb_substr($text, 0, 10000), Auth::id(), (int)$msg['id']]);
         adminFlash('success', 'Réponse envoyée à ' . $msg['email'] . '.');
     } else adminFlash('error', 'L\'email n\'a pas pu partir' . ($err ? ' : ' . $err : ' (vérifiez la boîte mail reliée ou les réglages d\'envoi).'));
     Helpers::redirect(u('/admin/contact?tab=messages'));
@@ -233,7 +234,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['save_contact']) && Auth
     foreach ($cFields as $cf) {
         Config::set($cf, Helpers::sanitize($_POST[$cf] ?? ''), 'contact');
     }
-    foreach (['contact_show_form','contact_show_info'] as $cb) {
+    foreach (['contact_show_form','contact_show_info','contact_ask_phone'] as $cb) {
         Config::set($cb, isset($_POST[$cb]) ? '1' : '0', 'contact');
     }
     adminFlash('success', 'Page contact sauvegardée.');
@@ -244,7 +245,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['save_contact']) && Auth
 try {
     Database::run("CREATE TABLE IF NOT EXISTS cc_contact_messages (
         id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(200) NOT NULL,
-        email VARCHAR(200) NOT NULL, subject VARCHAR(300) DEFAULT '',
+        firstname VARCHAR(100) DEFAULT NULL, email VARCHAR(200) NOT NULL, phone VARCHAR(30) DEFAULT NULL, subject VARCHAR(300) DEFAULT '',
         message TEXT NOT NULL, ip VARCHAR(45) DEFAULT '',
         read_at DATETIME DEFAULT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
@@ -259,6 +260,7 @@ $cc = [
     'subtitle'  => Config::get('contact_subtitle',  "Une question ? N'hésitez pas à nous écrire."),
     'show_form' => Config::get('contact_show_form', '1'),
     'show_info' => Config::get('contact_show_info', '1'),
+    'ask_phone' => Config::get('contact_ask_phone', '1'),
     'address'   => Config::get('contact_address',   Config::get('club_address','')),
     'city'      => Config::get('contact_city',      Config::get('club_city','')),
     'phone'     => Config::get('contact_phone',     Config::get('club_phone','')),
@@ -421,6 +423,10 @@ html.mbx-noscroll,html.mbx-noscroll body{overflow:hidden}
           <input type="checkbox" name="contact_show_info" value="1" <?=$cc['show_info']?'checked':''?>>
           Afficher les coordonnées
         </label>
+        <label style="display:flex;align-items:center;gap:.5rem;font-size:.875rem;cursor:pointer">
+          <input type="checkbox" name="contact_ask_phone" value="1" <?=$cc['ask_phone']?'checked':''?>>
+          Champ téléphone (facultatif) dans le formulaire
+        </label>
       </div>
     </div>
   </div>
@@ -472,8 +478,9 @@ html.mbx-noscroll,html.mbx-noscroll body{overflow:hidden}
 <?php else: ?>
 <!-- ── Messages reçus ── -->
 <?php
-try { $msgs = Database::all("SELECT * FROM cc_contact_messages ORDER BY created_at DESC LIMIT 100"); }
-catch(Exception $e) { $msgs = []; }
+try { $msgs = Database::all("SELECT m.*, TRIM(CONCAT(IFNULL(u.firstname,''), ' ', IFNULL(u.lastname,''))) AS replied_name FROM cc_contact_messages m LEFT JOIN cc_users u ON u.id = m.replied_by ORDER BY m.created_at DESC LIMIT 100"); }
+catch(Exception $e) { try { $msgs = Database::all("SELECT * FROM cc_contact_messages ORDER BY created_at DESC LIMIT 100"); } catch(Exception $e2) { $msgs = []; } }
+foreach ($msgs as &$mm) $mm['name'] = trim(($mm['firstname'] ?? '') . ' ' . $mm['name']); unset($mm); // prénom + nom
 ?>
 <div style="max-width:800px">
   <?php if(empty($msgs)): ?>
@@ -488,6 +495,9 @@ catch(Exception $e) { $msgs = []; }
       <div>
         <strong><?=Helpers::e($msg['name'])?></strong>
         <span style="color:#64748b;font-size:.82rem;margin-left:.5rem">&lt;<?=Helpers::e($msg['email'])?>&gt;</span>
+        <?php if(!empty($msg['phone'])): ?>
+        <a href="tel:<?=Helpers::e(preg_replace('/[^0-9+]/', '', $msg['phone']))?>" style="color:#1d4ed8;font-size:.82rem;margin-left:.5rem;white-space:nowrap;text-decoration:none"><?=Theme::icon('phone',13)?> <?=Helpers::e($msg['phone'])?></a>
+        <?php endif; ?>
         <?php if(!$msg['read_at']): ?>
         <span style="background:#1d4ed8;color:#fff;border-radius:99px;font-size:.65rem;padding:.1rem .45rem;margin-left:.5rem;font-weight:700">Nouveau</span>
         <?php elseif(!empty($msg['replied_at'])): ?>
@@ -503,7 +513,7 @@ catch(Exception $e) { $msgs = []; }
     <?php endif; ?>
     <div style="font-size:.875rem;color:#374151;line-height:1.6;background:#f8fafc;border-radius:8px;padding:.75rem;white-space:pre-wrap"><?=Helpers::e($msg['message'])?></div>
     <?php if (!empty($msg['replied_at'])): ?>
-    <div style="margin-top:.6rem;font-size:.85rem;border-left:3px solid #16a34a;padding:.3rem .75rem;color:#166534;white-space:pre-wrap"><b>Répondu le <?=Helpers::e(Helpers::dateTimeFormat($msg['replied_at']))?> :</b>
+    <div style="margin-top:.6rem;font-size:.85rem;border-left:3px solid #16a34a;padding:.3rem .75rem;color:#166534;white-space:pre-wrap"><b>Répondu<?=!empty($msg['replied_name']) ? ' par ' . Helpers::e($msg['replied_name']) : ''?> le <?=Helpers::e(Helpers::dateTimeFormat($msg['replied_at']))?> :</b>
 <?=Helpers::e($msg['reply'] ?? '')?></div>
     <?php endif; ?>
     <form method="post" class="ct-reply" hidden style="margin-top:.75rem"><?=Auth::csrfField()?>
