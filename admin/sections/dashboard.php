@@ -181,6 +181,12 @@ $I = fn($n, $s = 18) => Theme::icon($n, $s);
       <a href="<?=u('/admin/logs?tab=reports')?>">Voir les signalements</a></div>
   </div>
   <?php endif; ?>
+  <?php $low = (Perm::can('shop') && class_exists('Shop')) ? Shop::lowStock() : []; if ($low): ?>
+  <div class="db-alert blue"><?=$I('box', 20)?>
+    <div><b>Stock bas : <?=Helpers::e(implode(', ', array_map(fn($l) => $l['name'] . ($l['size'] !== '' ? ' ' . $l['size'] : '') . ' (' . $l['left'] . ')', array_slice($low, 0, 6))))?><?=count($low) > 6 ? '…' : ''?></b>
+      <a href="<?=u('/admin/shop')?>">Voir la boutique</a></div>
+  </div>
+  <?php endif; ?>
   <?php if ($unreadContact > 0 && Perm::can('contact')): ?>
   <div class="db-alert blue"><?=$I('mail', 20)?>
     <div><b><?=$unreadContact?> message<?=$unreadContact > 1 ? 's' : ''?> de contact non lu<?=$unreadContact > 1 ? 's' : ''?></b>

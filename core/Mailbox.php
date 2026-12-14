@@ -9,6 +9,8 @@ class Mailbox
     public const PRESETS = [
         'gmail'   => ['label' => 'Gmail', 'imap_host' => 'imap.gmail.com', 'imap_port' => 993, 'imap_sec' => 'ssl', 'smtp_host' => 'smtp.gmail.com', 'smtp_port' => 465, 'smtp_sec' => 'ssl'],
         'outlook' => ['label' => 'Outlook / Hotmail', 'imap_host' => 'outlook.office365.com', 'imap_port' => 993, 'imap_sec' => 'ssl', 'smtp_host' => 'smtp.office365.com', 'smtp_port' => 587, 'smtp_sec' => 'tls'],
+        'ovh'     => ['label' => 'OVH', 'imap_host' => 'ssl0.ovh.net', 'imap_port' => 993, 'imap_sec' => 'ssl', 'smtp_host' => 'ssl0.ovh.net', 'smtp_port' => 465, 'smtp_sec' => 'ssl'],
+        'infomaniak' => ['label' => 'Infomaniak', 'imap_host' => 'mail.infomaniak.com', 'imap_port' => 993, 'imap_sec' => 'ssl', 'smtp_host' => 'mail.infomaniak.com', 'smtp_port' => 465, 'smtp_sec' => 'ssl'],
         'autre'   => ['label' => 'Mon hébergeur (adresse du site)', 'imap_host' => '', 'imap_port' => 993, 'imap_sec' => 'ssl', 'smtp_host' => '', 'smtp_port' => 465, 'smtp_sec' => 'ssl'],
     ];
     public const MAX_MESSAGE = 30 * 1048576; // 30 Mo par message lu

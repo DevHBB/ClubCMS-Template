@@ -93,7 +93,7 @@ function confirm_action(message, callback) {
 // Les anciens « return confirm('…') » des boutons et formulaires passent par la fenêtre du site
 (function () {
   const RX = /^\s*return\s+confirm\(\s*(['"])((?:\\.|(?!\1)[^\\])*)\1\s*\)\s*;?\s*$/;
-  const msgOf = (code) => { const m = RX.exec(code || ''); return m ? m[2].replace(/\\(.)/g, '$1') : null; };
+  const msgOf = (code) => { const m = RX.exec(code || ''); return m ? m[2].replace(/\\n/g, '\n').replace(/\\(.)/g, '$1') : null; };
   document.addEventListener('submit', (e) => {
     const f = e.target;
     if (!(f instanceof HTMLFormElement)) return;

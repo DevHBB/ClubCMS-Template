@@ -56,6 +56,8 @@ class Scheduler
         try { $b = self::autoBackup(); if ($b) $log[] = 'Sauvegarde : ' . $b; } catch (Throwable $e) { error_log('Sauvegarde auto : ' . $e->getMessage()); }
         // News de l'accueil : publications faites directement sur Facebook / Instagram
         try { if (class_exists('News') && News::importOn()) { $n = News::sync(); if ($n) $log[] = 'News importées : ' . $n; } } catch (Throwable $e) { error_log('News auto : ' . $e->getMessage()); }
+        // Boutique : paiements en ligne abandonnés -> commande annulée, articles remis en vente
+        try { if (class_exists('Shop')) { $x = Shop::expirePending(); if ($x) $log[] = 'Commandes non payées annulées : ' . $x; } } catch (Throwable $e) { error_log('Boutique auto : ' . $e->getMessage()); }
         try { Config::set('sched_last_run', date('Y-m-d H:i:s'), 'system'); } catch (Throwable $e) {}
         return $log;
     }

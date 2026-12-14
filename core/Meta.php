@@ -400,8 +400,15 @@ class Meta
         ];
         $lvl = max(0, min(count($tries) - 1, (int)Config::get('meta_conv_level_' . $plat, 0)));
         $r = null; $err = null;
+        // Chaque essai est limité à 12 s : si Meta traîne, on passe tout de suite à une formule plus légère
         for ($i = $lvl; $i < count($tries) && $r === null; $i++) {
-            try { $r = self::get('/' . self::pageId() . '/conversations', ['platform' => $plat, 'fields' => $tries[$i][0], 'limit' => $tries[$i][1]]); if ($i !== $lvl) Config::set('meta_conv_level_' . $plat, (string)$i, 'social'); }
+            $t0 = microtime(true);
+            try {
+                $r = self::get('/' . self::pageId() . '/conversations', ['platform' => $plat, 'fields' => $tries[$i][0], 'limit' => $tries[$i][1]], '__page', 12);
+                $next = $i;
+                if (microtime(true) - $t0 > 6 && $i < 2) $next = $i + 1; // ça marche mais c'est lent : plus léger la prochaine fois (l'aperçu du dernier message est gardé)
+                if ($next !== $lvl) Config::set('meta_conv_level_' . $plat, (string)$next, 'social');
+            }
             catch (Throwable $e) { $err = $e; }
         }
         if ($r === null) throw $err ?? new RuntimeException('Conversations indisponibles');
@@ -431,14 +438,22 @@ class Meta
         return preg_match('~^https://[a-z0-9.\-]+\.(fbcdn\.net|fbsbx\.com|facebook\.com|cdninstagram\.com|instagram\.com)/~i', $u) ? $u : '';
     }
 
-    public static function thread(string $convId): array
+    public static function thread(string $convId, string $platform = 'messenger'): array
     {
+        $lk = 'meta_thread_level_' . ($platform === 'instagram' ? 'instagram' : 'messenger');
         if (!preg_match('/^[A-Za-z0-9_:\-]+$/', $convId)) return [];
         $r = null; $err = null;
-        foreach (['messages.limit(30){message,from,created_time,sticker,attachments{mime_type,name,file_url,image_data{url,preview_url},video_data{url,preview_url}},shares{link,name}}',
+        $tries = ['messages.limit(30){message,from,created_time,sticker,attachments{mime_type,name,file_url,image_data{url,preview_url},video_data{url,preview_url}},shares{link,name}}',
                   'messages.limit(15){message,from,created_time,attachments{mime_type,image_data{url,preview_url},video_data{url,preview_url}}}',
-                  'messages.limit(20){message,from,created_time}', 'messages.limit(8){message,from,created_time}'] as $f) {
-            try { $r = self::get("/$convId", ['fields' => $f]); break; } catch (Throwable $e) { $err = $e; }
+                  'messages.limit(20){message,from,created_time}', 'messages.limit(8){message,from,created_time}'];
+        // On repart de la formule qui a marché la dernière fois (Instagram refuse souvent la plus complète)
+        $lvl = max(0, min(count($tries) - 1, (int)Config::get($lk, 0)));
+        for ($i = $lvl; $i < count($tries); $i++) {
+            try { $r = self::get("/$convId", ['fields' => $tries[$i]], '__page', 12); if ($i !== $lvl) Config::set($lk, (string)$i, 'social'); break; }
+            catch (Throwable $e) { $err = $e; }
+        }
+        if ($r === null && $lvl > 0) { // la formule retenue ne marche plus : on réessaie depuis la plus complète
+            try { $r = self::get("/$convId", ['fields' => $tries[0]], '__page', 12); Config::set($lk, '0', 'social'); } catch (Throwable $e) { $err = $e; }
         }
         if ($r === null) throw $err;
         $out = [];
@@ -603,11 +618,11 @@ class Meta
     }
 
     // ── Appels à l'API ───────────────────────────────────────────
-    private static function get(string $path, array $q = [], ?string $token = '__page'): array
+    private static function get(string $path, array $q = [], ?string $token = '__page', int $timeout = 60): array
     {
         if ($token === '__page') $token = self::pageToken();
         if ($token) { $q['access_token'] = $token; $q['appsecret_proof'] = hash_hmac('sha256', $token, self::appSecret()); }
-        return self::http('GET', self::GRAPH . $path . '?' . http_build_query($q), null);
+        return self::http('GET', self::GRAPH . $path . '?' . http_build_query($q), null, $timeout);
     }
 
     private static function post(string $path, array $data): array

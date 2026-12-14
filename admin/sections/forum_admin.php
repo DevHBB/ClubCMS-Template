@@ -125,8 +125,11 @@ async function toggleTopic(id, action) {
   const r = await apiPost('<?=CC_BASE?>/index.php?route=api/forum/topic/'+id+'/'+action, {});
   if(r.success) location.reload();
 }
-async function deleteTopic(id) {
-  if(!confirm('Supprimer ce topic ?')) return;
+function deleteTopic(id) {
+  if (window.confirm_action) confirm_action('Supprimer ce topic ?', function(){ doDeleteTopic(id); });
+  else if (confirm('Supprimer ce topic ?')) doDeleteTopic(id);
+}
+async function doDeleteTopic(id) {
   const r = await apiPost('<?=CC_BASE?>/index.php?route=api/forum/topic/'+id, {_method:'DELETE'});
   if(r.success) location.reload();
   else Toast.show(r.error||'Erreur','error');

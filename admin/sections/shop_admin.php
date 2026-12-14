@@ -128,6 +128,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_delivery_setting
     Config::set('shop_offline_info', mb_substr(trim(strip_tags((string)($_POST['offline_info'] ?? ''))), 0, 600), 'shop');
     Config::set('shop_size_guide', mb_substr(trim(strip_tags((string)($_POST['size_guide_global'] ?? ''))), 0, 5000), 'shop');
     Config::set('shop_size_confirm', !empty($_POST['size_confirm']) ? '1' : '0', 'shop');
+    Config::set('shop_low_stock', (string)max(0, min(99, (int)($_POST['low_stock'] ?? 2))), 'shop');
+    Config::set('shop_pending_hours', (string)max(0, min(720, (int)($_POST['pending_hours'] ?? 48))), 'shop');
     Config::set('shop_policy_note', mb_substr(trim(strip_tags((string)($_POST['policy_note'] ?? ''))), 0, 300), 'shop');
     adminFlash('success','Réglages de la boutique sauvegardés.');
     Helpers::redirect(u('/admin/shop?tab=delivery'));
@@ -139,19 +141,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['give_item'])) {
     $gp  = Database::one("SELECT * FROM cc_shop_products WHERE id=?", [(int)($_POST['gift_product'] ?? 0)]);
     $gq  = max(1, min(50, (int)($_POST['gift_qty'] ?? 1)));
     $gv  = mb_substr(Helpers::sanitize($_POST['gift_variant'] ?? ''), 0, 120);
+    $gg  = $gp ? Shop::sizeGroup($gp) : null; $gs = $gp ? Shop::sizeStock($gp) : [];
     if (!$gu || !$gp) {
         adminFlash('error', 'Choisissez le membre et l\'article.');
+    } elseif ($gg && !in_array($gv, $gg['options'], true)) {
+        adminFlash('error', 'Choisissez la ' . mb_strtolower($gg['label']) . '.');
+    } elseif (array_key_exists($gv, $gs) && $gs[$gv] < $gq) {
+        adminFlash('error', 'Plus assez de « ' . $gp['name'] . ' » en ' . $gv . ' (reste ' . $gs[$gv] . ').');
     } elseif ((int)$gp['stock'] !== -1 && (int)$gp['stock'] < $gq) {
         adminFlash('error', 'Stock insuffisant pour « ' . $gp['name'] . ' » (reste ' . (int)$gp['stock'] . ').');
     } else {
         $done = !empty($_POST['gift_done']);
-        $item = ['product_id' => (int)$gp['id'], 'name' => $gp['name'], 'price' => 0, 'qty' => $gq, 'variant' => $gv !== '' ? 'Taille / option: ' . $gv : ''];
+        $item = ['product_id' => (int)$gp['id'], 'name' => $gp['name'], 'price' => 0, 'qty' => $gq, 'variant' => $gv !== '' ? ($gg['label'] ?? 'Taille') . ': ' . $gv : ''];
         $addr = ['firstname' => $gu['firstname'], 'lastname' => $gu['lastname'], 'email' => $gu['email'], 'delivery' => 'pickup',
                  'pickup' => Shop::pickupText([$gp]), 'shipping_fee' => 0];
         $gid = Database::insert("INSERT INTO cc_shop_orders (user_id, status, payment_method, total, items, shipping_address, notes, created_at) VALUES (?,?,?,?,?,?,?,NOW())",
             [(int)$gu['id'], $done ? 'shipped' : 'paid', 'gift', 0, json_encode([$item], JSON_UNESCAPED_UNICODE), json_encode($addr, JSON_UNESCAPED_UNICODE),
              mb_substr(Helpers::sanitize($_POST['gift_note'] ?? ''), 0, 300) ?: 'Offert par le club']);
-        if ((int)$gp['stock'] !== -1) Database::run("UPDATE cc_shop_products SET stock = GREATEST(stock - ?, 0) WHERE id=?", [$gq, (int)$gp['id']]);
+        Shop::takeStock((int)$gp['id'], $gq);
         if ($gv !== '') Shop::moveSizeStock((int)$gp['id'], $gv, -$gq);
         if (class_exists('Community')) Community::notify((int)$gu['id'], 'order', 'Le club vous offre : ' . $gp['name'] . ($gv !== '' ? ' (' . $gv . ')' : '') . '.', '/membre/commandes');
         adminFlash('success', $gp['name'] . ' offert à ' . trim($gu['firstname'] . ' ' . $gu['lastname']) . ' (commande #' . $gid . ').');
@@ -374,13 +381,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
     }
 
     // ── Remettre le stock ─────────────────────────────────────
-    foreach ($items as $it) {
-        if (!empty($it['product_id'])) {
-            try {
-                Database::run("UPDATE cc_shop_products SET stock = stock + ? WHERE id=? AND stock <> -1", [(int)$it['qty'], (int)$it['product_id']]);
-            } catch(Exception $e) {}
-        }
-    }
+    try { Shop::restock($order); } catch (Throwable $e) {}
+    $wasPaid = in_array($order['status'], ['paid','shipped'], true) && $method !== 'gift' && (float)$order['total'] > 0;
 
     // ── Mettre à jour le statut ───────────────────────────────
     $newStatus = $refundResult['status'] === 'paypal_ok' ? 'refunded' : 'cancelled';
@@ -396,30 +398,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
                 . '<td style="padding:.4rem .75rem;text-align:right">' . Helpers::price($it['price'] * $it['qty']) . '</td></tr>';
         }
         $refundNote = '';
-        if ($refundResult['status'] === 'paypal_ok') {
+        if (!$wasPaid) {
+            $refundNote = '<p style="color:#64748b">Aucun paiement n\'avait été reçu pour cette commande : il n\'y a rien à rembourser.</p>';
+        } elseif ($refundResult['status'] === 'paypal_ok') {
             $refundNote = '<p style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:.875rem;color:#166534"><strong>Remboursement ' . ($refundResult['provider'] ?? 'PayPal') . ' effectué automatiquement.</strong> Le montant de <strong>' . $total . ' €</strong> sera recrédité sur votre moyen de paiement sous 3 à 10 jours ouvrés.</p>';
         } else {
             $refundNote = '<p style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:.875rem;color:#9a3412"><strong>Remboursement à traiter manuellement.</strong> Vous recevrez <strong>' . $total . ' €</strong> par ' . ($method === 'paypal' ? 'PayPal' : ($method === 'stripe' || $method === 'helloasso' ? 'remboursement sur votre carte' : 'virement bancaire')) . ' dans les prochains jours.</p>';
         }
         $emailBody = '
-<div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden">
-  <div style="background:var(--color-primary,#1d4ed8);color:#fff;padding:1.5rem;text-align:center">
-    <h1 style="margin:0;font-size:1.25rem">Commande annulée et remboursée</h1>
-  </div>
-  <div style="padding:1.5rem">
+<div>
+  <div>
     <p>Bonjour <strong>' . htmlspecialchars($clientName) . '</strong>,</p>
     <p>Votre commande <strong>#' . $oid . '</strong> a été annulée. Voici le récapitulatif :</p>
     <table style="width:100%;border-collapse:collapse;margin:1rem 0;font-size:.9rem">
       <thead><tr style="background:#f8fafc"><th style="padding:.4rem .75rem;text-align:left">Article</th><th style="padding:.4rem .75rem;text-align:center">Qté</th><th style="padding:.4rem .75rem;text-align:right">Prix</th></tr></thead>
       <tbody>' . $itemsHtml . '</tbody>
-      <tfoot><tr style="font-weight:700;border-top:2px solid #e2e8f0"><td colspan="2" style="padding:.5rem .75rem">Total remboursé</td><td style="padding:.5rem .75rem;text-align:right">' . $total . ' €</td></tr></tfoot>
+      <tfoot><tr style="font-weight:700;border-top:2px solid #e2e8f0"><td colspan="2" style="padding:.5rem .75rem">' . ($wasPaid ? 'Total remboursé' : 'Total') . '</td><td style="padding:.5rem .75rem;text-align:right">' . $total . ' €</td></tr></tfoot>
     </table>
     ' . $refundNote . '
     <p style="color:#64748b;font-size:.875rem;margin-top:1rem">Pour toute question, contactez-nous à <a href="mailto:' . htmlspecialchars(Config::get('club_email','')) . '">' . htmlspecialchars(Config::get('club_email','')) . '</a>.</p>
   </div>
 </div>';
         try {
-            Mailer::send($clientEmail, $clientName, 'Annulation et remboursement — Commande #'.$oid, $emailBody);
+            $ttl = $wasPaid ? 'Commande annulée et remboursée' : 'Commande annulée';
+            Mailer::send($clientEmail, $clientName, $ttl . ' - commande #' . $oid, Mailer::template($ttl, $emailBody));
         } catch(Exception $e) {}
     }
 
@@ -457,6 +459,11 @@ ob_start();
 
 <?php if (trim(strip_tags((string)Config::get('legal_cgv', ''))) === ''): ?>
 <div class="sh-warn"><?=Theme::icon('alert',16)?> Les conditions générales de vente ne sont pas encore rédigées : les clients doivent les accepter pour commander. <a href="<?=u('/admin/legal')?>">Les écrire</a></div>
+<?php endif; ?>
+<?php $lowS = Shop::lowStock(); if ($lowS && in_array($tab, ['products','orders'], true)): ?>
+<div class="sh-warn sh-low"><?=Theme::icon('box',16)?> <strong>Stock bas :</strong>
+  <?php foreach (array_slice($lowS, 0, 12) as $l): ?><a href="<?=u('/admin/shop?tab=products&edit='.$l['id'])?>"><?=Helpers::e($l['name'])?><?=$l['size']!=='' ? ' ' . Helpers::e($l['size']) : ''?> <b><?=$l['left']?></b></a><?php endforeach; ?>
+</div>
 <?php endif; ?>
 <?php if($tab === 'products'): ?>
 <div class="sh-grid">
@@ -739,14 +746,34 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
           <option value="<?=(int)$gm['id']?>"><?=Helpers::e(trim($gm['lastname'].' '.$gm['firstname']))?></option>
         <?php endforeach; ?></select></div>
       <div class="fg" style="margin:0"><label>Article</label><select name="gift_product" required><option value="">Choisir...</option>
-        <?php foreach (Database::all("SELECT id, name, stock FROM cc_shop_products ORDER BY name") as $gp): ?>
-          <option value="<?=(int)$gp['id']?>"><?=Helpers::e($gp['name'])?><?=(int)$gp['stock']!==-1?' (stock '.(int)$gp['stock'].')':''?></option>
+        <?php foreach (Database::all("SELECT id, name, stock, variants, size_stock FROM cc_shop_products ORDER BY name") as $gp):
+          $gg = Shop::sizeGroup($gp); $gs = Shop::sizeStock($gp);
+          $gopts = $gg ? array_map(fn($o) => ['v' => $o, 'l' => $o . (array_key_exists($o, $gs) ? ' (' . $gs[$o] . ' en stock)' : ''), 'out' => array_key_exists($o, $gs) && $gs[$o] <= 0], $gg['options']) : []; ?>
+          <option value="<?=(int)$gp['id']?>" data-sizes="<?=Helpers::e(json_encode($gopts, JSON_UNESCAPED_UNICODE))?>" data-label="<?=Helpers::e($gg['label'] ?? '')?>"><?=Helpers::e($gp['name'])?><?=(int)$gp['stock']!==-1?' (stock '.(int)$gp['stock'].')':''?></option>
         <?php endforeach; ?></select></div>
-      <div class="fg" style="margin:0"><label>Taille / option</label><input type="text" name="gift_variant" maxlength="120" placeholder="Ex : M"></div>
+      <div class="fg" style="margin:0" id="gift-size-box"><label id="gift-size-lbl">Taille</label>
+        <select name="gift_variant" id="gift-size"><option value="">Choisir d'abord l'article</option></select></div>
       <div class="fg" style="margin:0"><label>Quantité</label><input type="number" name="gift_qty" value="1" min="1" max="50"></div>
       <label class="sh-check" style="margin:0"><input type="checkbox" name="gift_done" value="1" checked><span>Déjà remis</span></label>
       <button type="submit" name="give_item" class="btn btn-primary btn-sm"><?=Theme::icon('check',15)?> Enregistrer</button>
     </form>
+    <script>
+    (function(){
+      var p = document.querySelector('select[name=gift_product]'), s = document.getElementById('gift-size'), box = document.getElementById('gift-size-box');
+      if (!p || !s) return;
+      p.addEventListener('change', function(){
+        var o = p.options[p.selectedIndex], list = [];
+        try { list = JSON.parse(o.dataset.sizes || '[]'); } catch(e) {}
+        s.innerHTML = '';
+        box.style.display = list.length ? '' : 'none';
+        document.getElementById('gift-size-lbl').textContent = o.dataset.label || 'Taille';
+        s.required = list.length > 0;
+        if (!list.length) { s.add(new Option('', '')); return; }
+        s.add(new Option('Choisir...', ''));
+        list.forEach(function(x){ var op = new Option(x.l, x.v); op.disabled = !!x.out; s.add(op); });
+      });
+    })();
+    </script>
   </details>
   <div class="sh-chips">
     <a href="<?=u('/admin/shop?tab=orders')?>" class="<?=$stF===''?'on':''?>">Toutes <b><?=array_sum($cnt)?></b></a>
@@ -811,12 +838,12 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
             </div>
           </details>
           <?php if(!in_array($o['status'],['cancelled','refunded'])): ?>
-          <form method="post" style="margin-top:.35rem" onsubmit="return confirm('Annuler et rembourser la commande #<?=$o['id']?> (<?=Helpers::price($o['total'])?>) ?\n\nCette action est irréversible.')">
+          <form method="post" style="margin-top:.35rem" onsubmit="return confirm('<?=in_array($o['status'],['paid','shipped'],true) && $o['payment_method']!=='gift' && (float)$o['total']>0 ? 'Annuler et rembourser' : 'Annuler'?> la commande #<?=$o['id']?> (<?=Helpers::price($o['total'])?>) ?\n\nLe client est prévenu par email. Cette action est irréversible.')">
             <?=Auth::csrfField()?>
             <input type="hidden" name="order_id" value="<?=$o['id']?>">
             <button type="submit" name="refund_order" class="btn btn-sm"
               style="background:#fee2e2;color:#dc2626;border:1.5px solid #fecaca;display:flex;align-items:center;gap:.3rem;white-space:nowrap">
-              <?=Theme::icon('refresh',16)?> Annuler &amp; rembourser
+              <?=Theme::icon('refresh',16)?> <?=in_array($o['status'],['paid','shipped'],true) && $o['payment_method']!=='gift' && (float)$o['total']>0 ? 'Annuler &amp; rembourser' : 'Annuler la commande'?>
             </button>
           </form>
           <?php elseif($o['status']==='refunded'): ?>
@@ -897,6 +924,11 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
         <div class="fg span2"><label>Paiement sur place / virement : instructions affichées au client</label>
           <textarea name="offline_info" rows="3" maxlength="600" placeholder="Ex : chèque à l'ordre du Motoclub Cabannais, espèces au club, ou virement IBAN FR76 ... en indiquant le numéro de commande"><?=Helpers::e(Config::get('shop_offline_info',''))?></textarea></div>
       </div>
+      <h3 class="sh-h3">Stock et commandes</h3>
+      <div class="form-row">
+        <div class="fg"><label>Prévenir quand il reste</label><input type="number" name="low_stock" min="0" max="99" value="<?=Shop::lowThreshold()?>"><small style="color:#94a3b8">article(s) ou moins par taille (0 = jamais)</small></div>
+        <div class="fg"><label>Annuler un paiement en ligne non fini après</label><input type="number" name="pending_hours" min="0" max="720" value="<?=(int)Config::get('shop_pending_hours','48')?>"><small style="color:#94a3b8">heures (0 = jamais). Les articles sont remis en vente et le client prévenu.</small></div>
+      </div>
       <h3 class="sh-h3">Tailles et échanges</h3>
       <div class="fg"><label>Guide des tailles (affiché sur chaque produit qui a des tailles)</label>
         <textarea name="size_guide_global" rows="5" maxlength="5000" placeholder="Ex :&#10;S : tour de poitrine 88-96 cm&#10;M : 96-104 cm&#10;L : 104-112 cm&#10;Conseil : le maillot taille près du corps, prenez une taille au-dessus en cas de doute."><?=Helpers::e(Config::get('shop_size_guide',''))?></textarea></div>
@@ -933,6 +965,8 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
 .sh-gift{padding:.9rem 1rem;border-bottom:1px solid #f1f5f9}
 .sh-gift summary{cursor:pointer;font-weight:700;font-size:.88rem;display:inline-flex;gap:.4rem;align-items:center}
 .sh-gift form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.6rem;margin-top:.75rem;align-items:end}
+.sh-low{background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a}
+.sh-low a{text-decoration:none!important;background:#fff;border:1px solid #bfdbfe;border-radius:99px;padding:.1rem .55rem;font-weight:600}
 .sh-warn a{font-weight:700;color:inherit;text-decoration:underline}
 .sh-chips{display:flex;gap:.4rem;flex-wrap:wrap;padding:.75rem 1rem;border-bottom:1px solid #f1f5f9}
 .sh-chips a{padding:.3rem .75rem;border-radius:99px;border:1.5px solid #e2e8f0;font-size:.8rem;color:#475569;text-decoration:none;font-weight:600}

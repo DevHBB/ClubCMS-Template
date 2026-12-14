@@ -22,26 +22,43 @@ Database::run("CREATE TABLE IF NOT EXISTS `cc_newsletter_campaigns` (
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Auth::verifyCsrf()) { adminFlash('error','CSRF'); Helpers::redirect(u('/admin/newsletter')); }
 
-// Envoyer une campagne
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_campaign'])) {
+// Envoyer une campagne (ou un test à soi-même)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['send_campaign']) || isset($_POST['send_test']))) {
     Auth::require('admin');
     $subject = Helpers::sanitize($_POST['subject'] ?? '');
-    $body    = $_POST['body'] ?? '';
-    if (!$subject) { adminFlash('error','Sujet requis.'); Helpers::redirect(u('/admin/newsletter')); }
-
-    $subscribers = Database::all("SELECT * FROM cc_newsletter_subscribers WHERE active=1");
-    $sent = 0;
-    foreach($subscribers as $sub) {
-        $personalBody = str_replace(
-            ['{firstname}','{club_name}','{unsubscribe_url}'],
-            [Helpers::e($sub['firstname']??''), Config::get('club_name'), CC_URL.'/newsletter/unsubscribe?token='.($sub['token']??'')],
-            $body
-        );
-        Mailer::send($sub['email'], $sub['firstname']??'', $subject, $personalBody);
-        $sent++;
+    $raw     = trim((string)($_POST['body'] ?? ''));
+    if (!$subject || $raw === '') { adminFlash('error','Indiquez l\'objet et le message.'); Helpers::redirect(u('/admin/newsletter')); }
+    // Texte simple : chaque paragraphe devient un bloc ; le HTML éventuel est nettoyé
+    $body = preg_match('/<(p|h[1-6]|div|br|ul|table|img|a)\b/i', $raw)
+        ? Security::cleanHtml($raw)
+        : implode('', array_map(fn($para) => '<p>' . nl2br(htmlspecialchars(trim($para))) . '</p>', preg_split('/\n\s*\n/', str_replace("\r", '', $raw))));
+    $origin = class_exists('Seo') ? Seo::origin() : CC_URL;
+    $build = function (array $sub) use ($body, $subject, $origin) {
+        $unsub = $origin . u('/newsletter/unsubscribe?token=' . rawurlencode((string)($sub['token'] ?? '')));
+        $html = str_replace(['{firstname}','{club_name}','{unsubscribe_url}'],
+            [Helpers::e($sub['firstname'] ?? ''), Helpers::e(Config::get('club_name', '')), Helpers::e($unsub)], $body);
+        if (stripos($body, '{unsubscribe_url}') === false) {
+            $html .= '<p style="margin-top:2rem;font-size:12px;color:#94a3b8">Vous recevez cet email car vous êtes inscrit à la newsletter. <a href="' . Helpers::e($unsub) . '" style="color:#94a3b8">Se désinscrire</a></p>';
+        }
+        return Mailer::template($subject, $html);
+    };
+    if (isset($_POST['send_test'])) {
+        $me = Auth::user();
+        $ok = Mailer::send($me['email'], (string)$me['firstname'], '[Test] ' . $subject, $build(['firstname' => $me['firstname'] ?? '', 'token' => 'test']));
+        adminFlash($ok ? 'success' : 'warning', $ok ? 'Test envoyé à ' . $me['email'] . '.' : 'Le test n\'a pas pu partir : vérifiez l\'envoi des emails dans Paramètres.');
+        $_SESSION['nl_draft'] = ['subject' => $subject, 'body' => $raw];
+        Helpers::redirect(u('/admin/newsletter'));
     }
-    Database::insert("INSERT INTO cc_newsletter_campaigns (subject, body, sent_at, sent_count) VALUES (?,?,NOW(),?)",[$subject,$body,$sent]);
-    adminFlash('success',"Campagne envoyée à {$sent} abonnés."); Helpers::redirect(u('/admin/newsletter'));
+    $subscribers = Database::all("SELECT * FROM cc_newsletter_subscribers WHERE active=1");
+    if (!$subscribers) { adminFlash('error','Personne n\'est encore inscrit à la newsletter : rien n\'a été envoyé.'); $_SESSION['nl_draft'] = ['subject' => $subject, 'body' => $raw]; Helpers::redirect(u('/admin/newsletter')); }
+    @set_time_limit(600);
+    $sent = 0; $fail = 0;
+    foreach ($subscribers as $sub) {
+        Mailer::send($sub['email'], $sub['firstname'] ?? '', $subject, $build($sub)) ? $sent++ : $fail++;
+    }
+    Database::insert("INSERT INTO cc_newsletter_campaigns (subject, body, sent_at, sent_count) VALUES (?,?,NOW(),?)", [$subject, $body, $sent]);
+    adminFlash($fail ? 'warning' : 'success', "Newsletter envoyée à {$sent} abonné" . ($sent > 1 ? 's' : '') . '.' . ($fail ? " {$fail} envoi(s) en échec." : ''));
+    Helpers::redirect(u('/admin/newsletter'));
 }
 
 // Désabonner manuellement
@@ -78,17 +95,19 @@ ob_start();
   <div class="ac-body">
     <form method="post">
       <?=Auth::csrfField()?>
-      <div class="fg"><label>Objet *</label><input type="text" name="subject" placeholder="Ex: Actualités de juin 2025" required></div>
+      <?php $draft = $_SESSION['nl_draft'] ?? []; unset($_SESSION['nl_draft']); $nAct = count(array_filter($subscribers, fn($s) => $s['active'])); ?>
+      <div class="fg"><label>Objet *</label><input type="text" name="subject" value="<?=Helpers::e($draft['subject'] ?? '')?>" placeholder="Ex : Les dates de roulage de janvier" required></div>
       <div class="fg">
-        <label>Corps de l'email (HTML)</label>
-        <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:.5rem .75rem;margin-bottom:.5rem;font-size:.78rem">
-          Variables : <code>{firstname}</code> <code>{club_name}</code> <code>{unsubscribe_url}</code>
-        </div>
-        <textarea name="body" rows="15" style="font-family:monospace;font-size:.82rem" placeholder="<h2>Bonjour {firstname},</h2><p>...</p>"></textarea>
+        <label>Message</label>
+        <textarea name="body" rows="12" placeholder="Bonjour {firstname},&#10;&#10;Écrivez votre message normalement. Laissez une ligne vide entre deux paragraphes.&#10;&#10;À bientôt au club !"><?=Helpers::e($draft['body'] ?? '')?></textarea>
+        <small style="color:#64748b">Écrivez normalement, la mise en page est faite automatiquement. <code>{firstname}</code> = prénom de la personne. Le lien de désinscription est ajouté tout seul.</small>
       </div>
-      <div style="display:flex;align-items:center;justify-content:space-between">
-        <span style="color:#64748b;font-size:.875rem"><?=Theme::icon('upload',16)?> Sera envoyé à <?=count(array_filter($subscribers,fn($s)=>$s['active']))?> abonnés actifs</span>
-        <button type="submit" name="send_campaign" class="btn btn-primary" onclick="return confirm('Envoyer à tous les abonnés actifs ?')"><?=Theme::icon('mail',16)?> Envoyer</button>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap">
+        <span style="color:#64748b;font-size:.875rem"><?=Theme::icon('users',16)?> <?=$nAct ? 'Sera envoyé à ' . $nAct . ' abonné' . ($nAct > 1 ? 's' : '') : 'Personne n\'est encore inscrit'?></span>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+          <button type="submit" name="send_test" value="1" class="btn btn-ghost"><?=Theme::icon('eye',16)?> M'envoyer un test</button>
+          <?php if ($nAct): ?><button type="submit" name="send_campaign" class="btn btn-primary" onclick="return confirm('Envoyer la newsletter à <?=$nAct?> abonné<?=$nAct > 1 ? 's' : ''?> ?')"><?=Theme::icon('mail',16)?> Envoyer</button><?php endif; ?>
+        </div>
       </div>
     </form>
   </div>
@@ -108,7 +127,7 @@ ob_start();
         <td style="font-size:.78rem"><?=Helpers::dateFormat($s['created_at'])?></td>
         <td style="display:flex;gap:.35rem">
           <?php if($s['active']): ?>
-          <form method="post"><<?=Auth::csrfField()?><input type="hidden" name="unsubscribe_id" value="<?=$s['id']?>"><button type="submit" class="btn btn-ghost btn-sm" onclick="return confirm('Désabonner ?')">Désabonner</button></form>
+          <form method="post"><?=Auth::csrfField()?><input type="hidden" name="unsubscribe_id" value="<?=$s['id']?>"><button type="submit" class="btn btn-ghost btn-sm" onclick="return confirm('Désabonner ?')">Désabonner</button></form>
           <?php endif; ?>
           <form method="post"><?=Auth::csrfField()?><input type="hidden" name="delete_sub_id" value="<?=$s['id']?>"><button type="submit" class="btn btn-danger btn-sm" onclick="return confirm('Supprimer ?')"><?=Theme::icon('trash',16)?></button></form>
         </td>

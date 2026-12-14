@@ -502,14 +502,8 @@ ob_start();?>
   ?>
   <?php if ($canExport): $feedUrl = Ical::feedUrl(); $webcal = preg_replace('~^https?://~', 'webcal://', $feedUrl); ?>
   <div class="plan-export-btns">
-    <a href="<?=u('/planning/export/pdf?view='.$view.'&date='.$baseDate->format('Y-m-d'))?>" class="plan-export-btn">
-      <?= Theme::icon('file', 15) ?> PDF <?=($view==='month'||$view==='boutons'?'du mois':($view==='week'?'de la semaine':'- liste'))?>
-    </a>
-    <a href="<?=u('/planning/export/ical?view='.$view.'&date='.$baseDate->format('Y-m-d'))?>" class="plan-export-btn">
-      <?= Theme::icon('download', 15) ?> Fichier agenda (.ics)
-    </a>
     <button type="button" class="plan-export-btn plan-sub-btn" onclick="document.getElementById('plan-sub').classList.add('open')">
-      <?= Theme::icon('calendar', 15) ?> Planning dans mon téléphone
+      <?= Theme::icon('calendar', 15) ?> Ajouter à mon agenda
     </button>
   </div>
   <div class="plan-sub-ov" id="plan-sub" onclick="if(event.target===this)this.classList.remove('open')">
@@ -522,6 +516,11 @@ ob_start();?>
       <a class="plan-sub-opt" href="https://outlook.live.com/calendar/0/addfromweb?url=<?= rawurlencode($feedUrl) ?>&name=<?= rawurlencode('Planning ' . Config::get('club_name', '')) ?>" target="_blank" rel="noopener"><?= Theme::icon('mail', 18) ?><span><b>Outlook</b><small>Hotmail, Office 365</small></span></a>
       <div class="plan-sub-copy"><input type="text" readonly value="<?= Helpers::e($feedUrl) ?>" onclick="this.select()" aria-label="Adresse de l'agenda"><button type="button" onclick="var i=this.previousElementSibling;i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(()=>{this.textContent='Copié'}).catch(()=>{document.execCommand('copy');this.textContent='Copié'})">Copier</button></div>
       <?php if (Auth::check()): ?><small class="plan-sub-note">Ce lien est personnel : ne le partagez pas.</small><?php endif; ?>
+      <div class="plan-sub-dl">
+        <span>Ou télécharger :</span>
+        <a href="<?=u('/planning/export/pdf?view='.$view.'&date='.$baseDate->format('Y-m-d'))?>"><?= Theme::icon('file', 15) ?> PDF <?=($view==='month'||$view==='boutons'?'du mois':($view==='week'?'de la semaine':'de la liste'))?></a>
+        <a href="<?=u('/planning/export/ical?view='.$view.'&date='.$baseDate->format('Y-m-d'))?>"><?= Theme::icon('download', 15) ?> Fichier agenda (.ics)</a>
+      </div>
     </div>
   </div>
   <style>
@@ -540,6 +539,9 @@ ob_start();?>
     .plan-sub-copy{display:flex;gap:.4rem;margin-top:.8rem}
     .plan-sub-copy input{flex:1;min-width:0;font-size:.75rem;padding:.5rem .6rem;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;color:#334155}
     .plan-sub-copy button{border:0;border-radius:10px;background:#0f172a;color:#fff;font-weight:600;padding:.5rem .8rem;cursor:pointer}
+    .plan-sub-dl{display:flex;flex-wrap:wrap;gap:.4rem .6rem;align-items:center;margin-top:1rem;padding-top:.9rem;border-top:1px solid #e2e8f0;font-size:.82rem;color:#64748b}
+    .plan-sub-dl a{display:inline-flex;align-items:center;gap:.35rem;padding:.4rem .7rem;border-radius:99px;background:#f1f5f9;color:#0f172a;text-decoration:none;font-weight:600}
+    .plan-sub-dl a:hover{background:#e2e8f0}
     .plan-sub-note{display:block;margin-top:.5rem;color:#94a3b8;font-size:.75rem}
   </style>
   <?php endif; ?>

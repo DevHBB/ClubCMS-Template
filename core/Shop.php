@@ -128,8 +128,69 @@ class Shop
         $p = Database::one("SELECT size_stock FROM cc_shop_products WHERE id=?", [$pid]);
         $s = self::sizeStock($p ?: []);
         if (!array_key_exists($size, $s)) return;
+        $before = $s[$size];
         $s[$size] = max(0, $s[$size] + $delta);
         Database::run("UPDATE cc_shop_products SET size_stock=? WHERE id=?", [json_encode($s, JSON_UNESCAPED_UNICODE), $pid]);
+        if ($delta < 0) self::stockAlert($pid, $size, $before, $s[$size]);
+    }
+
+    /* ── Stock bas ── */
+
+    public static function lowThreshold(): int { return max(0, (int)Config::get('shop_low_stock', '2')); }
+
+    /** Prévient les responsables quand un stock passe sous le seuil (une seule fois, au passage du seuil) */
+    public static function stockAlert(int $pid, string $size, int $before, int $after): void
+    {
+        $th = self::lowThreshold();
+        if (!$th || $before <= $th || $after > $th || !class_exists('Notify')) return;
+        $name = (string)Database::scalar("SELECT name FROM cc_shop_products WHERE id=?", [$pid]);
+        $what = Notify::e($name) . ($size !== '' ? ' en <strong>' . Notify::e($size) . '</strong>' : '');
+        Notify::admins('admin_stock', ($after ? 'Bientôt épuisé : ' : 'Épuisé : ') . $name . ($size !== '' ? ' (' . $size . ')' : ''),
+            '<p>' . $what . ' : ' . ($after ? 'il n\'en reste que <strong>' . $after . '</strong>.' : '<strong>plus aucun en stock</strong>.') . '</p><p>Pensez à recommander auprès du fournisseur.</p>',
+            '/admin/shop?tab=products&edit=' . $pid);
+    }
+
+    /** Articles et tailles au stock bas : [['id','name','size','left']] */
+    public static function lowStock(): array
+    {
+        $th = self::lowThreshold();
+        if (!$th) return [];
+        $out = [];
+        foreach (Database::all("SELECT id, name, stock, variants, size_stock FROM cc_shop_products WHERE published=1 ORDER BY name") as $p) {
+            $ss = self::sizeStock($p);
+            foreach ($ss as $sz => $n) if ($n <= $th) $out[] = ['id' => (int)$p['id'], 'name' => $p['name'], 'size' => (string)$sz, 'left' => $n];
+            if (!$ss && (int)$p['stock'] !== -1 && (int)$p['stock'] <= $th) $out[] = ['id' => (int)$p['id'], 'name' => $p['name'], 'size' => '', 'left' => (int)$p['stock']];
+        }
+        return $out;
+    }
+
+    /* ── Commandes en ligne jamais payées ── */
+
+    /** Annule les paiements en ligne abandonnés (après vérification auprès du prestataire) et remet en stock */
+    public static function expirePending(): int
+    {
+        $h = (int)Config::get('shop_pending_hours', '48');
+        if ($h <= 0) return 0;
+        $rows = Database::all("SELECT o.*, u.email AS u_email, u.firstname AS u_first FROM cc_shop_orders o LEFT JOIN cc_users u ON u.id=o.user_id
+            WHERE o.status='pending' AND o.payment_method IN ('stripe','paypal','helloasso') AND o.created_at < DATE_SUB(NOW(), INTERVAL ? HOUR)
+            ORDER BY o.id LIMIT 20", [$h]);
+        $n = 0;
+        foreach ($rows as $o) {
+            try { if (class_exists('Payments') && Payments::verify((int)$o['id'])) continue; } catch (Throwable $e) { continue; } // payé finalement
+            if (!Database::run("UPDATE cc_shop_orders SET status='cancelled' WHERE id=? AND status='pending'", [(int)$o['id']])) continue;
+            self::restock($o);
+            $n++;
+            if (class_exists('Community')) Community::orderStatus((int)$o['id'], 'cancelled');
+            $ad = json_decode($o['shipping_address'] ?? '{}', true) ?: [];
+            $to = $o['u_email'] ?: ($ad['email'] ?? '');
+            if ($to && (!class_exists('Notify') || Notify::on('member_order'))) {
+                try {
+                    Mailer::send($to, (string)($o['u_first'] ?: ($ad['firstname'] ?? '')), 'Commande #' . $o['id'] . ' annulée - ' . Config::get('club_name', 'Club'),
+                        Mailer::template('Commande annulée', '<p>Bonjour ' . htmlspecialchars((string)($o['u_first'] ?: ($ad['firstname'] ?? ''))) . ',</p><p>Le paiement de votre commande <strong>#' . (int)$o['id'] . '</strong> (' . Helpers::price((float)$o['total']) . ') n\'a pas été finalisé. La commande a donc été annulée et les articles remis en vente.</p><p>Aucune somme n\'a été prélevée. Vous pouvez repasser commande quand vous le souhaitez.</p>'));
+                } catch (Throwable $e) {}
+            }
+        }
+        return $n;
     }
 
     /* ── Codes promo ── */
@@ -209,6 +270,16 @@ class Shop
             }
         }
         return false;
+    }
+
+    /** Retire du stock global (et prévient si le seuil est franchi) */
+    public static function takeStock(int $pid, int $qty): void
+    {
+        $before = (int)Database::scalar("SELECT stock FROM cc_shop_products WHERE id=?", [$pid]);
+        if ($before === -1) return;
+        Database::run("UPDATE cc_shop_products SET stock = GREATEST(stock - ?, 0) WHERE id=? AND stock <> -1", [$qty, $pid]);
+        $p = Database::one("SELECT size_stock FROM cc_shop_products WHERE id=?", [$pid]);
+        if (!self::sizeStock($p ?: [])) self::stockAlert($pid, '', $before, max(0, $before - $qty)); // tailles suivies : alerte par taille
     }
 
     /** Remet en stock les articles d'une commande (annulation) */

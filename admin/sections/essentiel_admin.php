@@ -147,6 +147,7 @@ ob_start(); ?>
     <?php $tog('notif_member_order', 'Email de confirmation à l\'acheteur', 'Récapitulatif de commande et confirmation de paiement.'); ?>
     <?php $tog('notif_admin_order', 'Me prévenir à chaque commande'); ?>
     <?php $tog('notif_admin_paid', 'Me prévenir quand une commande est payée en ligne'); ?>
+    <?php $tog('notif_admin_stock', 'Me prévenir quand un article ou une taille est presque épuisé'); ?>
     <?php if (Auth::isSuperAdmin()): ?><a class="ess-more" href="<?=u('/admin/config?tab=payments')?>">Moyens de paiement (HelloAsso, Stripe, PayPal) <?=Theme::icon('arrow', 15)?></a><?php endif; ?>
   </div>
 </div>

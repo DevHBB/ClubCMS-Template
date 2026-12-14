@@ -83,6 +83,18 @@ if ($section === 'config') {
         Helpers::redirect(u('/admin/config?tab=registration'));
     }
 
+    // Email de test : vérifie l'envoi avec les réglages actuels
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mail_send_test']) && Auth::verifyCsrf()) {
+        $me = Auth::user();
+        $mode = Mailer::route();
+        if ($mode === '') adminFlash('error', 'Aucun envoi possible : reliez une boîte mail ou activez l\'envoi de secours.');
+        else {
+            $ok = Mailer::send($me['email'], (string)$me['firstname'], 'Email de test - ' . Config::get('club_name', 'Club'),
+                Mailer::template('Email de test', '<p>Bonjour ' . htmlspecialchars((string)$me['firstname']) . ',</p><p>Si vous lisez ceci, les emails du site partent bien.</p><p style="color:#64748b">Mode d\'envoi : ' . htmlspecialchars($mode) . '</p>'));
+            adminFlash($ok ? 'success' : 'error', $ok ? 'Email de test envoyé à ' . $me['email'] . ' par ' . $mode . '. Pensez à regarder les spams.' : 'L\'envoi a échoué par ' . $mode . '. Vérifiez les réglages.');
+        }
+        Helpers::redirect(u('/admin/config?tab=email'));
+    }
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && Auth::verifyCsrf() && isset($_POST['save_config'])) {
         $group = Helpers::sanitize($_POST['group'] ?? 'general');
         $skip  = ['csrf_token','save_config','group'];
@@ -266,28 +278,69 @@ if ($section === 'config') {
     </div></form>
 
     <?php elseif($tab==='email'): ?>
+    <?php $accs = Mailbox::accounts(); $siteAcc = Mailer::siteAccount(); $fb = Config::get('mail_fallback', '1') === '1'; $route = Mailer::route(); ?>
     <form method="post" class="ac"><div class="ac-body"><?=Auth::csrfField()?><input type="hidden" name="group" value="api">
-      <div class="form-row">
-        <div class="fg"><label>Hôte SMTP</label><input type="text" name="mail_host" value="<?=Helpers::e(Config::get('mail_host'))?>"></div>
-        <div class="fg"><label>Port SMTP</label><input type="number" name="mail_port" value="<?=Helpers::e(Config::get('mail_port','587'))?>"></div>
-        <div class="fg"><label>Utilisateur SMTP</label><input type="email" name="mail_user" value="<?=Helpers::e(Config::get('mail_user'))?>"></div>
-        <div class="fg"><label>Mot de passe SMTP</label><input type="password" name="mail_pass" placeholder="(inchangé si vide)"></div>
-        <div class="fg"><label>Email expéditeur</label><input type="email" name="mail_from_email" value="<?=Helpers::e(Config::get('mail_from_email'))?>"></div>
-        <div class="fg"><label>Nom expéditeur</label><input type="text" name="mail_from_name" value="<?=Helpers::e(Config::get('mail_from_name'))?>"></div>
-        <!-- Guide SMTP -->
-        <div style="background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:10px;padding:1rem;margin-bottom:1.25rem">
-          <div style="font-weight:700;font-size:.9rem;color:#0369a1;margin-bottom:.5rem"><?=Theme::icon('mail',16)?> Comment configurer l'envoi d'emails ?</div>
-          <ul style="font-size:.82rem;color:#0c4a6e;line-height:1.8;margin:0;padding-left:1.25rem">
-            <li><strong>Gmail :</strong> hôte <code>smtp.gmail.com</code>, port <code>587</code>, activez "Mots de passe d'application" dans votre compte Google</li>
-            <li><strong>OVH :</strong> hôte <code>ssl0.ovh.net</code>, port <code>465</code> (SSL) ou <code>587</code> (TLS)</li>
-            <li><strong>o2switch :</strong> hôte <code>mail.votredomaine.fr</code>, port <code>587</code></li>
-            <li><strong>Infomaniak :</strong> hôte <code>mail.infomaniak.com</code>, port <code>587</code></li>
-          </ul>
-          <div style="margin-top:.625rem;font-size:.78rem;color:#0369a1"><?=Theme::icon('bulb',16)?> Si les emails n'arrivent pas, vérifiez les spams et que votre hébergeur autorise les connexions SMTP sortantes.</div>
-        </div>
 
+      <div class="ml-state <?=$route !== '' ? 'ok' : 'ko'?>"><?=Theme::icon($route !== '' ? 'check' : 'alert', 18)?>
+        <div><b><?=$route !== '' ? 'Les emails du site partent par ' . Helpers::e($route) . '.' : 'Aucun email ne peut partir.'?></b>
+        <small>Confirmations d'inscription, réservations, commandes, mots de passe oubliés, newsletter.</small></div>
+        <button type="submit" name="mail_send_test" value="1" formnovalidate class="btn btn-ghost btn-sm"><?=Theme::icon('mail',15)?> M'envoyer un test</button>
       </div>
-      <div style="display:flex;justify-content:flex-end"><button type="submit" name="save_config" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button></div>
+
+      <h3 class="ml-h"><span>1</span> Votre boîte mail</h3>
+      <p class="ml-p">Reliez la boîte du club (Gmail, Outlook, votre hébergeur…) : vous lisez et répondez aux emails reçus dans <b>Contact</b>, et les emails du site partent de cette adresse. Il suffit de l'adresse et du mot de passe.</p>
+      <?php if ($accs): ?>
+        <?php foreach ($accs as $a): ?>
+        <label class="ml-acc"><input type="radio" name="mail_via" value="<?=Helpers::e($a['id'])?>" <?=$siteAcc && $siteAcc['id'] === $a['id'] ? 'checked' : ''?>>
+          <span class="ml-av"><?=Helpers::e(mb_strtoupper(mb_substr($a['email'], 0, 1)))?></span>
+          <span class="ml-acc-t"><b><?=Helpers::e($a['email'])?></b><small>Reçoit les emails<?=$siteAcc && $siteAcc['id'] === $a['id'] ? ' et envoie ceux du site' : ''?></small></span>
+          <a href="<?=u('/admin/contact?tab=mail&edit=' . urlencode($a['id']))?>" class="btn btn-ghost btn-sm">Modifier</a>
+        </label>
+        <?php endforeach; ?>
+        <label class="ml-acc ml-none"><input type="radio" name="mail_via" value="none" <?=!$siteAcc ? 'checked' : ''?>><span class="ml-acc-t"><b>Ne pas envoyer les emails du site par la boîte mail</b><small>Ils partent alors par l'envoi de secours (ou le serveur avancé ci-dessous).</small></span></label>
+        <div class="ml-links"><a href="<?=u('/admin/contact?tab=mail')?>" class="btn btn-primary btn-sm"><?=Theme::icon('mail',15)?> Lire mes emails</a><a href="<?=u('/admin/contact?tab=mail&comptes=1')?>" class="btn btn-ghost btn-sm"><?=Theme::icon('plus',15)?> Relier une autre boîte</a></div>
+      <?php else: ?>
+        <a href="<?=u('/admin/contact?tab=mail&comptes=1')?>" class="ml-cta"><?=Theme::icon('mail',22)?><span><b>Relier ma boîte mail</b><small>Gmail, Outlook, OVH, Infomaniak ou l'adresse de votre site chez l'hébergeur</small></span><?=Theme::icon('arrow',18)?></a>
+      <?php endif; ?>
+
+      <h3 class="ml-h"><span>2</span> Envoi de secours</h3>
+      <input type="hidden" name="mail_fallback" value="0">
+      <label class="ml-fb"><input type="checkbox" name="mail_fallback" value="1" <?=$fb ? 'checked' : ''?>>
+        <span><b>Envoyer par le serveur de l'hébergeur si besoin</b><small>Sans boîte mail reliée, ou si elle ne répond pas, les emails partent quand même par l'hébergeur du site. Rien à régler.</small></span></label>
+
+      <details class="ml-adv" <?=Config::get('mail_host') ? 'open' : ''?>><summary>Avancé : un autre serveur d'envoi (SMTP)</summary>
+        <p class="ml-p">À remplir seulement si les emails du site doivent partir d'un serveur différent de la boîte mail reliée. Laissez vide sinon.</p>
+        <div class="form-row">
+          <div class="fg"><label>Serveur SMTP</label><input type="text" name="mail_host" value="<?=Helpers::e(Config::get('mail_host'))?>" placeholder="Vide = boîte mail reliée"></div>
+          <div class="fg"><label>Port</label><input type="number" name="mail_port" value="<?=Helpers::e(Config::get('mail_port','587'))?>"></div>
+          <div class="fg"><label>Identifiant</label><input type="email" name="mail_user" value="<?=Helpers::e(Config::get('mail_user'))?>"></div>
+          <div class="fg"><label>Mot de passe</label><input type="password" name="mail_pass" placeholder="(inchangé si vide)"></div>
+          <div class="fg"><label>Adresse d'envoi</label><input type="email" name="mail_from_email" value="<?=Helpers::e(Config::get('mail_from_email'))?>"></div>
+          <div class="fg"><label>Nom affiché</label><input type="text" name="mail_from_name" value="<?=Helpers::e(Config::get('mail_from_name'))?>" placeholder="<?=Helpers::e(Config::get('club_name',''))?>"></div>
+        </div>
+      </details>
+      <style>
+        .ml-state{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;border-radius:12px;padding:.85rem 1rem;margin-bottom:1.25rem}
+        .ml-state.ok{background:#f0fdf4;border:1.5px solid #bbf7d0;color:#166534}.ml-state.ko{background:#fef2f2;border:1.5px solid #fecaca;color:#991b1b}
+        .ml-state div{display:flex;flex-direction:column;flex:1;min-width:200px}.ml-state small{opacity:.85;font-size:.8rem}
+        .ml-h{display:flex;align-items:center;gap:.55rem;font-size:1rem;margin:1.5rem 0 .4rem}
+        .ml-h span{width:24px;height:24px;border-radius:50%;background:#0f172a;color:#fff;display:grid;place-items:center;font-size:.78rem}
+        .ml-p{color:#64748b;font-size:.85rem;margin:0 0 .9rem;line-height:1.5}
+        .ml-acc{display:flex;align-items:center;gap:.7rem;border:1.5px solid #e2e8f0;border-radius:12px;padding:.7rem .85rem;margin-bottom:.5rem;cursor:pointer;text-transform:none;letter-spacing:normal;font-weight:400}
+        .ml-acc:has(input:checked){border-color:var(--color-primary,#e3122d);background:#fff7f7}
+        .ml-acc input{width:18px;height:18px;flex:none}
+        .ml-av{width:34px;height:34px;border-radius:50%;background:#0f172a;color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
+        .ml-acc-t{display:flex;flex-direction:column;flex:1;min-width:0}.ml-acc-t b{overflow-wrap:anywhere}.ml-acc-t small{color:#64748b;font-size:.8rem}
+        .ml-none .ml-acc-t b{font-weight:600}
+        .ml-links{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}
+        .ml-cta{display:flex;align-items:center;gap:.8rem;border:2px dashed #cbd5e1;border-radius:14px;padding:1rem 1.1rem;text-decoration:none;color:#0f172a}
+        .ml-cta:hover{border-color:var(--color-primary,#e3122d)}.ml-cta>svg:first-child{color:var(--color-primary,#e3122d)}
+        .ml-cta span{display:flex;flex-direction:column;flex:1}.ml-cta small{color:#64748b;font-size:.82rem}
+        .ml-fb{display:flex;gap:.65rem;align-items:flex-start;cursor:pointer;text-transform:none;letter-spacing:normal;font-weight:400}
+        .ml-fb input{width:18px;height:18px;flex:none;margin-top:.15rem}.ml-fb span{display:flex;flex-direction:column}.ml-fb small{color:#64748b;font-size:.8rem}
+        .ml-adv{margin-top:1.5rem;border-top:1px solid #f1f5f9;padding-top:1rem}.ml-adv summary{cursor:pointer;font-weight:600;color:#475569;font-size:.88rem;margin-bottom:.8rem}
+      </style>
+      <div style="display:flex;justify-content:flex-end;margin-top:1.25rem"><button type="submit" name="save_config" class="btn btn-primary"><?=Theme::icon('save',16)?> Enregistrer</button></div>
     </div></form>
 
     <?php elseif($tab==='payments'): ?>

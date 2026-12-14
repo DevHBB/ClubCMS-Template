@@ -1,7 +1,13 @@
 {
-  "version": "1.9.2",
+  "version": "1.9.6",
   "released": "2026-12-13",
   "changelog": [
+    "Emails tout en un : la boîte mail reliée (Gmail, Outlook, OVH, Infomaniak, hébergeur) sert à lire les emails reçus ET à envoyer ceux du site ; envoi de secours facultatif ; serveur SMTP séparé rangé en « Avancé »",
+    "Emails : envoi de secours par l'hébergeur activable ou non (Paramètres > Emails), prend aussi le relais si le SMTP ne répond pas ; état de l'envoi affiché et bouton « M'envoyer un test »",
+    "Messages Instagram / Messenger : liste affichée tout de suite (mise à jour en arrière-plan), plus d'attente de plusieurs minutes quand Meta est lent",
+    "Emails sans SMTP : accents corrects dans l'objet, expéditeur au nom du club et à l'adresse du site ; newsletter simplifiée (texte normal, « M'envoyer un test », lien de désinscription automatique)",
+    "Espace membre : accueil avec prochain rendez-vous, dernière commande, licence et messages ; planning : un seul bouton « Ajouter à mon agenda »",
+    "Boutique : paiements en ligne abandonnés annulés automatiquement (48 h par défaut, articles remis en vente, client prévenu), alerte de stock bas (bandeau, tableau de bord, email), tailles en liste pour « offrir un article », emails d'annulation justes (remboursé ou non) ; espace membre : marges sur téléphone corrigées",
     "Boutique : stock par taille (taille épuisée barrée, « 2 restants »), codes promo (en % ou en €, achat minimum, nombre d'utilisations, date limite), numéro de suivi du colis avec lien transporteur envoyé au client",
     "Boutique : guide des tailles (général ou par produit), case « j'ai vérifié ma taille » si pas d'échange de taille, précommande avec délai affiché, options payantes (ex. « XXL +3 », « Flocage +5 »)",
     "Boutique : choix retrait au club ou envoi à la commande, frais d'envoi ajoutés au total et sur la facture, téléphone et message pour le club, acceptation des CGV obligatoire",

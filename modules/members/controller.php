@@ -333,44 +333,54 @@ ob_start();
       <!-- TABLEAU DE BORD -->
       <h2 class="page-heading">Bonjour <?= Helpers::e($user['firstname'] ?? 'Membre') ?></h2>
 
-      <div class="dashboard-stats">
-        <?php
-        $nbCommandes   = Database::scalar("SELECT COUNT(*) FROM cc_shop_orders WHERE user_id = ?", [$user['id']]);
-        $nbReservations= Database::scalar("SELECT COUNT(*) FROM cc_planning_bookings WHERE user_id = ? AND status='confirmed'", [$user['id']]);
-        $nbTopics      = Database::scalar("SELECT COUNT(*) FROM cc_forum_topics WHERE user_id = ?", [$user['id']]);
-        ?>
-        <div class="stat-card">
-          <div class="stat-icon"><?=Theme::icon('box',18)?></div>
-          <div class="stat-value"><?= $nbCommandes ?></div>
-          <div class="stat-label">Commande<?= $nbCommandes > 1 ? 's' : '' ?></div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon"><?=Theme::icon('calendar',18)?></div>
-          <div class="stat-value"><?= $nbReservations ?></div>
-          <div class="stat-label">Réservation<?= $nbReservations > 1 ? 's' : '' ?></div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon"><?=Theme::icon('chat',18)?></div>
-          <div class="stat-value"><?= $nbTopics ?></div>
-          <div class="stat-label">Topic<?= $nbTopics > 1 ? 's' : '' ?> forum</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon"><?=Theme::icon('card',18)?></div>
-          <div class="stat-value"><?= match($user['license_status']) {
-            'valid'    => Theme::icon('check', 26),
-            'pending'  => Theme::icon('clock', 26),
-            'expired'  => Theme::icon('close', 26),
-            'rejected' => Theme::icon('ban', 26),
-            default    => '—'
-          } ?></div>
-          <div class="stat-label">Licence</div>
-        </div>
+      <?php
+      // Tableau de bord : ce qui est utile tout de suite (prochain roulage, dernière commande, licence, messages)
+      $nextRes = Database::one("SELECT s.title, s.date_start FROM cc_planning_bookings b JOIN cc_planning_slots s ON b.slot_id=s.id
+          WHERE b.user_id=? AND s.date_start >= NOW() AND b.status IN ('confirmed','pending') ORDER BY s.date_start ASC LIMIT 1", [$user['id']]);
+      $lastOrd = Database::one("SELECT id, status, total, created_at, shipping_address FROM cc_shop_orders WHERE user_id=? ORDER BY created_at DESC LIMIT 1", [$user['id']]);
+      $licSt   = (string)($user['license_status'] ?? '');
+      $licExp  = !empty($user['license_expiry']) ? strtotime($user['license_expiry']) : 0;
+      $unreadM = Community::enabled() ? (int)$cc['pm'] : 0;
+      ?>
+      <div class="dash-cards">
+        <a class="dash-card" href="<?= u($nextRes ? '/membre/reservations' : '/planning') ?>">
+          <span class="dc-ic"><?= Theme::icon('calendar', 20) ?></span>
+          <span class="dc-t">Prochain rendez-vous</span>
+          <?php if ($nextRes): ?>
+            <b><?= Helpers::e($nextRes['title']) ?></b><small><?= Helpers::dateTimeFormat($nextRes['date_start']) ?></small>
+          <?php else: ?>
+            <b>Aucune réservation</b><small class="dc-go">Voir le planning →</small>
+          <?php endif; ?>
+        </a>
+        <a class="dash-card" href="<?= u('/membre/commandes') ?>">
+          <span class="dc-ic"><?= Theme::icon('box', 20) ?></span>
+          <span class="dc-t">Ma dernière commande</span>
+          <?php if ($lastOrd): ?>
+            <b>#<?= (int)$lastOrd['id'] ?> - <?= Helpers::e(Shop::statusLabel($lastOrd['status'], (json_decode($lastOrd['shipping_address'] ?? '{}', true) ?: [])['delivery'] ?? '')) ?></b>
+            <small><?= Helpers::price((float)$lastOrd['total']) ?> · <?= Helpers::dateFormat($lastOrd['created_at']) ?></small>
+          <?php else: ?>
+            <b>Aucune commande</b><small class="dc-go">Voir la boutique →</small>
+          <?php endif; ?>
+        </a>
+        <a class="dash-card<?= $licSt === 'expired' || $licSt === 'rejected' || ($licSt === 'valid' && $licExp && $licExp < time() + 30 * 86400) ? ' warn' : '' ?>" href="<?= u('/membre/licence') ?>">
+          <span class="dc-ic"><?= Theme::icon('card', 20) ?></span>
+          <span class="dc-t">Ma licence</span>
+          <b><?= match ($licSt) { 'valid' => 'Valide', 'pending' => 'En cours de vérification', 'expired' => 'Expirée', 'rejected' => 'Refusée', default => 'Non renseignée' } ?></b>
+          <small><?= $licSt === 'valid' && $licExp ? 'Jusqu\'au ' . date('d/m/Y', $licExp) : ($licSt === '' || $licSt === 'rejected' || $licSt === 'expired' ? 'L\'ajouter →' : '') ?></small>
+        </a>
+        <?php if (Community::enabled()): ?>
+        <a class="dash-card<?= $unreadM ? ' hot' : '' ?>" href="<?= u('/membre/messages') ?>">
+          <span class="dc-ic"><?= Theme::icon('chat', 20) ?></span>
+          <span class="dc-t">Messages</span>
+          <b><?= $unreadM ? $unreadM . ' non lu' . ($unreadM > 1 ? 's' : '') : 'Rien de nouveau' ?></b>
+          <small class="dc-go">Ouvrir →</small>
+        </a>
+        <?php endif; ?>
       </div>
 
       <?php if ($completion < 100): ?>
       <div class="alert alert-info" style="margin-top:1.5rem">
-        Votre profil est complété à <strong><?= $completion ?>%</strong>.
-        <a href="<?=u('/membre/profil')?>">Compléter mon profil →</a>
+        <span>Votre profil est complété à <strong><?= $completion ?>%</strong>. <a href="<?=u('/membre/profil')?>" style="white-space:nowrap">Compléter mon profil →</a></span>
       </div>
       <?php endif; ?>
 
@@ -828,7 +838,7 @@ function showFileName(input) {
 </script>
 
 <style>
-.member-wrap{display:grid;grid-template-columns:280px 1fr;gap:2rem;padding:2rem 0;align-items:start}
+.member-wrap{display:grid;grid-template-columns:280px 1fr;gap:2rem;padding-top:2rem;padding-bottom:2rem;align-items:start}
 .member-sidebar{background:#fff;border:1px solid var(--color-border);border-radius:var(--radius-md);padding:1.5rem;position:sticky;top:80px}
 .member-avatar-block{text-align:center;padding-bottom:1.25rem;border-bottom:1px solid var(--color-border);margin-bottom:1.25rem}
 .member-avatar-img{width:80px;height:80px;border-radius:50%;object-fit:cover;margin:0 auto .75rem;border:3px solid var(--color-primary)}
@@ -869,6 +879,17 @@ function showFileName(input) {
 .member-content{min-width:0}
 .page-heading{font-family:var(--font-heading);font-size:2rem;letter-spacing:.05em;margin-bottom:1.5rem}
 .dashboard-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem}
+.dash-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:1rem}
+.dash-card{display:flex;flex-direction:column;gap:.2rem;background:#fff;border:1px solid var(--color-border);border-radius:var(--radius-md);padding:1.1rem 1.2rem;color:inherit;text-decoration:none;transition:border-color .15s,transform .15s;min-width:0}
+.dash-card:hover{border-color:var(--color-primary);transform:translateY(-2px);text-decoration:none}
+.dash-card .dc-ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--color-primary) 10%,transparent);color:var(--color-primary);margin-bottom:.45rem}
+.dash-card .dc-t{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--color-muted);font-weight:600}
+.dash-card b{font-size:1rem;line-height:1.3;overflow-wrap:anywhere}
+.dash-card small{font-size:.82rem;color:var(--color-muted)}
+.dash-card .dc-go{color:var(--color-primary);font-weight:600}
+.dash-card.warn{border-color:#fdba74;background:#fff7ed}
+.dash-card.hot{border-color:var(--color-primary)}
+@media(max-width:480px){.dash-cards{grid-template-columns:1fr 1fr;gap:.6rem}.dash-card{padding:.9rem}.dash-card b{font-size:.92rem}}
 .stat-card{background:#fff;border:1px solid var(--color-border);border-radius:var(--radius-md);padding:1.25rem;text-align:center}
 .stat-icon{font-size:1.75rem;margin-bottom:.4rem}
 .stat-value{font-size:1.8rem;font-weight:700;font-family:var(--font-heading);letter-spacing:.05em}
@@ -908,7 +929,7 @@ function showFileName(input) {
 @media(max-width:900px){.member-wrap{grid-template-columns:1fr}.member-sidebar{position:static}.dashboard-stats{grid-template-columns:repeat(2,1fr)}}
 /* Téléphone : le menu de l'espace devient une barre d'onglets qui défile, le contenu arrive tout de suite */
 @media(max-width:900px){
-  .member-wrap{gap:1rem;padding-top:1rem}
+  .member-wrap{gap:1rem;padding-top:1rem;padding-left:1rem;padding-right:1rem}
   .member-sidebar{padding:.5rem;border-radius:999px;overflow:hidden}
   .member-avatar-block,.profile-completion,.mnav-sep{display:none}
   .member-nav{display:flex;flex-direction:row;gap:.3rem;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity}

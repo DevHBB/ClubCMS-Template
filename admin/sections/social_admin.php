@@ -234,7 +234,8 @@ if (isset($_GET['convs']) && Meta::connected()) {
     $plat = $_GET['convs'] === 'instagram' ? 'instagram' : 'messenger';
     $ck = 'meta_conv_cache_' . $plat;
     $c = json_decode((string)Config::get($ck, ''), true);
-    if (empty($_GET['fresh']) && is_array($c) && ($c['t'] ?? 0) > time() - 60) Helpers::json(['ok' => true, 'items' => $c['items']]);
+    // Affichage immédiat de la dernière liste connue ; la page demande ensuite la version à jour en arrière-plan
+    if (empty($_GET['fresh']) && is_array($c) && ($c['t'] ?? 0) > time() - 86400) Helpers::json(['ok' => true, 'items' => $c['items'], 'stale' => ($c['t'] ?? 0) < time() - 60]);
     try {
         $items = array_map(fn($x) => $x + ['date' => Helpers::dateTimeFormat(date('Y-m-d H:i:s', $x['time']))], Meta::conversations($plat));
         Config::set($ck, json_encode(['t' => time(), 'items' => $items], JSON_UNESCAPED_UNICODE), 'social');
@@ -258,7 +259,7 @@ if (isset($_GET['pics']) && Meta::connected()) {
 }
 if (isset($_GET['thread']) && Meta::connected()) {
     try {
-        $items = Meta::thread((string)$_GET['thread']);
+        $items = Meta::thread((string)$_GET['thread'], ($_GET['p'] ?? '') === 'instagram' ? 'instagram' : 'messenger');
         if (!empty($_GET['seen'])) { Meta::markSeen((string)$_GET['seen']); Config::set('meta_unread_cache', '', 'social'); }
         Helpers::json(['ok' => true, 'me' => [Meta::pageId(), Meta::igId()], 'items' => $items]);
     } catch (Throwable $e) { Helpers::json(['ok' => false, 'error' => Meta::human($e->getMessage())]); }
@@ -784,6 +785,9 @@ html.st-noscroll,html.st-noscroll body{overflow:hidden;overscroll-behavior:none}
     bindConvs(); loadPics();
   }
   function loadPlat(p,fresh){return fetch(q('convs',p)+(fresh?'&fresh=1':'')).then(function(r){return r.json()}).catch(function(){return {ok:false,error:'Connexion impossible'}}).then(function(j){
+    if(fresh&&!j.ok&&plats[p]&&plats[p].ok)return; // la mise à jour a échoué : on garde la liste déjà affichée
+    if(j.stale&&!fresh)setTimeout(function(){loadPlat(p,true)},50); // liste ancienne affichée tout de suite, version à jour juste après
+    if(fresh&&list&&list.dataset.p===p&&thread.querySelector('.so-msgs'))return void(plats[p]=j); // une conversation est ouverte : on ne la ferme pas
     plats[p]=j; var n=j.ok?j.items.filter(function(c){return c.unread}).length:0, b=document.querySelector('#so-plat button[data-p="'+p+'"] .so-cnt');
     if(b){b.hidden=!n;b.textContent=n} if(list&&list.dataset.p===p)showPlat(p);})}
   if(list){loadPlat(list.dataset.p);loadPlat(list.dataset.p==='messenger'?'instagram':'messenger');
@@ -797,7 +801,7 @@ html.st-noscroll,html.st-noscroll body{overflow:hidden;overscroll-behavior:none}
     thread.innerHTML='<p class="so-pick">Chargement…</p>';
     var seen=c.classList.contains('new')?'&seen='+encodeURIComponent(c.dataset.uid):'';
     c.classList.remove('new');var nw=c.querySelector('.so-new');if(nw)nw.remove();
-    fetch(base+(base.indexOf('?')<0?'?':'&')+'thread='+encodeURIComponent(c.dataset.id)+seen).then(function(r){return r.json()}).then(function(j){
+    fetch(base+(base.indexOf('?')<0?'?':'&')+'thread='+encodeURIComponent(c.dataset.id)+'&p='+encodeURIComponent(list.dataset.p||'messenger')+seen).then(function(r){return r.json()}).then(function(j){
       if(!j.ok){thread.innerHTML='<p class="so-pick">'+esc(j.error)+'</p>';return}
       thread.innerHTML='<div class="so-msgs">'+j.items.map(function(m){var md=media(m.media);return '<div class="so-m'+(j.me.indexOf(m.from)>=0?' me':'')+(md&&!m.text?' media-only':'')+'">'+esc(m.text)+(md?'<div class="so-md">'+md+'</div>':'')+'</div>'}).join('')+'</div><form class="so-reply"><input placeholder="Écrire à '+esc(c.dataset.who)+'…" maxlength="1900"><button class="btn btn-primary">Envoyer</button></form>';
       var ms=thread.querySelector('.so-msgs');ms.scrollTop=ms.scrollHeight;

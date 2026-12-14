@@ -16,25 +16,70 @@ class Mailer {
             );
         } catch(Exception $e) {}
 
-        // Si SMTP configuré → envoi immédiat
+        // 1) La boîte mail reliée (Contact > Boîte mail) : un seul réglage pour recevoir ET envoyer
+        if (!Config::get('mail_host') && class_exists('Mailbox') && ($acc = self::siteAccount())) {
+            try {
+                Mailbox::send($acc, [$to], [], $subject, $bodyHtml);
+                try { Database::run("UPDATE cc_mail_queue SET status='sent', sent_at=NOW() WHERE to_email=? AND status='pending' ORDER BY id DESC LIMIT 1", [$to]); } catch (Throwable $e) {}
+                return true;
+            } catch (Throwable $e) { error_log('Mailer boîte reliée : ' . $e->getMessage()); }
+        }
+
+        // 2) Un autre serveur d'envoi réglé à part (réglage avancé)
         if (Config::get('mail_host')) {
             try {
-                return self::sendSmtp($to, $toName, $subject, $bodyHtml);
-            } catch(Exception $e) {
+                if (self::sendSmtp($to, $toName, $subject, $bodyHtml)) return true;
+            } catch(Throwable $e) {
                 error_log('Mailer SMTP error: ' . $e->getMessage());
-                return false;
             }
         }
 
-        // Fallback mail() PHP — silencieux si non configuré
+        // Envoi de secours (facultatif, activé par défaut) : par le serveur de l'hébergeur, fonction mail() de PHP
+        if (Config::get('mail_fallback', '1') !== '1') return false;
         if (!function_exists('mail')) return false;
         try {
-            $headers  = "MIME-Version: 1.0\r\n";
-            $headers .= "Content-type: text/html; charset=UTF-8\r\n";
-            $headers .= "From: " . Config::get('mail_from_name', 'ClubCMS') . " <" . Config::get('mail_from_email', 'noreply@club.fr') . ">\r\n";
-            @mail($to, $subject, $bodyHtml, $headers); // @ supprime l'avertissement SMTP
-        } catch(Exception $e) {}
+            $host     = preg_replace('/^www\./', '', parse_url(class_exists('Seo') ? Seo::origin() : (defined('CC_URL') ? CC_URL : ''), PHP_URL_HOST) ?: 'localhost');
+            $from     = Config::get('mail_from_email') ?: ('noreply@' . $host);   // adresse du domaine du site : moins de spam
+            $fromName = Config::get('mail_from_name') ?: Config::get('club_name', 'Club');
+            $reply    = Config::get('club_email', '');
+            $enc      = fn($s) => '=?UTF-8?B?' . base64_encode((string)$s) . '?=';  // accents corrects dans l'objet et le nom
+            $headers  = "MIME-Version: 1.0\r\n"
+                      . "Content-Type: text/html; charset=UTF-8\r\n"
+                      . "Content-Transfer-Encoding: base64\r\n"
+                      . "From: " . $enc($fromName) . " <$from>\r\n"
+                      . ($reply && filter_var($reply, FILTER_VALIDATE_EMAIL) ? "Reply-To: <$reply>\r\n" : '')
+                      . "X-Mailer: ClubCMS";
+            // « -f » (adresse de retour) seulement si l'adresse d'envoi a été réglée : certains hébergeurs refusent une adresse inconnue
+            $ok = Config::get('mail_from_email')
+                ? @mail($to, $enc($subject), chunk_split(base64_encode($bodyHtml)), $headers, '-f' . $from)
+                : @mail($to, $enc($subject), chunk_split(base64_encode($bodyHtml)), $headers);
+            if ($ok) {
+                try { Database::run("UPDATE cc_mail_queue SET status='sent', sent_at=NOW() WHERE to_email=? AND status='pending' ORDER BY id DESC LIMIT 1", [$to]); } catch (Throwable $e) {}
+            }
+            return (bool)$ok;
+        } catch (Throwable $e) {}
         return false;
+    }
+
+    /** Boîte mail qui envoie les emails du site : celle choisie, sinon la première reliée */
+    public static function siteAccount(): ?array
+    {
+        try {
+            $list = Mailbox::accounts();
+            if (!$list) return null;
+            $id = (string)Config::get('mail_via', '');
+            foreach ($list as $a) if ($id !== '' && $a['id'] === $id) return $a;
+            return $id === 'none' ? null : $list[0];
+        } catch (Throwable $e) { return null; }
+    }
+
+    /** Comment partent les emails en ce moment (texte pour l'administration) */
+    public static function route(): string
+    {
+        if (Config::get('mail_host')) return 'le serveur d\'envoi ' . Config::get('mail_host');
+        if (class_exists('Mailbox') && ($a = self::siteAccount())) return 'la boîte mail ' . $a['email'];
+        if (Config::get('mail_fallback', '1') === '1') return 'le serveur de l\'hébergeur (envoi de secours)';
+        return '';
     }
 
     // ── SMTP natif ───────────────────────────────────────────────

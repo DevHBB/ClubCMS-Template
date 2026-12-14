@@ -13,6 +13,7 @@ class Notify
         'admin_booking'  => '0',
         'admin_order'    => '1',
         'admin_paid'     => '1',
+        'admin_stock'    => '1',
         'admin_gallery'  => '1',
         'admin_contact'  => '1',
         'member_welcome' => '1',

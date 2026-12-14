@@ -177,10 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
 
     // Décrémente le stock (et celui de la taille si elle est suivie)
     foreach ($cart as $item) {
-        Database::run(
-            "UPDATE cc_shop_products SET stock = GREATEST(stock - ?, 0) WHERE id = ? AND stock != -1",
-            [$item['qty'], $item['product_id']]
-        );
+        Shop::takeStock((int)$item['product_id'], (int)$item['qty']);
         if (isset($sc['products'][$item['product_id']])) Shop::moveSizeStock((int)$item['product_id'], Shop::sizeOf($sc['products'][$item['product_id']], (string)$item['variant']), -(int)$item['qty']);
         // Tickets de tombola : attribués quand la commande est marquée « payée » (Helpers::tombolaFromOrder)
     }
