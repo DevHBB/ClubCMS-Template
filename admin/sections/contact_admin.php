@@ -68,27 +68,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['mbx_account_save']) 
     // puis (si la messagerie est sur le même serveur que le site) par l'intérieur du serveur.
     $tryRoutes = function (string $kind) use (&$a, &$err, &$switched, $altHost, $unreach, $certMsg) {
         $hk = $kind . '_host'; $pk = $kind . '_port'; $sk = $kind . '_sec';
-        $routes = [[$a[$hk], '']];
-        if (($alt = $altHost($a[$hk])) !== '' && !Mailbox::checkServer($alt, $a[$pk], $kind === 'smtp')) $routes[] = [$alt, ''];
-        foreach ([$a[$hk], $alt] as $h) if ($h !== '' && Mailbox::isOwnServer($h)) { foreach (Mailbox::localTargets() as $ip) $routes[] = [$h, $ip]; break; }
+        $routes = [[$a[$hk], '', '']];
+        if (($alt = $altHost($a[$hk])) !== '' && !Mailbox::checkServer($alt, $a[$pk], $kind === 'smtp')) $routes[] = [$alt, '', ''];
+        foreach ([$a[$hk], $alt] as $h) if ($h !== '' && Mailbox::isOwnServer($h)) {
+            foreach (Mailbox::localTargets() as $ip) $routes[] = [$h, $ip, ''];
+            // Messagerie du serveur qui présente le certificat de l'hébergeur (ex. plesk01-eu-lim1.iglao.net) : on garde son propre serveur, on accepte ce nom-là
+            foreach (Mailbox::diagnoseCertNames($h, $a[$pk]) as $cn) foreach (array_reverse(Mailbox::localTargets()) as $ip) $routes[] = [$h, $ip, $cn];
+            break;
+        }
         // Certificat au nom du serveur de l'hébergeur (ex. plesk01-eu-lim1.iglao.net) : ce nom-là est souvent le bon serveur mail
         foreach ([$a[$hk], $alt] as $h) if ($h !== '' && Mailbox::isOwnServer($h)) {
             $ips = array_merge(@gethostbynamel($h) ?: [], Mailbox::localTargets());
-            foreach (Mailbox::diagnoseCertNames($h, $a[$pk]) as $cn) if (!Mailbox::checkServer($cn, $a[$pk], $kind === 'smtp') && array_intersect(@gethostbynamel($cn) ?: [], $ips)) $routes[] = [$cn, ''];
+            foreach (Mailbox::diagnoseCertNames($h, $a[$pk]) as $cn) if (!Mailbox::checkServer($cn, $a[$pk], $kind === 'smtp') && array_intersect(@gethostbynamel($cn) ?: [], $ips)) $routes[] = [$cn, '', ''];
             break;
         }
         $label = $kind === 'imap' ? 'Réception' : 'Envoi'; $tried = [];
-        foreach ($routes as [$h, $local]) {
+        foreach ($routes as [$h, $local, $peer]) {
             try {
-                if ($kind === 'imap') { $c = new MailImap(); $c->connect($h, $a[$pk], $a[$sk], $local); $c->login($a['user'], Mailbox::open($a['pass'])); $c->logout(); }
-                else (new MailSmtp())->check($h, $a[$pk], $a[$sk], $a['user'], Mailbox::open($a['pass']), $local);
-                if ($h !== $a[$hk] || $local !== '') $switched[] = $label . ' : ' . $h . ($local !== '' ? ' (par ' . ($local === '127.0.0.1' ? 'l\'intérieur du serveur' : 'l\'adresse IP du serveur ' . $local) . ')' : '');
-                $a[$hk] = $h; $a[$kind . '_local'] = $local; $err = '';
+                if ($kind === 'imap') { $c = new MailImap(); $c->connect($h, $a[$pk], $a[$sk], $local, $peer); $c->login($a['user'], Mailbox::open($a['pass'])); $c->logout(); }
+                else (new MailSmtp())->check($h, $a[$pk], $a[$sk], $a['user'], Mailbox::open($a['pass']), $local, $peer);
+                if ($h !== $a[$hk] || $local !== '') $switched[] = $label . ' : ' . $h . ($local !== '' ? ' (par ' . ($local === '127.0.0.1' ? 'l\'intérieur du serveur' : 'l\'adresse IP du serveur ' . $local) . ($peer !== '' ? ', certificat de l\'hébergeur ' . $peer : '') . ')' : '');
+                $a[$hk] = $h; $a[$kind . '_local'] = $local; $a[$kind . '_peer'] = $peer; $err = '';
                 return;
             } catch (Throwable $e) {
-                $tried[] = $h . ($local !== '' ? ' (via ' . $local . ')' : '');
+                $tried[] = $h . ($local !== '' ? ' (via ' . $local . ($peer !== '' ? ', certificat ' . $peer : '') . ')' : '');
                 $err = $label . ' : ' . $certMsg($e, $h);
-                if (!$unreach($e)) return; // mot de passe refusé, certificat… : inutile d'essayer ailleurs
+                if (!$unreach($e) && !str_starts_with($e->getMessage(), 'Certificat')) return; // mot de passe refusé… : inutile d'essayer ailleurs
             }
         }
         if (count($tried) > 1) $err .= ' (essayé : ' . implode(', ', $tried) . '). Si rien ne répond, l\'hébergeur bloque peut-être ces connexions : demandez-lui d\'autoriser le port ' . $a[$pk] . ' depuis le site. En attendant, l\'envoi de secours continue de fonctionner.';

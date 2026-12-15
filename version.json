@@ -1,7 +1,9 @@
 {
-  "version": "3.9.16",
+  "version": "3.9.20",
   "released": "2026-12-15",
   "changelog": [
+    "Boîte mail : quand la messagerie de votre serveur présente le certificat de l'hébergeur (ex. plesk01-eu-lim1.iglao.net chez IGLAO), le site s'y connecte en restant sur votre serveur et en vérifiant ce certificat ; plus besoin de connaître le nom technique",
+    "Boîte mail : quand le serveur répond mais que son certificat est au nom d'un autre serveur (ex. plesk01-eu-lim1.iglao.net chez IGLAO), le bon nom est trouvé et utilisé automatiquement ; message « Certificat » clair au lieu de « connexion impossible »",
     "Boîte mail : bouton « Diagnostiquer la connexion » (adresse du serveur, passage par Cloudflare, ports ouverts ou fermés, certificat et son nom) ; essais supplémentaires automatiques par l'adresse IP du serveur et par le nom inscrit sur le certificat de l'hébergeur",
     "Boîte mail : quand la messagerie est hébergée sur le même serveur que le site et que celui-ci ne peut pas se joindre par Internet (« Connection timed out »), la connexion passe automatiquement par l'intérieur du serveur, certificat toujours vérifié ; message clair si l'hébergeur bloque la connexion",
     "Emails : « M'envoyer un test » indique par où l'email est réellement parti (boîte du club, serveur, ou envoi de secours) et prévient avec la raison si la boîte a échoué et que le secours a pris le relais",
