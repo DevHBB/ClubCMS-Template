@@ -1,7 +1,8 @@
 {
-  "version": "3.9.23",
+  "version": "3.9.24",
   "released": "2026-12-15",
   "changelog": [
+    "Menu du haut : pile au centre de la page, quelle que soit la largeur du logo ou des boutons à droite (ordinateur)",
     "Modèles d'emails : les 40 emails envoyés par le site (inscription, mot de passe, commandes, paiements, annulations, expéditions, réservations, liste d'attente, rappels, galerie, forum, tombola, bénévoles, contact, alertes aux responsables) sont modifiables : objet, texte et mise en forme, avec variables cliquables, boutons de mise en forme, aperçu en direct, email de test et retour au texte d'origine",
     "Modèles d'emails : la mise en page commune (bandeau, contenu, bas de page) est modifiable en HTML, avec aperçu avant d'enregistrer ; le code dangereux est retiré",
     "Emails : la confirmation de commande avec facture PDF passe maintenant par la boîte mail du club (copie dans « Envoyés », pièce jointe comprise)",

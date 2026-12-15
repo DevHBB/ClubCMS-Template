@@ -103,6 +103,11 @@ body.th .th-nav .nav-dropdown-link:hover { background: rgba(255,255,255,.08) !im
 
 /* actions : compte, connexion */
 body.th .th-nav .nav-actions { gap: 10px; }
+/* Ordinateur : logo et boutons prennent la même largeur de chaque côté, le menu est pile au centre */
+@media (min-width: 981px) {
+  body.th .th-nav .nav-brand, body.th .th-nav .nav-actions { flex: 1 1 0; min-width: 0; }
+  body.th .th-nav .nav-actions { justify-content: flex-end; }
+}
 body.th .th-nav .nav-avatar-btn { color: #fff; border-radius: 999px; padding: 5px 12px 5px 5px; background: var(--glass); border: 1px solid var(--line); }
 body.th .th-nav .nav-avatar-btn:hover { background: rgba(255,255,255,.14); }
 body.th .th-nav .nav-avatar-initials { background: var(--accent); color: var(--accent-ink); }
