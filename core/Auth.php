@@ -242,14 +242,7 @@ class Auth {
             'tries' => 0,
             'sent'  => time(),
         ];
-        $club = (string)Config::get('club_name', 'ClubCMS');
-        $body = '<p>Bonjour ' . htmlspecialchars((string)$user['firstname']) . ',</p>'
-              . '<p>Voici votre code de connexion :</p>'
-              . '<p style="font-size:2rem;font-weight:800;letter-spacing:.35em;margin:.5rem 0 1rem">' . $code . '</p>'
-              . '<p style="color:#64748b">Il est valable 10 minutes. Si vous n\'êtes pas à l\'origine de cette connexion, changez votre mot de passe : quelqu\'un le connaît.</p>';
-        try {
-            Mailer::send((string)$user['email'], (string)$user['firstname'], 'Code de connexion : ' . $code . ' - ' . $club, Mailer::template('Code de connexion', $body));
-        } catch (Throwable $e) {}
+        try { Mails::send('login_code', (string)$user['email'], (string)$user['firstname'], ['code' => $code]); } catch (Throwable $e) {}
         return true;
     }
 
@@ -389,9 +382,8 @@ class Auth {
             try { Mailer::sendWelcome($id, $email, $firstname, $token, $mode === 'email', $mode); } catch (Throwable $e) {}
         }
         if (class_exists('Notify')) {
-            $txt = ['instant' => 'Le compte est déjà actif.', 'email' => "Le compte sera actif dès que la personne aura confirmé son email.", 'admin' => '<strong>Ce compte attend votre validation</strong> (Membres, statut « En attente »).'][$mode] ?? '';
-            Notify::admins('admin_register', 'Nouvelle inscription : ' . trim($firstname . ' ' . $lastname),
-                '<p><strong>' . Notify::e(trim($firstname . ' ' . $lastname)) . '</strong> (' . Notify::e($email) . ') vient de créer un compte' . ($via ? ' avec ' . Notify::e($via) : '') . '.</p><p>' . $txt . '</p>',
+            $txt = ['instant' => 'Le compte est déjà actif.', 'email' => "Le compte sera actif dès que la personne aura confirmé son email.", 'admin' => 'Ce compte attend votre validation (Membres, statut « En attente »).'][$mode] ?? '';
+            Notify::mail('admin_register', ['member' => trim($firstname . ' ' . $lastname), 'email' => $email, 'via' => $via ? ' avec ' . $via : '', 'account_state' => $txt],
                 '/admin/users/edit/' . $id);
         }
     }

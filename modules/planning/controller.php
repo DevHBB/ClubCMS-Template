@@ -133,51 +133,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reserver') {
     $slotTitle = htmlspecialchars($slot['title']);
     $slotDate  = Helpers::dateTimeFormat($slot['date_start']);
 
-    if ($emailTo) {
-        if ($isWaitlist) {
-            $subject = "Liste d'attente — {$slot['title']}";
-            $critRecap2 = '';
-            foreach ($criteriaData as $cd) {
-                $critRecap2 .= "<li><strong>".htmlspecialchars($cd['label'])."</strong> : ".htmlspecialchars($cd['value'])."</li>";
-            }
-            $critBlock2 = $critRecap2 ? "<p><strong>Vos informations enregistrées :</strong><ul>{$critRecap2}</ul></p>" : '';
-            $body    = "<h2>Vous êtes sur liste d'attente</h2>
-                <p>Bonjour <strong>{$emailName}</strong>,</p>
-                <p>Le créneau <strong>{$slotTitle}</strong> ({$slotDate}) est complet.</p>
-                <p>Vous avez été ajouté(e) à la liste d'attente. Vous recevrez un email si une place se libère.</p>
-                {$critBlock2}";
-        } elseif ($bookingMode === 'manual') {
-            $subject = "Demande d'inscription reçue — {$slot['title']}";
-            $critRecap3 = '';
-            foreach ($criteriaData as $cd) {
-                $critRecap3 .= "<li><strong>".htmlspecialchars($cd['label'])."</strong> : ".htmlspecialchars($cd['value'])."</li>";
-            }
-            $critBlock3 = $critRecap3 ? "<p><strong>Vos informations :</strong><ul>{$critRecap3}</ul></p>" : '';
-            $body    = "<h2>Demande en cours d'examen</h2>
-                <p>Bonjour <strong>{$emailName}</strong>,</p>
-                <p>Votre demande d'inscription pour <strong>{$slotTitle}</strong> ({$slotDate}) a bien été reçue.</p>
-                <p>Elle sera examinée par un administrateur. Vous recevrez un email de confirmation ou de refus.</p>
-                {$critBlock3}";
-        } else {
-            $subject = "Réservation confirmée — {$slot['title']}";
-            $critRecap = '';
-            foreach ($criteriaData as $cd) {
-                $critRecap .= "<li><strong>".htmlspecialchars($cd['label'])."</strong> : ".htmlspecialchars($cd['value'])."</li>";
-            }
-            $critBlock = $critRecap ? "<p><strong>Vos informations :</strong><ul>{$critRecap}</ul></p>" : '';
-            $body    = "<h2>Réservation confirmée</h2>
-                <p>Bonjour <strong>{$emailName}</strong>,</p>
-                <p>Votre réservation pour <strong>{$slotTitle}</strong> est confirmée.</p>
-                <p>{$slotDate}</p>
-                {$critBlock}";
-        }
-        if (!class_exists('Notify') || Notify::on('member_booking')) Mailer::send($emailTo, $emailName, $subject, $body);
+    if ($emailTo && (!class_exists('Notify') || Notify::on('member_booking'))) {
+        $crit = '';
+        foreach ($criteriaData as $cd) $crit .= '<li><strong>' . htmlspecialchars($cd['label']) . '</strong> : ' . htmlspecialchars($cd['value']) . '</li>';
+        Mails::send($isWaitlist ? 'booking_wait' : ($bookingMode === 'manual' ? 'booking_pending' : 'booking_ok'), (string)$emailTo, (string)$emailName, [
+            'slot_title' => (string)$slot['title'], 'slot_date' => $slotDate,
+            'details' => $crit ? '<p><strong>Vos informations :</strong></p><ul>' . $crit . '</ul>' : '',
+        ]);
     }
     if (class_exists('Notify')) {
         $who = Auth::check() ? trim((Auth::user()['firstname'] ?? '') . ' ' . (Auth::user()['lastname'] ?? '')) : (string)$guestName . ' (invité)';
-        $etat = $isWaitlist ? "en liste d'attente" : ($bookingMode === 'manual' ? '<strong>à valider</strong>' : 'confirmée');
-        Notify::admins('admin_booking', 'Nouvelle réservation : ' . $slot['title'],
-            '<p><strong>' . Notify::e($who) . '</strong> a réservé <strong>' . Notify::e($slot['title']) . '</strong> (' . Notify::e(Helpers::dateTimeFormat($slot['date_start'])) . ').</p><p>Réservation ' . $etat . '.</p>',
+        $etat = $isWaitlist ? "en liste d'attente" : ($bookingMode === 'manual' ? 'à valider' : 'confirmée');
+        Notify::mail('admin_booking', ['who' => $who, 'slot_title' => (string)$slot['title'], 'slot_date' => Helpers::dateTimeFormat($slot['date_start']), 'state' => $etat],
             '/admin/planning?tab=inscriptions&slot=' . $slotId);
     }
 

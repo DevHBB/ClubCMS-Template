@@ -107,18 +107,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_booking_status
         $slotDate  = Helpers::dateTimeFormat($oldBooking['date_start'] ?? '');
 
         if ($emailTo && $status === 'confirmed') {
-            $body = "<h2>Inscription confirmée</h2>
-                <p>Bonjour <strong>{$emailName}</strong>,</p>
-                <p>Votre inscription pour <strong>{$slotTitle}</strong> ({$slotDate}) a été <strong>confirmée</strong> par un administrateur.</p>";
-            if (!class_exists('Notify') || Notify::on('member_booking')) Mailer::send($emailTo, $emailName, "Inscription confirmée — {$slotTitle}", $body);
+            if (!class_exists('Notify') || Notify::on('member_booking')) Mails::send('booking_validated', (string)$emailTo, (string)$emailName, ['slot_title' => (string)($oldBooking['title'] ?? ''), 'slot_date' => $slotDate]);
 
             // Promouvoir automatiquement depuis la liste d'attente si besoin
         } elseif ($emailTo && $status === 'cancelled') {
-            $body = "<h2>Inscription annulée</h2>
-                <p>Bonjour <strong>{$emailName}</strong>,</p>
-                <p>Votre inscription pour <strong>{$slotTitle}</strong> ({$slotDate}) a été <strong>annulée</strong>.</p>
-                <p>Si vous pensez qu'il s'agit d'une erreur, contactez le club.</p>";
-            if (!class_exists('Notify') || Notify::on('member_booking')) Mailer::send($emailTo, $emailName, "Inscription annulée — {$slotTitle}", $body);
+            if (!class_exists('Notify') || Notify::on('member_booking')) Mails::send('booking_cancelled', (string)$emailTo, (string)$emailName, ['slot_title' => (string)($oldBooking['title'] ?? ''), 'slot_date' => $slotDate]);
 
             // Si une place se libère, promouvoir le premier en liste d'attente
             if ($oldBooking && $status === 'cancelled') {
@@ -137,11 +130,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_booking_status
                             $ne = $next['ue'] ?? $next['guest_email'] ?? '';
                             $nn = $next['fn'] ?? $next['guest_name'] ?? 'Membre';
                             if ($ne) {
-                                $prBody = "<h2>Une place s'est libérée !</h2>
-                                    <p>Bonjour <strong>{$nn}</strong>,</p>
-                                    <p>Bonne nouvelle ! Une place s'est libérée pour <strong>{$slotTitle}</strong> ({$slotDate}).</p>
-                                    <p>Votre inscription est maintenant <strong>confirmée</strong>.</p>";
-                                Mailer::send($ne, $nn, "Place libérée — {$slotTitle}", $prBody);
+                                Mails::send('booking_promoted', (string)$ne, (string)$nn, ['slot_title' => (string)($oldBooking['title'] ?? ''), 'slot_date' => $slotDate]);
                             }
                         }
                     }
@@ -314,16 +303,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_booking'])) {
             $email = $booking['email'] ?? $booking['guest_email'] ?? null;
             $name  = $booking['firstname'] ?? $booking['guest_name'] ?? '';
             if ($email) {
-                $tplKey  = $st === 'confirmed' ? 'booking_ok' : 'booking_wait';
-                $defBody = $st === 'confirmed'
-                    ? "<p>Bonjour {firstname}, votre réservation pour {slot_title} le {slot_date} est confirmée.</p>"
-                    : "<p>Bonjour {firstname}, vous êtes en liste d'attente pour {slot_title}.</p>";
-                $body  = str_replace(['{firstname}','{slot_title}','{slot_date}','{club_name}'],
-                    [$name, $slot['title'], Helpers::dateTimeFormat($slot['date_start']), Config::get('club_name')],
-                    Config::get('mail_tpl_body_'.$tplKey, $defBody));
-                $subj  = str_replace(['{club_name}'],[Config::get('club_name')],
-                    Config::get('mail_tpl_subject_'.$tplKey, 'Réservation — '.Config::get('club_name')));
-                Mailer::send($email, $name, $subj, $body);
+                $tplKey = ['confirmed' => 'booking_validated', 'cancelled' => 'booking_cancelled', 'waitlist' => 'booking_wait'][$st];
+                Mails::send($tplKey, (string)$email, (string)$name, ['slot_title' => (string)$slot['title'], 'slot_date' => Helpers::dateTimeFormat($slot['date_start'])]);
             }
         }
         adminFlash('success','Réservation mise à jour.');

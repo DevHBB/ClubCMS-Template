@@ -84,6 +84,12 @@ if ($section === 'config') {
     }
 
     // Email de test : vérifie l'envoi avec les réglages actuels
+    // Aperçu de la mise en page des emails
+    if (isset($_GET['email_preview'])) {
+        header('Content-Type: text/html; charset=utf-8');
+        echo Mailer::template('Aperçu', '<p>Bonjour Valentin,</p><p>Voici à quoi ressemblent les emails du club : confirmations, réponses écrites depuis la boîte mail, rappels…</p><p>Sportivement,<br>Le bureau</p>');
+        exit;
+    }
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mail_send_test']) && Auth::verifyCsrf()) {
         $me = Auth::user();
         $mode = Mailer::route();
@@ -146,6 +152,28 @@ if ($section === 'config') {
             if (isset($_POST['helloasso_org_slug'])) $_POST['helloasso_org_slug'] = strtolower($_POST['helloasso_org_slug']);
             Config::set('helloasso_token_cache', '', 'system');
             if (isset($_POST['paypal_mode']) && !in_array($_POST['paypal_mode'], ['sandbox','live'], true)) $_POST['paypal_mode'] = 'sandbox';
+        }
+        // Apparence des emails (onglet Emails)
+        if (isset($_POST['email_footer'])) {
+            Config::set('email_footer', mb_substr((string)$_POST['email_footer'], 0, 2000), 'email');
+            $hc = trim((string)($_POST['email_header_color'] ?? ''));
+            Config::set('email_header_color', preg_match('/^#[0-9a-f]{6}$/i', $hc) ? $hc : '', 'email');
+            Config::set('email_logo_height', (string)max(40, min(140, (int)($_POST['email_logo_height'] ?? 80))), 'email');
+            Config::set('email_wrap_mailbox', !empty($_POST['email_wrap_mailbox']) ? '1' : '0', 'email');
+            if (!empty($_FILES['email_logo_file']['tmp_name'])) {
+                @mkdir(CC_ROOT . '/assets/uploads/email', 0755, true);
+                $up = Helpers::uploadImage($_FILES['email_logo_file'], CC_ROOT . '/assets/uploads/email');
+                if (!empty($up['success'])) {
+                    $old = (string)Config::get('email_logo', '');
+                    if (preg_match('~^assets/uploads/email/[\w.-]+$~', $old) && is_file(CC_ROOT . '/' . $old)) @unlink(CC_ROOT . '/' . $old);
+                    Config::set('email_logo', 'assets/uploads/email/' . $up['filename'], 'email');
+                }
+            } elseif (!empty($_POST['email_logo_rm'])) {
+                $old = (string)Config::get('email_logo', '');
+                if (preg_match('~^assets/uploads/email/[\w.-]+$~', $old) && is_file(CC_ROOT . '/' . $old)) @unlink(CC_ROOT . '/' . $old);
+                Config::set('email_logo', '', 'email');
+            }
+            foreach (['email_footer','email_header_color','email_logo_height','email_wrap_mailbox','email_logo_rm','email_logo'] as $k) unset($_POST[$k]);
         }
         if (isset($_POST['notify_emails'])) {
             $ok = []; $bad = [];
@@ -313,7 +341,7 @@ if ($section === 'config') {
       <p class="ml-p">Pour lire et répondre à vos emails dans <b>Contact</b>. Elle sert aussi à envoyer les emails du site.</p>
       <?php include __DIR__ . '/mailbox_accounts.php'; ?>
 
-    <form method="post"><?=Auth::csrfField()?><input type="hidden" name="group" value="api">
+    <form method="post" enctype="multipart/form-data"><?=Auth::csrfField()?><input type="hidden" name="group" value="api">
       <h3 class="ml-h"><span>2</span> Envoi des emails du site</h3>
       <?php if ($accs): ?>
         <?php foreach ($accs as $a): ?>
@@ -331,6 +359,33 @@ if ($section === 'config') {
       <h3 class="ml-h"><span>3</span> Adresse qui reçoit les alertes</h3>
       <p class="ml-p">Tous les « Me prévenir » (nouvelle commande, réservation, message de contact…) arrivent à cette adresse. Plusieurs adresses possibles, séparées par une virgule.</p>
       <input type="text" name="notify_emails" value="<?=Helpers::e($notifyEmails)?>" placeholder="contact@motoclubcabannais.fr" inputmode="email" style="width:100%">
+
+      <h3 class="ml-h" id="apparence"><span>4</span> Apparence des emails</h3>
+      <p class="ml-p">Le bandeau et le bas de page de tous les emails du club (confirmations, commandes, rappels…) et, si vous le cochez, de ceux que vous écrivez depuis la boîte mail.</p>
+      <p class="ml-p"><a href="<?=u('/admin/mails')?>" style="font-weight:600"><?=Theme::icon('edit',14)?> Modifier le texte de chaque email et la mise en page complète</a> (Modèles d'emails)</p>
+      <?php $eLogo = (string)Config::get('email_logo', ''); $siteLogo = (string)Config::get('logo', ''); ?>
+      <div class="ml-look">
+        <div class="ml-look-form">
+          <div class="fg"><label>Logo des emails</label>
+            <div class="ml-logo">
+              <?php if ($eLogo !== '' || $siteLogo !== ''): ?><span class="ml-logo-pv" style="background:<?=Helpers::e(Config::get('email_header_color', '') ?: Config::get('primary_color', '#1d4ed8'))?>"><img src="<?=asset(Helpers::e($eLogo !== '' ? $eLogo : $siteLogo))?>" alt=""></span><?php endif; ?>
+              <div><input type="file" name="email_logo_file" accept="image/png,image/jpeg,image/webp,image/gif">
+                <small><?=$eLogo !== '' ? 'Logo propre aux emails.' : 'Vide = le logo du site.'?> Un PNG sans fond rend le mieux.</small>
+                <?php if ($eLogo !== ''): ?><label class="ml-inl"><input type="checkbox" name="email_logo_rm" value="1"> Revenir au logo du site</label><?php endif; ?></div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="fg"><label>Couleur du bandeau</label><input type="color" name="email_header_color" value="<?=Helpers::e(Config::get('email_header_color', '') ?: Config::get('primary_color', '#1d4ed8'))?>" style="height:42px;padding:3px"></div>
+            <div class="fg"><label>Taille du logo</label><select name="email_logo_height"><?php foreach ([50 => 'Petit', 80 => 'Moyen', 110 => 'Grand', 140 => 'Très grand'] as $hv => $hl): ?><option value="<?=$hv?>" <?=(int)Config::get('email_logo_height', 80) === $hv ? 'selected' : ''?>><?=$hl?></option><?php endforeach; ?></select></div>
+          </div>
+          <div class="fg"><label>Bas de page</label>
+            <textarea name="email_footer" rows="3" placeholder="Vide = nom du club, adresse et site" style="font-family:ui-monospace,Menlo,monospace;font-size:.84rem"><?=Helpers::e(Config::get('email_footer', ''))?></textarea>
+            <small style="color:#64748b;font-size:.76rem;line-height:1.5">Laissez vide pour le texte automatique. HTML accepté : liens <code>&lt;a href="https://..."&gt;texte&lt;/a&gt;</code>, gras <code>&lt;strong&gt;</code>, retour à la ligne <code>&lt;br&gt;</code>. <code>{annee}</code> = année en cours.</small></div>
+          <label class="ml-fb"><input type="checkbox" name="email_wrap_mailbox" value="1" <?=Config::get('email_wrap_mailbox', '1') === '1' ? 'checked' : ''?>>
+            <span><b>Mettre cette présentation sur les emails écrits depuis la boîte mail</b><small>Vos réponses et nouveaux messages (Contact) partent avec le bandeau et le bas de page du club.</small></span></label>
+        </div>
+        <div class="ml-look-pv"><div class="ml-look-bar">Aperçu <small>(enregistrez pour mettre à jour)</small></div><iframe src="<?=u('/admin/config?tab=email&email_preview=1')?>" title="Aperçu des emails" loading="lazy"></iframe></div>
+      </div>
 
       <details class="ml-adv" <?=Config::get('mail_host') ? 'open' : ''?>><summary>Avancé : un autre serveur d'envoi (SMTP)</summary>
         <p class="ml-p">À remplir seulement si les emails du site doivent partir d'un serveur différent de la boîte mail reliée. Laissez vide sinon.</p>
@@ -362,6 +417,18 @@ if ($section === 'config') {
         .ml-cta span{display:flex;flex-direction:column;flex:1}.ml-cta small{color:#64748b;font-size:.82rem}
         .ml-fb{display:flex;gap:.65rem;align-items:flex-start;cursor:pointer;text-transform:none;letter-spacing:normal;font-weight:400}
         .ml-fb input{width:18px;height:18px;flex:none;margin-top:.15rem}.ml-fb span{display:flex;flex-direction:column}.ml-fb small{color:#64748b;font-size:.8rem}
+        .ml-look{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.25rem;align-items:start}
+        .ml-look-form{display:flex;flex-direction:column;gap:.9rem}
+        .ml-logo{display:flex;gap:.8rem;align-items:center}
+        .ml-logo-pv{width:92px;height:56px;border-radius:10px;display:grid;place-items:center;flex:none}
+        .ml-logo-pv img{max-width:80px;max-height:44px}
+        .ml-logo>div{display:flex;flex-direction:column;gap:.3rem;min-width:0}.ml-logo small{color:#64748b;font-size:.76rem}
+        .ml-inl{display:flex!important;align-items:center;gap:.4rem;font-size:.8rem;text-transform:none;letter-spacing:normal;font-weight:400;margin:0}
+        .ml-inl input{width:auto!important}
+        .ml-look-pv{border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#f1f5f9}
+        .ml-look-bar{padding:.45rem .75rem;font-size:.78rem;font-weight:700;color:#475569;background:#fff;border-bottom:1px solid #e2e8f0}.ml-look-bar small{font-weight:400;color:#94a3b8}
+        .ml-look-pv iframe{width:100%;height:460px;border:0;display:block}
+        @media(max-width:900px){.ml-look{grid-template-columns:1fr}}
         .ml-adv{margin-top:1.5rem;border-top:1px solid #f1f5f9;padding-top:1rem}.ml-adv summary{cursor:pointer;font-weight:600;color:#475569;font-size:.88rem;margin-bottom:.8rem}
       </style>
       <div style="display:flex;justify-content:flex-end;margin-top:1.25rem"><button type="submit" name="save_config" class="btn btn-primary"><?=Theme::icon('save',16)?> Enregistrer</button></div>

@@ -92,6 +92,7 @@ class Mailbox
     public static function peer(array $acc, string $kind): string
     {
         $p = strtolower((string)($acc[$kind . '_peer'] ?? ''));
+        if ($p === '*') return self::via($acc, $kind) === '127.0.0.1' ? '*' : '';
         return (self::via($acc, $kind) !== '' && preg_match('/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/', $p)) ? $p : '';
     }
 
@@ -106,17 +107,44 @@ class Mailbox
         return $t;
     }
 
+    /**
+     * Contexte de chiffrement. Le certificat est toujours vérifié, sauf pour une connexion à 127.0.0.1
+     * (la messagerie du même serveur) quand son certificat n'est pas reconnu : rien ne sort alors de la machine.
+     */
+    public static function sslContext(string $host, string $via, string $peer)
+    {
+        if ($via === '127.0.0.1' && $peer === '*') return stream_context_create(['ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true, 'SNI_enabled' => true, 'peer_name' => $host]]);
+        return stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'SNI_enabled' => true, 'peer_name' => ($via !== '' && $peer !== '' && $peer !== '*') ? $peer : $host]]);
+    }
+
+    /** Dernière erreur de chiffrement (OpenSSL), pour un message compréhensible */
+    public static function sslError(): string
+    {
+        $e = ''; while (($m = openssl_error_string()) !== false) $e = $m;
+        $l = error_get_last()['message'] ?? '';
+        if (preg_match('/certificate verify failed[^)]*|self[- ]signed[^)]*|certificate has expired|unable to get local issuer certificate/i', $e . ' ' . $l, $mm)) {
+            $t = strtolower($mm[0]);
+            if (str_contains($t, 'self')) return 'certificat « fait maison » (auto-signé), non reconnu';
+            if (str_contains($t, 'expired')) return 'certificat expiré';
+            if (str_contains($t, 'local issuer')) return 'certificat incomplet (chaîne de l\'autorité manquante)';
+            return 'certificat refusé (' . $mm[0] . ')';
+        }
+        return '';
+    }
+
     /** Raison claire d'un échec de connexion : port fermé, ou port ouvert mais certificat au nom d'un autre serveur */
     public static function whyFailed(string $host, int $port, string $sec, string $via, string $what, string $msg, string $peer = ''): string
     {
-        if ($peer !== '') return 'Connexion au serveur de ' . $what . ' impossible (' . ($via ?: $host) . ':' . $port . ', certificat ' . $peer . ') ' . $msg;
+        $why = self::sslError();
+        if ($peer !== '') return 'Connexion au serveur de ' . $what . ' impossible (' . ($via ?: $host) . ':' . $port . ($peer !== '*' ? ', certificat ' . $peer : '') . ') ' . ($why ?: $msg);
         $base = 'Connexion au serveur de ' . $what . ' impossible (' . $host . ':' . $port . ')';
         if ($sec !== 'ssl') return $base . ' ' . $msg;
         $t = @stream_socket_client('tcp://' . ($via !== '' ? $via : $host) . ':' . $port, $e, $m, 5);
         if (!$t) return $base . ' ' . $msg;
         fclose($t); // le port répond : c'est le certificat qui ne correspond pas
         $names = self::diagnoseCertNames($host, $port);
-        return 'Certificat : le serveur ' . $host . ' répond, mais son certificat de sécurité est au nom de ' . ($names ? implode(', ', $names) : 'un autre serveur')
+        if ($why !== '' && !$names) return 'Certificat : le serveur ' . $host . ' répond, mais ' . $why . '.';
+        return 'Certificat : le serveur ' . $host . ' répond, mais son certificat de sécurité est au nom de ' . ($names ? implode(', ', $names) : 'un autre serveur') . ($why !== '' ? ' (' . $why . ')' : '')
             . ($names ? '. Mettez « ' . $names[0] . ' » comme serveur de réception et d\'envoi.' : '.');
     }
 
@@ -182,7 +210,14 @@ class Mailbox
                     $names = '';
                     if ($c2) { $pc = stream_context_get_params($c2)['options']['ssl']['peer_certificate'] ?? null; $inf = $pc ? openssl_x509_parse($pc) : [];
                         $names = trim(($inf['subject']['CN'] ?? '') . ' ' . str_replace('DNS:', '', (string)($inf['extensions']['subjectAltName'] ?? ''))); fclose($c2); }
-                    $row['cert'] = 'NON valide pour ' . $host . ($names !== '' ? ' (certificat au nom de : ' . mb_substr($names, 0, 160) . ')' : '');
+                    $first = strtolower(trim(explode(' ', $names)[0] ?? ''));
+                    $why = '';
+                    if ($first !== '') {
+                        @openssl_error_string();
+                        $c3 = @stream_socket_client('ssl://' . $ip . ':' . $port, $e, $m, 6, STREAM_CLIENT_CONNECT, stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $first, 'SNI_enabled' => true]]));
+                        if ($c3) { fclose($c3); $why = 'mais valide pour ' . $first; } else $why = self::sslError() ?: 'non reconnu même pour ' . $first;
+                    }
+                    $row['cert'] = 'NON valide pour ' . $host . ($names !== '' ? ' (certificat au nom de : ' . mb_substr($names, 0, 120) . ')' : '') . ($why !== '' ? ' : ' . $why : '');
                     $row['cert_names'] = $names;
                 }
             }
@@ -227,7 +262,7 @@ class Mailbox
      * $to / $cc : listes d'adresses ; $files : [['name','type','data']] ; $reply : ['message_id','references']
      * Renvoie le message brut (pour le ranger dans « Envoyés »).
      */
-    public static function send(array $acc, array $to, array $cc, string $subject, string $html, array $files = [], array $reply = []): string
+    public static function send(array $acc, array $to, array $cc, string $subject, string $html, array $files = [], array $reply = [], bool $build = false): string
     {
         $clean = function (array $l): array {
             $out = [];
@@ -245,6 +280,10 @@ class Mailbox
         $h = 'From: ' . ($name !== '' ? $enc(str_replace(['"', "\r", "\n"], '', $name)) . ' ' : '') . "<$from>\r\n";
         $h .= 'To: ' . implode(', ', $to) . "\r\n";
         if ($cc) $h .= 'Cc: ' . implode(', ', $cc) . "\r\n";
+        if (!empty($reply['reply_to']) && filter_var($reply['reply_to'], FILTER_VALIDATE_EMAIL) && !preg_match('/[\r\n]/', $reply['reply_to'])) {
+            $rn = trim(str_replace(['"', "\r", "\n"], '', (string)($reply['reply_name'] ?? '')));
+            $h .= 'Reply-To: ' . ($rn !== '' ? $enc($rn) . ' ' : '') . '<' . $reply['reply_to'] . ">\r\n";
+        }
         $h .= 'Subject: ' . $enc($subject) . "\r\n";
         $h .= 'Date: ' . date('r') . "\r\nMessage-ID: $mid\r\nMIME-Version: 1.0\r\n";
         if (!empty($reply['message_id']) && preg_match('/^<[^<>\s]{3,250}>$/', $reply['message_id'])) {
@@ -268,9 +307,37 @@ class Mailbox
             $body .= "--$mix--\r\n";
         } else $body = $altPart;
         $raw = $h . $body;
+        if ($build) return $raw; // message construit seulement (copie dans « Envoyés » d'un email parti par un autre chemin)
         $s = new MailSmtp();
         $s->send((string)$acc['smtp_host'], (int)$acc['smtp_port'], (string)$acc['smtp_sec'], (string)$acc['user'], self::open((string)($acc['pass'] ?? '')), $from, array_merge($to, $cc), $raw, self::via($acc, 'smtp'), self::peer($acc, 'smtp'));
         return $raw;
+    }
+
+    // ── Copie des emails automatiques dans « Envoyés » ──────────
+    private static array $sentCopies = [];
+    private static bool $sentHook = false;
+
+    /** Met une copie de l'email dans le dossier « Envoyés » de la boîte, après l'affichage de la page (le visiteur n'attend pas) */
+    public static function keepCopy(array $acc, string $raw): void
+    {
+        if (str_contains((string)$acc['smtp_host'], 'gmail.com')) return; // Gmail le fait déjà tout seul
+        self::$sentCopies[] = [$acc, $raw];
+        if (self::$sentHook) return;
+        self::$sentHook = true;
+        register_shutdown_function(function () {
+            if (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
+            $byAcc = [];
+            foreach (self::$sentCopies as [$a, $r]) $byAcc[$a['id'] ?? $a['email']][] = [$a, $r];
+            foreach ($byAcc as $list) {
+                try {
+                    $c = self::imap($list[0][0]);
+                    $sent = array_values(array_filter($c->folders(), fn($f) => $f['role'] === 'sent'))[0]['name'] ?? null;
+                    if ($sent) foreach ($list as [$a, $r]) $c->append($sent, $r);
+                    $c->logout();
+                } catch (Throwable $e) { error_log('Copie dans Envoyés : ' . $e->getMessage()); }
+            }
+            self::$sentCopies = [];
+        });
     }
 
     // ── Analyse d'un message (MIME) ─────────────────────────────
@@ -439,7 +506,7 @@ class MailImap
 
     public function connect(string $host, int $port, string $sec, string $via = '', string $peer = ''): void
     {
-        $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'SNI_enabled' => true, 'peer_name' => ($via !== '' && $peer !== '') ? $peer : $host]]);
+        $ctx = Mailbox::sslContext($host, $via, $peer);
         $err = 0; $msg = '';
         $this->s = @stream_socket_client(($sec === 'ssl' ? 'ssl://' : 'tcp://') . ($via !== '' ? $via : $host) . ':' . $port, $err, $msg, 12, STREAM_CLIENT_CONNECT, $ctx);
         if (!$this->s) throw new RuntimeException(Mailbox::whyFailed($host, $port, $sec, $via, 'réception', $msg, $peer));
@@ -538,8 +605,12 @@ class MailImap
             if ($role === '') { $ln = strtolower($name); foreach (['sent' => ['sent', 'envoy', 'éléments envoyés'], 'trash' => ['trash', 'corbeille', 'deleted'], 'drafts' => ['draft', 'brouillon'], 'junk' => ['junk', 'spam', 'indésirable']] as $r => $keys) foreach ($keys as $k) if (str_contains($ln, $k)) $role = $role ?: $r; }
             $label = @mb_convert_encoding($name, 'UTF-8', 'UTF7-IMAP') ?: $name;
             $label = ['inbox' => 'Boîte de réception', 'sent' => 'Envoyés', 'trash' => 'Corbeille', 'drafts' => 'Brouillons', 'junk' => 'Indésirables'][$role] ?? preg_replace('~^(INBOX[./]|\[Gmail\]/)~i', '', $label);
-            $out[] = ['name' => $name, 'label' => $label, 'role' => $role];
+            $out[] = ['name' => $name, 'label' => $label, 'role' => $role, 'raw' => preg_replace('~^(INBOX[./]|\[Gmail\]/)~i', '', (@mb_convert_encoding($name, 'UTF-8', 'UTF7-IMAP') ?: $name))];
         }
+        // Plusieurs dossiers du même type (ex. « Junk », « Spam », « INBOX.spam ») : on ajoute leur vrai nom pour les distinguer
+        $cnt = array_count_values(array_column($out, 'label'));
+        foreach ($out as &$f) if ($cnt[$f['label']] > 1 && $f['role'] !== '' && $f['role'] !== 'inbox' && strcasecmp($f['raw'], $f['label']) !== 0) $f['label'] .= ' (' . $f['raw'] . ')';
+        unset($f);
         $order = ['inbox' => 0, 'drafts' => 1, 'sent' => 2, 'junk' => 3, 'trash' => 4, '' => 5, 'flagged' => 6, 'all' => 7];
         usort($out, fn($a, $b) => [$order[$a['role']] ?? 5, $a['label']] <=> [$order[$b['role']] ?? 5, $b['label']]);
         return $out;
@@ -660,7 +731,7 @@ class MailSmtp
 
     private function open(string $host, int $port, string $sec, string $user, string $pass, string $via = '', string $peer = ''): void
     {
-        $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'SNI_enabled' => true, 'peer_name' => ($via !== '' && $peer !== '') ? $peer : $host]]);
+        $ctx = Mailbox::sslContext($host, $via, $peer);
         $err = 0; $msg = '';
         $this->s = @stream_socket_client(($sec === 'ssl' ? 'ssl://' : 'tcp://') . ($via !== '' ? $via : $host) . ':' . $port, $err, $msg, 15, STREAM_CLIENT_CONNECT, $ctx);
         if (!$this->s) throw new RuntimeException(Mailbox::whyFailed($host, $port, $sec, $via, 'envoi', $msg, $peer));

@@ -40,10 +40,19 @@ class Notify
     }
 
     /** Prévient les responsables si ce réglage est activé. $html est déjà échappé par l'appelant. */
-    public static function admins(string $key, string $subject, string $html, ?string $link = null): void
+    /** Alerte du catalogue (texte modifiable dans Modèles d'emails) */
+    public static function mail(string $key, array $vars, ?string $link = null, array $skip = []): void
+    {
+        if (!self::on($key) || !class_exists('Mails') || !Mails::has($key)) return;
+        [$subject, $html] = Mails::build($key, $vars);
+        self::admins($key, $subject, $html, $link, $skip);
+    }
+
+    public static function admins(string $key, string $subject, string $html, ?string $link = null, array $skip = []): void
     {
         if (!self::on($key)) return;
-        $to = self::recipients();
+        $skip = array_map('strtolower', $skip);
+        $to = array_values(array_filter(self::recipients(), fn($e) => !in_array($e, $skip, true)));
         if (!$to) return;
         if ($link) {
             $url = (class_exists('Seo') ? Seo::origin() : '') . u($link);

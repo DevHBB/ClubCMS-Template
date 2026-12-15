@@ -222,10 +222,8 @@ class Shop
         $th = self::lowThreshold();
         if (!$th || $before <= $th || $after > $th || !class_exists('Notify')) return;
         $name = (string)Database::scalar("SELECT name FROM cc_shop_products WHERE id=?", [$pid]);
-        $what = Notify::e($name) . ($size !== '' ? ' en <strong>' . Notify::e($size) . '</strong>' : '');
-        Notify::admins('admin_stock', ($after ? 'Bientôt épuisé : ' : 'Épuisé : ') . $name . ($size !== '' ? ' (' . $size . ')' : ''),
-            '<p>' . $what . ' : ' . ($after ? 'il n\'en reste que <strong>' . $after . '</strong>.' : '<strong>plus aucun en stock</strong>.') . '</p><p>Pensez à recommander auprès du fournisseur.</p>',
-            '/admin/shop?tab=products&edit=' . $pid);
+        Notify::mail('admin_stock', ['product' => $name . ($size !== '' ? ' (' . $size . ')' : ''), 'stock_title' => $after ? 'Bientôt épuisé' : 'Épuisé',
+            'stock_state' => $after ? 'il n\'en reste que ' . $after . '.' : 'plus aucun en stock.'], '/admin/shop?tab=products&edit=' . $pid);
     }
 
     /** Articles et tailles au stock bas : [['id','name','size','left']] */
@@ -264,8 +262,7 @@ class Shop
             $to = $o['u_email'] ?: ($ad['email'] ?? '');
             if ($to && (!class_exists('Notify') || Notify::on('member_order'))) {
                 try {
-                    Mailer::send($to, (string)($o['u_first'] ?: ($ad['firstname'] ?? '')), 'Commande #' . $o['id'] . ' annulée - ' . Config::get('club_name', 'Club'),
-                        Mailer::template('Commande annulée', '<p>Bonjour ' . htmlspecialchars((string)($o['u_first'] ?: ($ad['firstname'] ?? ''))) . ',</p><p>Le paiement de votre commande <strong>#' . (int)$o['id'] . '</strong> (' . Helpers::price((float)$o['total']) . ') n\'a pas été finalisé. La commande a donc été annulée et les articles remis en vente.</p><p>Aucune somme n\'a été prélevée. Vous pouvez repasser commande quand vous le souhaitez.</p>'));
+                    Mails::send('order_expired', $to, (string)($o['u_first'] ?: ($ad['firstname'] ?? '')), ['order_id' => (int)$o['id'], 'total' => Helpers::price((float)$o['total'])]);
                 } catch (Throwable $e) {}
             }
         }

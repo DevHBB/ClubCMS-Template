@@ -1,7 +1,17 @@
 {
-  "version": "3.9.20",
+  "version": "3.9.23",
   "released": "2026-12-15",
   "changelog": [
+    "Modèles d'emails : les 40 emails envoyés par le site (inscription, mot de passe, commandes, paiements, annulations, expéditions, réservations, liste d'attente, rappels, galerie, forum, tombola, bénévoles, contact, alertes aux responsables) sont modifiables : objet, texte et mise en forme, avec variables cliquables, boutons de mise en forme, aperçu en direct, email de test et retour au texte d'origine",
+    "Modèles d'emails : la mise en page commune (bandeau, contenu, bas de page) est modifiable en HTML, avec aperçu avant d'enregistrer ; le code dangereux est retiré",
+    "Emails : la confirmation de commande avec facture PDF passe maintenant par la boîte mail du club (copie dans « Envoyés », pièce jointe comprise)",
+    "Réservations : un responsable qui annule une inscription envoie bien un email d'annulation (et non plus le texte de la liste d'attente) ; les emails de réservation ont désormais la présentation du club",
+    "Formulaire de contact : chaque message arrive directement dans la boîte mail du club, « Répondre » écrit au visiteur ; l'onglet « Messages du site » ne sert plus que de secours si l'email n'a pas pu arriver",
+    "Boîte mail : deux dossiers au même nom (ex. deux « Indésirables ») sont distingués",
+    "Emails : nouvelle section « Apparence des emails » (logo propre aux emails, couleur du bandeau, taille du logo, bas de page modifiable en HTML simple, aperçu) ; bas de page intégré à la carte ; le lien « Se désabonner » n'apparaît plus que dans la newsletter",
+    "Emails : les messages écrits depuis la boîte mail (réponses, nouveaux messages) peuvent partir avec la présentation du club (option, activée par défaut)",
+    "Emails : une copie de chaque email envoyé automatiquement (commandes, réservations, alertes…) est rangée dans les « Envoyés » de la boîte du club, même s'il est parti par l'envoi de secours ; une seule copie par newsletter",
+    "Boîte mail : si la messagerie du serveur présente un certificat non reconnu (fréquent chez Plesk), le site s'y connecte par l'intérieur du serveur (127.0.0.1), sans que rien ne sorte de la machine ; le diagnostic indique la raison exacte du refus du certificat",
     "Boîte mail : quand la messagerie de votre serveur présente le certificat de l'hébergeur (ex. plesk01-eu-lim1.iglao.net chez IGLAO), le site s'y connecte en restant sur votre serveur et en vérifiant ce certificat ; plus besoin de connaître le nom technique",
     "Boîte mail : quand le serveur répond mais que son certificat est au nom d'un autre serveur (ex. plesk01-eu-lim1.iglao.net chez IGLAO), le bon nom est trouvé et utilisé automatiquement ; message « Certificat » clair au lieu de « connexion impossible »",
     "Boîte mail : bouton « Diagnostiquer la connexion » (adresse du serveur, passage par Cloudflare, ports ouverts ou fermés, certificat et son nom) ; essais supplémentaires automatiques par l'adresse IP du serveur et par le nom inscrit sur le certificat de l'hébergeur",

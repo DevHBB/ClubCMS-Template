@@ -250,8 +250,7 @@ try {
     );
     foreach ($upcomingReminders as $ev) {
         Database::run("INSERT IGNORE INTO cc_benv_reminders_sent (event_id,user_id) VALUES (?,?)", [$ev['id'],$userId]);
-        Mailer::send($user['email'],$user['firstname'],"Rappel bénévole — ".$ev['title'],
-            "<h2>Rappel demain !</h2><p>Vous participez à <strong>".htmlspecialchars($ev['title'])."</strong> le ".date('d/m/Y H:i',strtotime($ev['date_start'])).".</p>");
+        Mails::send('volunteer_reminder', (string)$user['email'], (string)$user['firstname'], ['event_title' => (string)$ev['title'], 'event_date' => date('d/m/Y H:i', strtotime($ev['date_start']))]);
     }
 } catch(Exception $e) {}
 
@@ -322,8 +321,7 @@ if (isset($_POST['join_event'])) {
         $ev = Database::one("SELECT * FROM cc_benv_events WHERE id=?", [$eid]);
         if ($ev) {
             $admins = Database::all("SELECT email,firstname FROM cc_users WHERE role IN ('admin','superadmin')");
-            foreach ($admins as $a) Mailer::send($a['email'],$a['firstname'],"Bénévole inscrit — ".$ev['title'],
-                "<h2>Nouveau bénévole</h2><p><strong>".htmlspecialchars($user['firstname'].' '.$user['lastname'])."</strong> participe à <strong>".htmlspecialchars($ev['title'])."</strong>.</p>");
+            foreach ($admins as $a) Mails::send('volunteer_joined', (string)$a['email'], (string)$a['firstname'], ['member' => $user['firstname'].' '.$user['lastname'], 'event_title' => (string)$ev['title']]);
         }
     } catch(Exception $e) {}
     Helpers::redirect(u('/benevole/planning'));

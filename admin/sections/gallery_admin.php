@@ -28,8 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['approve_sub']) || is
         foreach ($photos as $ph) @unlink($pendDir . '/' . basename($ph['filename']));
         Database::run("DELETE FROM cc_gallery_submission_photos WHERE submission_id=?", [$sid]);
         Database::run("UPDATE cc_gallery_submissions SET status='rejected', admin_note=?, reviewed_by=?, reviewed_at=NOW() WHERE id=?", [$note ?: null, Auth::id(), $sid]);
-        if ($sub['email']) { try { Mailer::send($sub['email'], (string)$sub['firstname'], 'Votre proposition de photos - ' . $club, Mailer::template('Proposition de photos',
-            '<p>Bonjour ' . htmlspecialchars((string)$sub['firstname']) . ',</p><p>Merci pour votre envoi. Ces photos n\'ont pas été retenues pour la galerie.</p>' . ($note ? '<p><em>' . htmlspecialchars($note) . '</em></p>' : ''))); } catch (Throwable $e) {} }
+        if ($sub['email']) { try { Mails::send('gallery_rejected', (string)$sub['email'], (string)$sub['firstname'], ['note' => $note ? '<p><em>' . htmlspecialchars($note) . '</em></p>' : '']); } catch (Throwable $e) {} }
         adminFlash('success', 'Proposition refusée (photos supprimées).');
         Helpers::redirect(u('/admin/gallery?tab=proposals'));
     }
@@ -58,9 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['approve_sub']) || is
     Database::run("DELETE FROM cc_gallery_submission_photos WHERE submission_id=?", [$sid]);
     Database::run("UPDATE cc_gallery_submissions SET status='approved', result_folder_id=?, reviewed_by=?, reviewed_at=NOW() WHERE id=?", [$folderId, Auth::id(), $sid]);
     $f = Database::one("SELECT slug, name FROM cc_gallery_folders WHERE id=?", [$folderId]);
-    if ($sub['email'] && $n) { try { Mailer::send($sub['email'], (string)$sub['firstname'], 'Vos photos sont en ligne - ' . $club, Mailer::template('Vos photos sont en ligne',
-        '<p>Bonjour ' . htmlspecialchars((string)$sub['firstname']) . ',</p><p>Merci ! ' . $n . ' de vos photos ont été publiées dans l\'album <strong>' . htmlspecialchars((string)$f['name']) . '</strong>.</p>'
-        . '<p><a href="' . htmlspecialchars(Seo::origin() . u('/galerie/' . $f['slug'])) . '">Voir l\'album</a></p>')); } catch (Throwable $e) {} }
+    if ($sub['email'] && $n) { try { Mails::send('gallery_published', (string)$sub['email'], (string)$sub['firstname'], ['count' => $n, 'folder_name' => (string)$f['name'], 'folder_url' => Seo::origin() . u('/galerie/' . $f['slug'])]); } catch (Throwable $e) {} }
     if (class_exists('ActivityLog')) ActivityLog::log('gallery_submission_approved', 'gallery', $folderId, ['photos' => $n, 'submission' => $sid]);
     adminFlash('success', "$n photo(s) publiée(s) dans « " . ($f['name'] ?? '') . " ».");
     Helpers::redirect(u('/admin/gallery?tab=proposals'));
@@ -108,7 +105,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_photos'])) {
         if ($uploaded && Config::get('notify_gallery')) {
             $folder  = Database::one("SELECT * FROM cc_gallery_folders WHERE id=?", [$folderId]);
             $members = Database::all("SELECT email, firstname FROM cc_users WHERE status='active'");
-            foreach ($members as $m) Mailer::sendNewGalleryCategory($m['email'], $m['firstname'], $folder);
+            // Envoi en nombre : une seule copie dans « Envoyés » (la première)
+            foreach ($members as $i => $m) { Mailer::$keepCopy = ($i === 0); Mailer::sendNewGalleryCategory($m['email'], $m['firstname'], $folder); }
+            Mailer::$keepCopy = true;
         }
     }
     adminFlash('success', "{$uploaded} photo(s) uploadée(s)."); Helpers::redirect(u('/admin/gallery'));

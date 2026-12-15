@@ -89,15 +89,9 @@ class Scheduler
                 if (!self::once($kind, 0, (int)$u['id'], $u['license_expiry'])) continue;
                 if ($days < 0) {
                     Database::run("UPDATE cc_users SET license_status='expired' WHERE id=? AND license_status='valid'", [$u['id']]);
-                    $title = 'Votre licence a expiré';
-                    $txt = 'Votre licence a expiré le <strong>' . date('d/m/Y', strtotime($u['license_expiry'])) . '</strong>. Pensez à la renouveler auprès de la FFM puis à déposer la nouvelle sur votre espace membre pour continuer à rouler.';
-                } else {
-                    $title = 'Votre licence expire bientôt';
-                    $txt = 'Votre licence expire le <strong>' . date('d/m/Y', strtotime($u['license_expiry'])) . '</strong> (dans ' . $days . ' jour' . ($days > 1 ? 's' : '') . '). Pensez à la renouveler auprès de la FFM, puis à déposer la nouvelle sur votre espace membre.';
                 }
-                Mailer::send($u['email'], (string)$u['firstname'], $title . ' - ' . $club, Mailer::template($title,
-                    '<p>Bonjour ' . htmlspecialchars((string)$u['firstname']) . ',</p><p>' . $txt . '</p>'
-                    . '<p><a href="' . htmlspecialchars($base . u('/membre/licence')) . '" style="display:inline-block;background:#e3122d;color:#fff;padding:.7rem 1.4rem;border-radius:999px;text-decoration:none;font-weight:700">Mettre à jour ma licence</a></p>'));
+                Mails::send($days < 0 ? 'license_expired' : 'license_expiring', (string)$u['email'], (string)$u['firstname'],
+                    ['expiry_date' => date('d/m/Y', strtotime($u['license_expiry'])), 'days' => max(0, $days), 'license_url' => $base . u('/membre/licence')]);
                 $sent++;
             }
         }
@@ -117,10 +111,7 @@ class Scheduler
                 if (!$to || !filter_var($to, FILTER_VALIDATE_EMAIL)) continue;
                 if (!self::once('slot_d1', (int)$b['bid'], (int)$b['user_id'], substr($b['date_start'], 0, 10))) continue;
                 $when = 'demain ' . self::frDate($b['date_start']) . ' de ' . date('H\hi', strtotime($b['date_start'])) . ' à ' . date('H\hi', strtotime($b['date_end']));
-                Mailer::send($to, $name, 'Rappel : ' . $b['title'] . ' demain - ' . $club, Mailer::template('À demain sur la piste !',
-                    '<p>Bonjour ' . htmlspecialchars($name) . ',</p><p>Petit rappel : vous êtes inscrit(e) à <strong>' . htmlspecialchars($b['title']) . '</strong>, ' . $when . '.</p>'
-                    . '<p>Pensez à votre licence, votre équipement et à vérifier la météo. En cas d\'empêchement, annulez votre réservation pour libérer la place.</p>'
-                    . '<p><a href="' . htmlspecialchars($base . u('/planning')) . '" style="display:inline-block;background:#e3122d;color:#fff;padding:.7rem 1.4rem;border-radius:999px;text-decoration:none;font-weight:700">Voir le planning</a></p>'));
+                Mails::send('slot_reminder', (string)$to, (string)$name, ['slot_title' => (string)$b['title'], 'slot_date' => $when, 'planning_url' => $base . u('/planning')]);
                 $sent++;
             }
         }

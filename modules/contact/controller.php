@@ -11,6 +11,7 @@ try {
         firstname VARCHAR(100) DEFAULT NULL,
         email VARCHAR(200) NOT NULL,
         phone VARCHAR(30) DEFAULT NULL,
+        emailed TINYINT(1) NOT NULL DEFAULT 1,
         subject VARCHAR(300) DEFAULT '',
         message TEXT NOT NULL,
         ip VARCHAR(45) DEFAULT '',
@@ -67,21 +68,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_contact']) && Au
     } else {
         Security::recordAttempt('contact');
         // Sauvegarder en BDD
+        $msgId = 0;
         try {
             Database::run(
-                "INSERT INTO cc_contact_messages (name,firstname,email,phone,subject,message,ip) VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO cc_contact_messages (name,firstname,email,phone,subject,message,ip,emailed) VALUES (?,?,?,?,?,?,?,0)",
                 [$name, $first !== '' ? $first : null, $email, $phone !== '' ? $phone : null, $subject, $message, $_SERVER['REMOTE_ADDR'] ?? '']
             );
+            $msgId = (int)Database::get()->lastInsertId();
         } catch(Exception $e) {}
 
-        // Prévenir les responsables (si activé dans L'essentiel)
+        $mv = ['name' => $full, 'email' => $email, 'subject' => $subject !== '' ? $subject : '(sans sujet)', 'message' => $message,
+            'phone' => $phone !== '' ? '<p><strong>Téléphone :</strong> <a href="tel:' . Notify::e(preg_replace('/[^0-9+]/', '', $phone)) . '">' . Notify::e($phone) . '</a></p>' : ''];
+
+        // Le message arrive comme un vrai email dans la boîte du club : « Répondre » écrit directement au visiteur.
+        // S'il n'a pas pu partir, il reste dans Contact > Messages du site (secours).
+        $box = class_exists('Mailer') ? Mailer::siteAccount() : null;
+        $delivered = false;
+        if ($box) {
+            try {
+                Mailer::$keepCopy = false; // inutile de garder dans « Envoyés » un message que la boîte s'envoie à elle-même
+                $delivered = Mails::send('contact_message', (string)$box['email'], (string)($box['name'] ?? ''), array_merge($mv, ['subject' => $subject !== '' ? $subject : $full]), ['reply_to' => $email, 'reply_name' => $full]);
+            } catch (Throwable $e) {} finally { Mailer::$keepCopy = true; }
+            if ($delivered && $msgId) try { Database::run("UPDATE cc_contact_messages SET emailed=1, read_at=NOW() WHERE id=?", [$msgId]); } catch (Throwable $e) {}
+        }
+
+        // Prévenir les autres responsables (si activé dans L'essentiel), sauf la boîte qui vient de le recevoir
         try {
-            Notify::admins('admin_contact', 'Nouveau message : ' . $subject,
-                '<p><strong>De :</strong> ' . Notify::e($full) . ' &lt;' . Notify::e($email) . '&gt;</p>'
-                . ($phone !== '' ? '<p><strong>Téléphone :</strong> <a href="tel:' . Notify::e(preg_replace('/[^0-9+]/', '', $phone)) . '">' . Notify::e($phone) . '</a></p>' : '')
-                . '<p><strong>Sujet :</strong> ' . Notify::e($subject) . '</p>'
-                . '<div style="background:#f8fafc;padding:1rem;border-radius:8px;white-space:pre-wrap">' . Notify::e($message) . '</div>',
-                '/admin/contact');
+            Notify::mail('admin_contact', $mv + ['warning' => $delivered ? '' : '<p style="color:#b45309"><strong>Ce message n\'a pas pu arriver dans la boîte mail du club :</strong> il est gardé dans Contact › Messages du site.</p>'],
+                $delivered ? null : '/admin/contact?tab=messages', $delivered ? [(string)$box['email']] : []);
         } catch(Exception $e) {}
 
         $sent = true;

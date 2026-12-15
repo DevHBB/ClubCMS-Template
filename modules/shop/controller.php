@@ -211,61 +211,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
             : "<p style='background:#eff6ff;border-left:4px solid #3b82f6;padding:.875rem;border-radius:6px;color:#1e3a8a;margin:1rem 0'>Paiement en ligne : vous recevrez un second email dès que le paiement sera confirmé. S'il n'a pas abouti, vous pouvez le relancer depuis « Mes commandes ».</p>";
         $invoiceRef = $invNumber ? "<p style='color:#374151'><strong>Facture :</strong> " . htmlspecialchars($invNumber) . "</p>" : '';
         
-        $itemsHtml = '';
-        foreach ($items as $it) {
-            $variantLine = !empty($it['variant'])
-                ? '<br><span style="font-size:.78rem;color:#6b7280;font-style:italic">' . htmlspecialchars($it['variant']) . '</span>'
-                : '';
-            $itemsHtml .= '<tr>'
-                . '<td style="padding:.4rem .75rem;border-bottom:1px solid #f1f5f9">'
-                    . htmlspecialchars($it['name']) . $variantLine
-                . '</td>'
-                . '<td style="padding:.4rem .75rem;border-bottom:1px solid #f1f5f9;text-align:center">×' . (int)$it['qty'] . '</td>'
-                . '<td style="padding:.4rem .75rem;border-bottom:1px solid #f1f5f9;text-align:right;font-weight:600">' . Helpers::price($it['price'] * $it['qty']) . '</td>'
-                . '</tr>';
-        }
+        $rows = [];
+        foreach ($items as $it) $rows[] = [htmlspecialchars($it['name']) . (!empty($it['variant']) ? '<br><span style="font-size:12px;color:#6b7280;font-style:italic">' . htmlspecialchars($it['variant']) . '</span>' : ''), '×' . (int)$it['qty'], Helpers::price($it['price'] * $it['qty'])];
+        $tot = [];
+        if ($discount > 0) $tot[] = ['Code ' . htmlspecialchars($promo['code']), '-' . Helpers::price($discount)];
+        if ($shipFee > 0) $tot[] = ['Frais d\'envoi', Helpers::price($shipFee)];
+        $tot[] = ['Total', Helpers::price($total)];
+        $vars = [
+            'order_id' => $orderId, 'total' => Helpers::price($total),
+            'delivery' => $delivery === 'pickup' ? 'Retrait : ' . $address['pickup'] : 'Envoi à : ' . $address['address'] . ', ' . $address['zip'] . ' ' . $address['city'],
+            'items' => Mails::itemsTable($rows, $tot),
+            'payment_info' => $invoiceNote . $invoiceRef,
+            'invoice_note' => $pdfData ? '<p style="color:#64748b;font-size:14px">Votre facture est jointe à cet email.</p>' : '',
+        ];
 
-        $emailBody = "
-<h2 style='color:#111827;margin-top:0'>Commande confirmée</h2>
-<p style='color:#374151'>Bonjour <strong>" . htmlspecialchars((string)$user['firstname']) . "</strong>,</p>
-<p style='color:#374151'>Votre commande <strong>#{$orderId}</strong> a bien été enregistrée.</p>
-{$invoiceNote}
-{$invoiceRef}
-<p style='color:#374151'><strong>" . ($delivery === 'pickup' ? 'Retrait :</strong> ' . htmlspecialchars($address['pickup']) : 'Envoi à :</strong> ' . htmlspecialchars($address['address'] . ', ' . $address['zip'] . ' ' . $address['city'])) . "</p>
-<table style='width:100%;border-collapse:collapse;margin:1rem 0;font-size:.9rem'>
-  <thead><tr style='background:#f8fafc'><th style='padding:.5rem .75rem;text-align:left'>Article</th><th style='padding:.5rem .75rem;text-align:center'>Qté</th><th style='padding:.5rem .75rem;text-align:right'>Prix</th></tr></thead>
-  <tbody>{$itemsHtml}</tbody>
-  <tfoot>" . ($discount > 0 ? "<tr><td colspan='2' style='padding:.4rem .75rem'>Code " . htmlspecialchars($promo['code']) . "</td><td style='padding:.4rem .75rem;text-align:right'>-" . Helpers::price($discount) . "</td></tr>" : '') . ($shipFee > 0 ? "<tr><td colspan='2' style='padding:.4rem .75rem'>Frais d'envoi</td><td style='padding:.4rem .75rem;text-align:right'>" . Helpers::price($shipFee) . "</td></tr>" : '') . "<tr style='font-weight:700'><td colspan='2' style='padding:.6rem .75rem;border-top:2px solid #e2e8f0'>Total</td><td style='padding:.6rem .75rem;border-top:2px solid #e2e8f0;text-align:right'>" . Helpers::price($total) . "</td></tr></tfoot>
-</table>
-" . ($pdfData ? "<p style='color:#64748b;font-size:.875rem'>Votre facture est jointe à cet email.</p>" : '') . "
-<p style='color:#94a3b8;font-size:.8rem;margin-top:1.5rem'>Merci de votre confiance — {$club}</p>";
-
-        // Envoyer avec pièce jointe si PDF disponible (si l'email de confirmation est activé)
-        if (class_exists('Notify') && !Notify::on('member_order')) {
-            // email client désactivé dans L'essentiel
-        } elseif ($pdfData && class_exists('Mailer')) {
-            Mailer::sendWithAttachment(
-                $user['email'], $user['firstname'],
-                "Commande #{$orderId} confirmée — {$club}",
-                Mailer::template("Confirmation de commande", $emailBody),
-                $pdfData,
-                "facture-{$invNumber}.pdf"
-            );
-        } else {
-            Mailer::send($user['email'], $user['firstname'],
-                "Commande #{$orderId} confirmée — {$club}",
-                Mailer::template("Confirmation de commande", $emailBody)
-            );
+        // Envoyer avec la facture en pièce jointe si elle existe (si l'email de confirmation est activé)
+        if (!class_exists('Notify') || Notify::on('member_order')) {
+            Mails::send('order', (string)$user['email'], (string)$user['firstname'], $vars,
+                $pdfData ? ['files' => [['name' => 'facture-' . $invNumber . '.pdf', 'type' => 'application/pdf', 'data' => $pdfData]]] : []);
         }
 
         // Prévenir les responsables (si activé dans L'essentiel)
         $pmLbl = ['helloasso' => 'HelloAsso', 'stripe' => 'Stripe', 'paypal' => 'PayPal', 'offline' => 'sur place / virement'][$method] ?? $method;
-        Notify::admins('admin_order', 'Nouvelle commande #' . $orderId . ' - ' . Helpers::price($total),
-            '<p>Nouvelle commande de <strong>' . Notify::e($user['firstname'] . ' ' . $user['lastname']) . '</strong>.</p>'
-            . '<p>' . ($delivery === 'pickup' ? 'Retrait au club' : 'Envoi postal') . ($note !== '' ? ' - Message : « ' . Notify::e($note) . ' »' : '') . '</p>'
-            . '<p>Montant : <strong>' . Helpers::price($total) . '</strong> - Paiement : ' . Notify::e($pmLbl) . (Payments::isOnline($method) ? ' (en attente de confirmation du paiement)' : '') . '</p>'
-            . ($invNumber ? '<p>Facture : ' . Notify::e($invNumber) . '</p>' : ''),
-            '/admin/shop?tab=orders');
+        Notify::mail('admin_order', [
+            'order_id' => $orderId, 'customer' => $user['firstname'] . ' ' . $user['lastname'], 'total' => Helpers::price($total),
+            'delivery' => ($delivery === 'pickup' ? 'Retrait au club' : 'Envoi postal') . ($note !== '' ? ' - Message : « ' . $note . ' »' : ''),
+            'payment' => $pmLbl . (Payments::isOnline($method) ? ' (en attente de confirmation du paiement)' : ''),
+            'details' => $invNumber ? '<p>Facture : ' . Notify::e($invNumber) . '</p>' : '',
+        ], '/admin/shop?tab=orders');
     } catch(Exception $e) {
         error_log('Email confirmation error: ' . $e->getMessage());
     }

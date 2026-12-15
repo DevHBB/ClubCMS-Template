@@ -57,9 +57,8 @@ if ($action === 'proposer') {
                 foreach ($saved as [$fn, $orig]) Database::run("INSERT INTO cc_gallery_submission_photos (submission_id, filename, original_name) VALUES (?,?,?)", [$sid, $fn, $orig]);
                 try {
                     $u = Auth::user();
-                    Notify::admins('admin_gallery', 'Galerie : nouvelle proposition de photos',
-                        '<p><strong>' . Notify::e(trim(($u['firstname'] ?? '') . ' ' . ($u['lastname'] ?? ''))) . '</strong> propose ' . count($saved) . ' photo(s) '
-                        . ($folderOk ? 'pour un album existant.' : 'pour un nouvel album « ' . Notify::e($albumName) . ' ».') . '</p>',
+                    Notify::mail('admin_gallery', ['member' => trim(($u['firstname'] ?? '') . ' ' . ($u['lastname'] ?? '')), 'count' => count($saved),
+                        'album' => $folderOk ? 'pour un album existant' : 'pour un nouvel album « ' . $albumName . ' »'],
                         '/admin/gallery?tab=proposals');
                 } catch (Throwable $e) {}
                 $propOk = true;

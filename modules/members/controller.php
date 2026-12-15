@@ -59,11 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_delete']) && 
         'email' => $user['email'], 'reason' => $reason, 'requested_at' => date('Y-m-d H:i:s'),
     ]), 'delete_requests');
     try {
-        Mailer::send(Config::get('club_email'), 'Admin',
-            'Demande de suppression — '.$user['firstname'].' '.$user['lastname'],
-            '<p><strong>'.$user['firstname'].' '.$user['lastname'].'</strong> ('.$user['email'].') demande la suppression de son compte.</p>'.
-            ($reason ? '<p>Motif : '.htmlspecialchars($reason).'</p>' : '')
-        );
+        Mails::send('delete_request', (string)Config::get('club_email'), 'Responsable', ['member' => $user['firstname'].' '.$user['lastname'], 'email' => (string)$user['email'], 'reason' => $reason !== '' ? $reason : '(non précisé)']);
     } catch(Exception $e) {}
     $_SESSION['flash'] = ['type'=>'success','msg'=>'Votre demande a été envoyée. Un administrateur la traitera sous 30 jours.'];
     Helpers::redirect(u('/membre/confidentialite'));
@@ -146,9 +142,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'profil' && isset($_POS
         Auth::forgetDevices((int)$user['id']);
         if (class_exists('ActivityLog')) ActivityLog::log($on ? '2fa_enabled' : '2fa_disabled', 'user', (int)$user['id'], []);
         try {
-            Mailer::send($user['email'], (string)$user['firstname'], 'Sécurité de votre compte - ' . Config::get('club_name', ''),
-                Mailer::template('Double authentification ' . ($on ? 'activée' : 'désactivée'),
-                    '<p>Bonjour ' . htmlspecialchars((string)$user['firstname']) . ',</p><p>La double authentification par email vient d\'être <strong>' . ($on ? 'activée' : 'désactivée') . '</strong> sur votre compte.</p><p style="color:#64748b">Si ce n\'est pas vous, changez immédiatement votre mot de passe et prévenez le club.</p>'));
+            Mails::send('twofa_changed', (string)$user['email'], (string)$user['firstname'], ['state' => $on ? 'activée' : 'désactivée']);
         } catch (Throwable $e) {}
         $_SESSION['flash'] = ['type' => 'success', 'msg' => $on ? 'Double authentification activée : un code vous sera demandé à chaque connexion sur un nouvel appareil.' : 'Double authentification désactivée.'];
     }

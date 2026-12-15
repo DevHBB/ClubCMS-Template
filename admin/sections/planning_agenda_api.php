@@ -24,11 +24,7 @@ $agNotify = function (int $sid, string $what) {
         $when = Helpers::dateTimeFormat($slot['date_start']) . ' – ' . date('H:i', strtotime($slot['date_end']));
         if ($mail) {
             try {
-                Mailer::send($mail, (string)$name, 'Changement : ' . $slot['title'] . ' — ' . Config::get('club_name'),
-                    Mailer::template($what === 'deleted' ? 'Créneau annulé' : 'Créneau déplacé',
-                        '<p>Bonjour ' . htmlspecialchars((string)$name) . ',</p><p>' . ($what === 'deleted'
-                            ? 'Le créneau <strong>' . htmlspecialchars($slot['title']) . '</strong> du ' . htmlspecialchars($when) . ' est annulé.'
-                            : 'Le créneau <strong>' . htmlspecialchars($slot['title']) . '</strong> auquel vous êtes inscrit a changé : il a maintenant lieu le <strong>' . htmlspecialchars($when) . '</strong>.') . '</p>'));
+                Mails::send($what === 'deleted' ? 'slot_deleted' : 'slot_moved', (string)$mail, (string)$name, ['slot_title' => (string)$slot['title'], 'slot_date' => $when]);
                 $n++;
             } catch (Throwable $e) {}
         }

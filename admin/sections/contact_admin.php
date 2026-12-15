@@ -74,6 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['mbx_account_save']) 
             foreach (Mailbox::localTargets() as $ip) $routes[] = [$h, $ip, ''];
             // Messagerie du serveur qui présente le certificat de l'hébergeur (ex. plesk01-eu-lim1.iglao.net) : on garde son propre serveur, on accepte ce nom-là
             foreach (Mailbox::diagnoseCertNames($h, $a[$pk]) as $cn) foreach (array_reverse(Mailbox::localTargets()) as $ip) $routes[] = [$h, $ip, $cn];
+            $routes[] = [$h, '127.0.0.1', '*']; // dernier recours : connexion locale, sans quitter le serveur
             break;
         }
         // Certificat au nom du serveur de l'hébergeur (ex. plesk01-eu-lim1.iglao.net) : ce nom-là est souvent le bon serveur mail
@@ -87,11 +88,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['mbx_account_save']) 
             try {
                 if ($kind === 'imap') { $c = new MailImap(); $c->connect($h, $a[$pk], $a[$sk], $local, $peer); $c->login($a['user'], Mailbox::open($a['pass'])); $c->logout(); }
                 else (new MailSmtp())->check($h, $a[$pk], $a[$sk], $a['user'], Mailbox::open($a['pass']), $local, $peer);
-                if ($h !== $a[$hk] || $local !== '') $switched[] = $label . ' : ' . $h . ($local !== '' ? ' (par ' . ($local === '127.0.0.1' ? 'l\'intérieur du serveur' : 'l\'adresse IP du serveur ' . $local) . ($peer !== '' ? ', certificat de l\'hébergeur ' . $peer : '') . ')' : '');
+                if ($h !== $a[$hk] || $local !== '') $switched[] = $label . ' : ' . $h . ($local !== '' ? ' (par ' . ($local === '127.0.0.1' ? 'l\'intérieur du serveur' : 'l\'adresse IP du serveur ' . $local) . ($peer === '*' ? ', connexion locale sans sortir du serveur, car le certificat de la messagerie n\'est pas reconnu' : ($peer !== '' ? ', certificat de l\'hébergeur ' . $peer : '')) . ')' : '');
                 $a[$hk] = $h; $a[$kind . '_local'] = $local; $a[$kind . '_peer'] = $peer; $err = '';
                 return;
             } catch (Throwable $e) {
-                $tried[] = $h . ($local !== '' ? ' (via ' . $local . ($peer !== '' ? ', certificat ' . $peer : '') . ')' : '');
+                $tried[] = $h . ($local !== '' ? ' (via ' . $local . ($peer === '*' ? ', local' : ($peer !== '' ? ', certificat ' . $peer : '')) . ')' : '');
                 $err = $label . ' : ' . $certMsg($e, $h);
                 if (!$unreach($e) && !str_starts_with($e->getMessage(), 'Certificat')) return; // mot de passe refusé… : inutile d'essayer ailleurs
             }
@@ -238,7 +239,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mbx_send'])) {
         // transfert : on joint aussi les pièces du message d'origine
         if ($orig && ($_POST['mode'] ?? '') === 'forward') foreach ($orig['attachments'] as $a) { $total += $a['size']; if ($total <= 20 * 1048576) $files[] = ['name' => $a['name'], 'type' => $a['type'], 'data' => $a['data']]; }
         $reply = ($orig && ($_POST['mode'] ?? '') !== 'forward') ? ['message_id' => trim((string)($orig['headers']['message-id'] ?? '')), 'references' => (string)($orig['headers']['references'] ?? '')] : [];
-        $raw = Mailbox::send($acc, $split($_POST['to'] ?? ''), $split($_POST['cc'] ?? ''), (string)($_POST['subject'] ?? ''), $html, $files, $reply);
+        $raw = Mailbox::send($acc, $split($_POST['to'] ?? ''), $split($_POST['cc'] ?? ''), (string)($_POST['subject'] ?? ''), Mailer::wrapManual((string)($_POST['subject'] ?? ''), $html), $files, $reply);
         // rangé dans « Envoyés » (Gmail le fait déjà tout seul) et message d'origine marqué « répondu »
         try {
             $c ??= Mailbox::imap($acc);
@@ -267,11 +268,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (int)($_POST['reply_msg'] ?? 0)) {
     $acc = $mbxAccounts[0] ?? null;
     if ($acc) {
         try {
-            $raw = Mailbox::send($acc, [$msg['email']], [], $subject, $html);
+            $raw = Mailbox::send($acc, [$msg['email']], [], $subject, Mailer::wrapManual($subject, $html));
             $ok = true;
             try { if (!str_contains($acc['smtp_host'], 'gmail.com')) { $c = Mailbox::imap($acc); $sent = array_values(array_filter($c->folders(), fn($f) => $f['role'] === 'sent'))[0]['name'] ?? null; if ($sent) $c->append($sent, $raw); $c->logout(); } } catch (Throwable $e) {}
         } catch (Throwable $e) { $err = $e->getMessage(); }
-    } else $ok = Mailer::send($msg['email'], $msg['name'], $subject, $html);
+    } else $ok = Mailer::send($msg['email'], $msg['name'], $subject, Mailer::wrapManual($subject, $html));
     if ($ok) {
         Database::run("UPDATE cc_contact_messages SET replied_at=NOW(), reply=?, replied_by=?, read_at=COALESCE(read_at, NOW()) WHERE id=?", [mb_substr($text, 0, 10000), Auth::id(), (int)$msg['id']]);
         adminFlash('success', 'Réponse envoyée à ' . $msg['email'] . '.');
@@ -297,7 +298,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['save_contact']) && Auth
 try {
     Database::run("CREATE TABLE IF NOT EXISTS cc_contact_messages (
         id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(200) NOT NULL,
-        firstname VARCHAR(100) DEFAULT NULL, email VARCHAR(200) NOT NULL, phone VARCHAR(30) DEFAULT NULL, subject VARCHAR(300) DEFAULT '',
+        firstname VARCHAR(100) DEFAULT NULL, email VARCHAR(200) NOT NULL, phone VARCHAR(30) DEFAULT NULL, emailed TINYINT(1) NOT NULL DEFAULT 1, subject VARCHAR(300) DEFAULT '',
         message TEXT NOT NULL, ip VARCHAR(45) DEFAULT '',
         read_at DATETIME DEFAULT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )");
@@ -333,10 +334,14 @@ ob_start();
 <!-- Onglets -->
 <div class="ct-tabs">
   <a href="<?=u('/admin/contact?tab=mail')?>" class="btn <?=$tab==='mail'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('mail',16)?> Boîte mail<?php $mbxN = Mailbox::unread(); if ($mbxN > 0): ?><span class="ct-nb"><?=$mbxN?></span><?php endif; ?></a>
+  <?php // Messages du site = secours : affiché seulement s'il n'y a pas de boîte reliée ou si des messages n'ont pas pu y arriver
+  $undelivered = 0; try { $undelivered = (int)Database::scalar("SELECT COUNT(*) FROM cc_contact_messages WHERE emailed=0 AND replied_at IS NULL"); } catch (Throwable $e) {}
+  if (!$mbxAccounts || $undelivered > 0 || $tab === 'messages'): ?>
   <a href="<?=u('/admin/contact?tab=messages')?>" class="btn <?=$tab==='messages'?'btn-primary':'btn-ghost'?>">
     <?=Theme::icon('download',16)?> Messages du site
     <?php if($unread>0): ?><span class="ct-nb"><?=$unread?></span><?php endif; ?>
   </a>
+  <?php endif; ?>
   <a href="<?=u('/admin/contact?tab=config')?>" class="btn <?=$tab==='config'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('settings',16)?> Page contact</a>
 </div>
 <style>
@@ -347,6 +352,10 @@ ob_start();
 <?php if($tab==='mail'):
   $showAcc = !$mbxAccounts || isset($_GET['comptes']) || isset($_GET['edit']);
 ?>
+<?php if ($mbxAccounts && $undelivered > 0): ?>
+<div class="ct-fallback"><?=Theme::icon('alert',18)?><span><b><?=$undelivered?> message<?=$undelivered > 1 ? 's' : ''?> du formulaire de contact <?=$undelivered > 1 ? 'n\'ont' : 'n\'a'?> pas pu arriver dans la boîte mail.</b> <?=$undelivered > 1 ? 'Ils sont gardés' : 'Il est gardé'?> en secours.</span><a href="<?=u('/admin/contact?tab=messages')?>" class="btn btn-sm btn-primary">Voir</a></div>
+<style>.ct-fallback{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;background:#fffbeb;border:1.5px solid #fde68a;color:#92400e;border-radius:12px;padding:.7rem .9rem;margin-bottom:1rem;font-size:.86rem}.ct-fallback span{flex:1;min-width:200px}</style>
+<?php endif; ?>
 <?php if ($showAcc):
   // Le réglage des boîtes mail se fait à un seul endroit : Paramètres > Emails
   if ($mbxAccounts) Helpers::redirect(u('/admin/config?tab=email' . (isset($_GET['edit']) ? '&edit=' . rawurlencode((string)$_GET['edit']) : '&compte=1') . '#boite'));
@@ -530,15 +539,21 @@ html.mbx-noscroll,html.mbx-noscroll body{overflow:hidden}
 <?php else: ?>
 <!-- ── Messages reçus ── -->
 <?php
-try { $msgs = Database::all("SELECT m.*, TRIM(CONCAT(IFNULL(u.firstname,''), ' ', IFNULL(u.lastname,''))) AS replied_name FROM cc_contact_messages m LEFT JOIN cc_users u ON u.id = m.replied_by ORDER BY m.created_at DESC LIMIT 100"); }
+$showAllMsgs = isset($_GET['tous']) || !$mbxAccounts;
+try { $msgs = Database::all("SELECT m.*, TRIM(CONCAT(IFNULL(u.firstname,''), ' ', IFNULL(u.lastname,''))) AS replied_name FROM cc_contact_messages m LEFT JOIN cc_users u ON u.id = m.replied_by " . ($showAllMsgs ? '' : 'WHERE m.emailed=0 ') . "ORDER BY m.created_at DESC LIMIT 100"); }
 catch(Exception $e) { try { $msgs = Database::all("SELECT * FROM cc_contact_messages ORDER BY created_at DESC LIMIT 100"); } catch(Exception $e2) { $msgs = []; } }
 foreach ($msgs as &$mm) $mm['name'] = trim(($mm['firstname'] ?? '') . ' ' . $mm['name']); unset($mm); // prénom + nom
 ?>
 <div style="max-width:800px">
+  <?php if ($mbxAccounts): ?>
+  <p class="ct-fb-intro"><?=Theme::icon('info',16)?> <span>Les messages du formulaire de contact arrivent directement dans la <a href="<?=u('/admin/contact?tab=mail')?>">boîte mail</a> : vous y répondez comme à un email. Ici ne restent, en secours, que ceux qui n'ont pas pu y arriver.
+    <?php if ($showAllMsgs): ?><a href="<?=u('/admin/contact?tab=messages')?>">Ne voir que ceux-là</a><?php else: ?><a href="<?=u('/admin/contact?tab=messages&tous=1')?>">Voir aussi les messages arrivés par email</a><?php endif; ?></span></p>
+  <style>.ct-fb-intro{display:flex;gap:.5rem;align-items:flex-start;color:#475569;font-size:.85rem;line-height:1.5;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:.7rem .85rem;margin:0 0 1rem}.ct-fb-intro svg{flex:none;margin-top:.15rem}.ct-fb-intro a{color:var(--color-primary,#dc2626);font-weight:600}</style>
+  <?php endif; ?>
   <?php if(empty($msgs)): ?>
   <div style="background:#f8fafc;border-radius:12px;padding:3rem;text-align:center;color:#94a3b8">
     <div style="font-size:2.5rem;margin-bottom:.5rem"><?=Theme::icon('dot',16)?></div>
-    Aucun message reçu pour le moment.
+    <?=$mbxAccounts && !$showAllMsgs ? 'Rien en attente : tous les messages sont arrivés dans la boîte mail.' : 'Aucun message reçu pour le moment.'?>
   </div>
   <?php else: ?>
   <?php foreach($msgs as $msg): ?>

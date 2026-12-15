@@ -192,15 +192,10 @@ class Payments
         try {
             $o = Database::one("SELECT o.total, u.email, u.firstname FROM cc_shop_orders o JOIN cc_users u ON u.id=o.user_id WHERE o.id=?", [$orderId]);
             if ($o && class_exists('Mailer') && (!class_exists('Notify') || Notify::on('member_order'))) {
-                $club = (string)Config::get('club_name', 'Club');
-                Mailer::send($o['email'], $o['firstname'], "Paiement reçu - commande #{$orderId}",
-                    Mailer::template('Paiement reçu', '<p>Bonjour ' . htmlspecialchars((string)$o['firstname']) . ',</p><p>Nous avons bien reçu votre paiement de <strong>'
-                        . Helpers::price((float)$o['total']) . '</strong> pour la commande <strong>#' . $orderId . '</strong>. Merci !</p><p style="color:#94a3b8;font-size:.8rem">' . htmlspecialchars($club) . '</p>'));
+                Mails::send('order_paid', (string)$o['email'], (string)$o['firstname'], ['order_id' => $orderId, 'total' => Helpers::price((float)$o['total'])]);
             }
             if (class_exists('ActivityLog')) ActivityLog::log('order_paid_online', 'order', $orderId, []);
-            if (class_exists('Notify') && $o) Notify::admins('admin_paid', 'Commande #' . $orderId . ' payée en ligne',
-                '<p>Le paiement de la commande <strong>#' . $orderId . '</strong> (' . Helpers::price((float)$o['total']) . ') a été vérifié et encaissé. La commande est passée en « payée ».</p>',
-                '/admin/shop?tab=orders');
+            if (class_exists('Notify') && $o) Notify::mail('admin_paid', ['order_id' => $orderId, 'total' => Helpers::price((float)$o['total'])], '/admin/shop?tab=orders');
         } catch (Throwable $e) {}
     }
 

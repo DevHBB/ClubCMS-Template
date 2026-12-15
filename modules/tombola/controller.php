@@ -92,10 +92,7 @@ if (isset($_POST['draw'])) {
         [$winner['user_id'], $winner['name'], $tid]);
     if (!empty($winner['email'])) {
         try {
-            Mailer::send($winner['email'], $winner['name'],
-                'Vous avez gagné la tombola — ' . $t['name'],
-                '<h2>Félicitations ' . htmlspecialchars($winner['name']) . ' !</h2><p>Vous avez remporté la tombola <strong>' . htmlspecialchars($t['name']) . '</strong>. Contactez-nous pour récupérer votre lot !</p>'
-            );
+            Mails::send('tombola_win', (string)$winner['email'], (string)$winner['name'], ['tombola_name' => (string)$t['name']]);
         } catch(Exception $e) {}
     }
     echo json_encode(['winner' => $winner['name']]);

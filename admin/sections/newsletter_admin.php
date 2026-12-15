@@ -53,9 +53,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['send_campaign']) || 
     if (!$subscribers) { adminFlash('error','Personne n\'est encore inscrit à la newsletter : rien n\'a été envoyé.'); $_SESSION['nl_draft'] = ['subject' => $subject, 'body' => $raw]; Helpers::redirect(u('/admin/newsletter')); }
     @set_time_limit(600);
     $sent = 0; $fail = 0;
-    foreach ($subscribers as $sub) {
+    foreach ($subscribers as $i => $sub) {
+        Mailer::$keepCopy = ($i === 0); // une seule copie de la newsletter dans « Envoyés », pas une par abonné
         Mailer::send($sub['email'], $sub['firstname'] ?? '', $subject, $build($sub)) ? $sent++ : $fail++;
     }
+    Mailer::$keepCopy = true;
     Database::insert("INSERT INTO cc_newsletter_campaigns (subject, body, sent_at, sent_count) VALUES (?,?,NOW(),?)", [$subject, $body, $sent]);
     adminFlash($fail ? 'warning' : 'success', "Newsletter envoyée à {$sent} abonné" . ($sent > 1 ? 's' : '') . '.' . ($fail ? " {$fail} envoi(s) en échec." : ''));
     Helpers::redirect(u('/admin/newsletter'));

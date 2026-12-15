@@ -269,8 +269,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_tracking'])) {
             if ($oo['email'] && (!class_exists('Notify') || Notify::on('member_order'))) {
                 $url = Shop::trackingUrl($ad['carrier'], $ad['tracking']);
                 try {
-                    Mailer::send($oo['email'], (string)$oo['firstname'], 'Commande #' . $oid . ' expédiée - ' . Config::get('club_name', 'Club'),
-                        Mailer::template('Votre commande est en route', '<p>Bonjour ' . htmlspecialchars((string)$oo['firstname']) . ',</p><p>Votre commande <strong>#' . $oid . '</strong> vient d\'être expédiée (' . htmlspecialchars(Shop::CARRIERS[$ad['carrier']]) . ').</p><p>Numéro de suivi : <strong>' . htmlspecialchars($ad['tracking']) . '</strong>' . ($url ? '<br><a href="' . htmlspecialchars($url) . '">Suivre mon colis</a>' : '') . '</p>'));
+                    Mails::send('order_shipped', (string)$oo['email'], (string)$oo['firstname'], ['order_id' => $oid, 'carrier' => Shop::CARRIERS[$ad['carrier']], 'tracking' => $ad['tracking'],
+                        'tracking_link' => $url ? '<p><a href="' . htmlspecialchars($url) . '">Suivre mon colis</a></p>' : '']);
                 } catch (Throwable $e) { error_log('tracking mail: ' . $e->getMessage()); }
             }
         }
@@ -332,8 +332,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_order_status']
                         $tu = Shop::trackingUrl($ad['carrier'] ?? '', $ad['tracking']);
                         $extra .= '<p>Numéro de suivi : <strong>' . htmlspecialchars($ad['tracking']) . '</strong>' . ($tu ? ' - <a href="' . htmlspecialchars($tu) . '">suivre le colis</a>' : '') . '</p>';
                     }
-                    Mailer::send($oo['email'], (string)$oo['firstname'], 'Commande #' . $oid . ' ' . $lbl . ' - ' . Config::get('club_name', 'Club'),
-                        Mailer::template('Votre commande', '<p>Bonjour ' . htmlspecialchars((string)$oo['firstname']) . ',</p><p>Votre commande <strong>#' . $oid . '</strong> (' . Helpers::price((float)$oo['total']) . ') est maintenant <strong>' . htmlspecialchars($lbl) . '</strong>.</p>' . $extra));
+                    Mails::send('order_status', (string)$oo['email'], (string)$oo['firstname'], ['order_id' => $oid, 'total' => Helpers::price((float)$oo['total']), 'status' => $lbl, 'details' => $extra]);
                 }
             } catch (Throwable $e) { error_log('order status mail: ' . $e->getMessage()); }
         }
@@ -456,12 +455,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
 
     // ── Envoyer l'email au client ─────────────────────────────
     if ($clientEmail) {
-        $itemsHtml = '';
-        foreach ($items as $it) {
-            $itemsHtml .= '<tr><td style="padding:.4rem .75rem">' . htmlspecialchars($it['name']) . '</td>'
-                . '<td style="padding:.4rem .75rem;text-align:center">×' . (int)$it['qty'] . '</td>'
-                . '<td style="padding:.4rem .75rem;text-align:right">' . Helpers::price($it['price'] * $it['qty']) . '</td></tr>';
-        }
+        $rows = [];
+        foreach ($items as $it) $rows[] = [htmlspecialchars($it['name']), '×' . (int)$it['qty'], Helpers::price($it['price'] * $it['qty'])];
         $refundNote = '';
         if (!$wasPaid) {
             $refundNote = '<p style="color:#64748b">Aucun paiement n\'avait été reçu pour cette commande : il n\'y a rien à rembourser.</p>';
@@ -470,23 +465,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
         } else {
             $refundNote = '<p style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:.875rem;color:#9a3412"><strong>Remboursement à traiter manuellement.</strong> Vous recevrez <strong>' . $total . ' €</strong> par ' . ($method === 'paypal' ? 'PayPal' : ($method === 'stripe' || $method === 'helloasso' ? 'remboursement sur votre carte' : 'virement bancaire')) . ' dans les prochains jours.</p>';
         }
-        $emailBody = '
-<div>
-  <div>
-    <p>Bonjour <strong>' . htmlspecialchars($clientName) . '</strong>,</p>
-    <p>Votre commande <strong>#' . $oid . '</strong> a été annulée. Voici le récapitulatif :</p>
-    <table style="width:100%;border-collapse:collapse;margin:1rem 0;font-size:.9rem">
-      <thead><tr style="background:#f8fafc"><th style="padding:.4rem .75rem;text-align:left">Article</th><th style="padding:.4rem .75rem;text-align:center">Qté</th><th style="padding:.4rem .75rem;text-align:right">Prix</th></tr></thead>
-      <tbody>' . $itemsHtml . '</tbody>
-      <tfoot><tr style="font-weight:700;border-top:2px solid #e2e8f0"><td colspan="2" style="padding:.5rem .75rem">' . ($wasPaid ? 'Total remboursé' : 'Total') . '</td><td style="padding:.5rem .75rem;text-align:right">' . $total . ' €</td></tr></tfoot>
-    </table>
-    ' . $refundNote . '
-    <p style="color:#64748b;font-size:.875rem;margin-top:1rem">Pour toute question, contactez-nous à <a href="mailto:' . htmlspecialchars(Config::get('club_email','')) . '">' . htmlspecialchars(Config::get('club_email','')) . '</a>.</p>
-  </div>
-</div>';
         try {
             $ttl = $wasPaid ? 'Commande annulée et remboursée' : 'Commande annulée';
-            Mailer::send($clientEmail, $clientName, $ttl . ' - commande #' . $oid, Mailer::template($ttl, $emailBody));
+            Mails::send('order_cancelled', (string)$clientEmail, (string)$clientName, ['order_id' => $oid, 'cancel_title' => $ttl, 'total' => $total . ' €',
+                'items' => Mails::itemsTable($rows, [[$wasPaid ? 'Total remboursé' : 'Total', $total . ' €']]), 'refund' => $refundNote]);
         } catch(Exception $e) {}
     }
 

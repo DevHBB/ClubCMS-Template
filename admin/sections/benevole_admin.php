@@ -293,10 +293,12 @@ if (isset($_POST['send_benv_mailing'])) {
             ? Database::all("SELECT email,firstname FROM cc_users WHERE role='benevole' AND status='active'")
             : Database::all("SELECT u.email,u.firstname FROM cc_users u WHERE u.id IN (".implode(',',array_map('intval',$_POST['target_ids']??[0])).")");
         $sent = 0;
-        foreach($users as $u) {
-            Mailer::send($u['email'],$u['firstname'],$subject,"<div style='font-family:Arial,sans-serif'>".nl2br(htmlspecialchars($body))."</div>");
+        foreach($users as $i => $u) {
+            Mailer::$keepCopy = ($i === 0); // envoi en nombre : une seule copie dans « Envoyés »
+            Mailer::send($u['email'],$u['firstname'],$subject,Mailer::template($subject, '<p>'.nl2br(htmlspecialchars($body)).'</p>'));
             $sent++;
         }
+        Mailer::$keepCopy = true;
         adminFlash('success',"Email envoyé à $sent bénévole".($sent>1?'s':'').'.');
     }
     Helpers::redirect(u('/admin/benevole?tab=mailing'));

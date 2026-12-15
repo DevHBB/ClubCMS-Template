@@ -591,6 +591,7 @@ CREATE TABLE IF NOT EXISTS `cc_contact_messages` (
   `replied_at` datetime DEFAULT NULL,
   `reply`      text DEFAULT NULL,
   `replied_by` int(11) DEFAULT NULL,
+  `emailed`    tinyint(1) NOT NULL DEFAULT 1,
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
