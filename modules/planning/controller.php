@@ -88,6 +88,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reserver') {
     }
     $formData['_criteria'] = $criteriaData;
 
+    // Liste noire (Planning > Liste noire) : refus direct, ou réservation mise « à valider »
+    $blocked = null;
+    if (class_exists('BookingBlock')) {
+        $bu = $userId ? Auth::user() : [];
+        $blocked = BookingBlock::check([
+            'user_id' => $userId, 'email' => $userId ? ($bu['email'] ?? '') : $guestEmail,
+            'firstname' => $bu['firstname'] ?? '', 'lastname' => $bu['lastname'] ?? '',
+            'guest_name' => $guestName, 'license' => $bu['license_number'] ?? '',
+        ], $criteriaData, array_diff_key($formData, ['_criteria' => 1]));
+        if ($blocked && $blocked['action'] === 'refuse') {
+            if (class_exists('ActivityLog')) ActivityLog::log('booking_blacklisted', 'planning', $slotId, ['entry' => (int)$blocked['id']]);
+            $bookingError = BookingBlock::message();
+            goto render_planning;
+        }
+        if ($blocked) { $bookingMode = 'manual'; $formData['_blacklist'] = (int)$blocked['id']; }
+    }
+
     $isWaitlist = false;
 
     if ($slot['max_participants']) {
@@ -144,6 +161,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reserver') {
     if (class_exists('Notify')) {
         $who = Auth::check() ? trim((Auth::user()['firstname'] ?? '') . ' ' . (Auth::user()['lastname'] ?? '')) : (string)$guestName . ' (invité)';
         $etat = $isWaitlist ? "en liste d'attente" : ($bookingMode === 'manual' ? 'à valider' : 'confirmée');
+        if (!empty($blocked)) $etat .= ' (personne de la liste noire' . (!empty($blocked['note']) ? ' : ' . $blocked['note'] : '') . ')';
         Notify::mail('admin_booking', ['who' => $who, 'slot_title' => (string)$slot['title'], 'slot_date' => Helpers::dateTimeFormat($slot['date_start']), 'state' => $etat],
             '/admin/planning?tab=inscriptions&slot=' . $slotId);
     }

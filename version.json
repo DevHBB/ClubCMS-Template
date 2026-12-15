@@ -1,7 +1,8 @@
 {
-  "version": "3.9.24",
+  "version": "3.9.25",
   "released": "2026-12-15",
   "changelog": [
+    "Planning : nouvelle « Liste noire » (email, nom, n° de licence, n'importe quel critère de base ou ajouté, ou partout) ; si la personne réserve : refus direct avec un message neutre modifiable, ou réservation mise « à valider » avec la mention « Liste noire » ; majuscules, accents, espaces, tirets et ordre des mots ignorés ; nombre de tentatives affiché ; ajout rapide depuis les inscriptions",
     "Menu du haut : pile au centre de la page, quelle que soit la largeur du logo ou des boutons à droite (ordinateur)",
     "Modèles d'emails : les 40 emails envoyés par le site (inscription, mot de passe, commandes, paiements, annulations, expéditions, réservations, liste d'attente, rappels, galerie, forum, tombola, bénévoles, contact, alertes aux responsables) sont modifiables : objet, texte et mise en forme, avec variables cliquables, boutons de mise en forme, aperçu en direct, email de test et retour au texte d'origine",
     "Modèles d'emails : la mise en page commune (bandeau, contenu, bas de page) est modifiable en HTML, avec aperçu avant d'enregistrer ; le code dangereux est retiré",

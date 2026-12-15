@@ -42,6 +42,40 @@ try { Database::run("ALTER TABLE cc_planning_slots ADD COLUMN criteria_required 
 try { Database::run("ALTER TABLE cc_planning_bookings ADD COLUMN criteria_data TEXT DEFAULT NULL"); } catch(Exception $e) {}
 try { Database::run("ALTER TABLE cc_planning_bookings ADD COLUMN is_waitlist TINYINT(1) NOT NULL DEFAULT 0 AFTER status"); } catch(Exception $e) {}
 
+// ── Liste noire des réservations ───────────────────────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['bl_add']) || isset($_POST['bl_delete']) || isset($_POST['bl_action']) || isset($_POST['bl_message_save']))) {
+    BookingBlock::ensureTable();
+    if (isset($_POST['bl_message_save'])) {
+        Config::set('planning_bl_message', mb_substr(trim(strip_tags((string)($_POST['bl_message'] ?? ''))), 0, 500), 'planning');
+        adminFlash('success', 'Message enregistré.');
+    } elseif (isset($_POST['bl_delete'])) {
+        Database::run("DELETE FROM cc_planning_blacklist WHERE id=?", [(int)$_POST['bl_delete']]);
+        adminFlash('success', 'Retiré de la liste noire.');
+    } elseif (isset($_POST['bl_action'])) {
+        $act = ($_POST['bl_to'] ?? '') === 'pending' ? 'pending' : 'refuse';
+        Database::run("UPDATE cc_planning_blacklist SET action=? WHERE id=?", [$act, (int)$_POST['bl_action']]);
+        adminFlash('success', 'Réglage modifié.');
+    } else {
+        $field = (string)($_POST['bl_field'] ?? 'any');
+        if (!isset(BookingBlock::FIELDS[$field]) && !preg_match('/^crit:\d+$/', $field)) $field = 'any';
+        $act   = ($_POST['bl_act'] ?? '') === 'pending' ? 'pending' : 'refuse';
+        $note  = mb_substr(trim(strip_tags((string)($_POST['bl_note'] ?? ''))), 0, 255);
+        $n = 0;
+        // Plusieurs valeurs possibles : une par ligne
+        foreach (preg_split('/\r?\n/', (string)($_POST['bl_value'] ?? '')) as $v) {
+            $v = mb_substr(trim(strip_tags($v)), 0, 255);
+            $norm = BookingBlock::norm($v);
+            if ($norm === '') continue;
+            if (Database::one("SELECT id FROM cc_planning_blacklist WHERE field=? AND norm=?", [$field, $norm])) continue;
+            Database::insert("INSERT INTO cc_planning_blacklist (field,value,norm,action,note,created_by,created_at) VALUES (?,?,?,?,?,?,NOW())", [$field, $v, $norm, $act, $note !== '' ? $note : null, Auth::id()]);
+            $n++;
+        }
+        if (class_exists('ActivityLog') && $n) ActivityLog::log('blacklist_added', 'planning', 0, ['count' => $n]);
+        adminFlash($n ? 'success' : 'error', $n ? ($n > 1 ? "$n entrées ajoutées à la liste noire." : 'Ajouté à la liste noire.') : 'Rien d\'ajouté (valeur vide ou déjà dans la liste).');
+    }
+    Helpers::redirect(u('/admin/planning?tab=blacklist'));
+}
+
 // ── Handler : sauvegarder un critère ───────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_criteria'])) {
     $cid       = (int)($_POST['criteria_id'] ?? 0);
@@ -485,11 +519,12 @@ ob_start();
 <div class="page-head">
   <h1><?=Theme::icon('calendar',16)?> Planning</h1>
   <div style="display:flex;gap:.5rem;flex-wrap:wrap">
-    <a href="<?=u('/admin/planning')?>" class="btn <?=($tab??'')==='types'||($tab??'')==='export'?'btn-ghost':'btn-primary'?>"><?=Theme::icon('list',16)?> Créneaux</a>
+    <a href="<?=u('/admin/planning')?>" class="btn <?=in_array($tab??'', ['', 'list'], true)?'btn-primary':'btn-ghost'?>"><?=Theme::icon('list',16)?> Créneaux</a>
     <a href="<?=u('/admin/planning?tab=types')?>" class="btn <?=($tab??'')==='types'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('tag',16)?> Types</a>
     <a href="<?=u('/admin/planning?tab=inscriptions')?>" class="btn <?=($tab??'')==='inscriptions'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('list',16)?> Inscriptions</a>
     <a href="<?=u('/admin/planning?tab=criteria')?>" class="btn <?=($tab??'')==='criteria'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('tag',16)?> Critères</a>
     <a href="<?=u('/admin/planning?tab=booking_settings')?>" class="btn <?=($tab??'')==='booking_settings'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('settings',16)?> Réservations</a>
+    <a href="<?=u('/admin/planning?tab=blacklist')?>" class="btn <?=($tab??'')==='blacklist'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('ban',16)?> Liste noire</a>
     <a href="<?=u('/admin/planning?tab=export')?>" class="btn <?=($tab??'')==='export'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('download',16)?> Export</a>
     <?php if(($tab??'')==='list'):?>
     <a href="<?=u('/admin/planning?edit=0')?>" class="btn btn-ghost">+ Nouveau créneau</a>
@@ -1267,7 +1302,8 @@ $slotVolunteers = $filterSlot ? Database::all(
           <td>
             <strong><?=$name?></strong>
             <?php if($b['user_id']): ?><span style="font-size:.7rem;background:#eff6ff;color:#3b82f6;padding:.1rem .35rem;border-radius:4px;margin-left:.3rem">Membre</span><?php endif; ?>
-            <div style="font-size:.78rem;color:#64748b"><?=Helpers::e($email)?></div>
+            <?php if(!empty(json_decode($b['form_data']??'{}',true)['_blacklist'])): ?><span style="font-size:.7rem;background:#fee2e2;color:#b91c1c;padding:.1rem .35rem;border-radius:4px;margin-left:.3rem;font-weight:700">Liste noire</span><?php endif; ?>
+            <div style="font-size:.78rem;color:#64748b"><?=Helpers::e($email)?><?php if($email !== '—'): ?> · <a href="<?=u('/admin/planning?tab=blacklist&bl_value=' . rawurlencode($email))?>" style="color:#94a3b8">liste noire</a><?php endif; ?></div>
           </td>
           <td>
             <?php
@@ -1327,6 +1363,103 @@ $slotVolunteers = $filterSlot ? Database::all(
 </div>
 
 
+
+<?php elseif($tab === 'blacklist'): ?>
+<?php
+BookingBlock::ensureTable();
+$blList = Database::all("SELECT * FROM cc_planning_blacklist ORDER BY created_at DESC, id DESC");
+$blCrit = array_values(array_filter($allCriteria, fn($c) => (int)($c['active'] ?? 1) === 1));
+$prefill = (string)($_GET['bl_value'] ?? '');
+?>
+<div class="bl-wrap">
+  <div class="ac">
+    <div class="ac-header"><h2><?=Theme::icon('ban',16)?> Ajouter à la liste noire</h2></div>
+    <div class="ac-body">
+      <p class="bl-p">Quand une personne réserve, le site compare ce qu'elle donne (email, nom, licence, critères de base ou ajoutés, champs du formulaire) à cette liste. Majuscules, accents, espaces et tirets ne comptent pas : « 123 456-A » = « 123456a ».</p>
+      <form method="post"><?=Auth::csrfField()?>
+        <div class="fg"><label for="bl-value">Valeur à bloquer</label>
+          <textarea name="bl_value" id="bl-value" rows="3" placeholder="ex. jean.dupont@mail.fr, Jean Dupont ou 1234567 (une valeur par ligne)" required><?=Helpers::e($prefill)?></textarea></div>
+        <div class="fg"><label for="bl-field">Où la chercher</label>
+          <select name="bl_field" id="bl-field">
+            <?php foreach (BookingBlock::FIELDS as $fk => $fl): ?><option value="<?=$fk?>"><?=Helpers::e($fl)?></option><?php endforeach; ?>
+            <?php if ($blCrit): ?><optgroup label="Critères de réservation">
+              <?php foreach ($blCrit as $c): ?><option value="crit:<?=(int)$c['id']?>"><?=Helpers::e($c['name'])?></option><?php endforeach; ?>
+            </optgroup><?php endif; ?>
+          </select>
+          <small class="bl-s">« Partout » est le plus sûr : la valeur est cherchée dans tous les champs.</small></div>
+        <div class="fg"><label>Que faire si elle réserve ?</label>
+          <div class="bl-acts">
+            <label class="bl-act"><input type="radio" name="bl_act" value="refuse" checked><span><b>Refuser directement</b><small>Rien n'est enregistré ; la personne voit le message ci-dessous.</small></span></label>
+            <label class="bl-act"><input type="radio" name="bl_act" value="pending"><span><b>Mettre en attente de validation</b><small>La réservation arrive « à valider » avec la mention « Liste noire » ; vous acceptez ou refusez.</small></span></label>
+          </div></div>
+        <div class="fg"><label for="bl-note">Note pour les responsables (jamais montrée)</label>
+          <input type="text" name="bl_note" id="bl-note" maxlength="255" placeholder="ex. comportement dangereux le 12/10"></div>
+        <button type="submit" name="bl_add" value="1" class="btn btn-primary"><?=Theme::icon('plus',16)?> Ajouter</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="ac">
+    <div class="ac-header"><h2><?=Theme::icon('chat',16)?> Message en cas de refus</h2></div>
+    <div class="ac-body">
+      <form method="post"><?=Auth::csrfField()?>
+        <textarea name="bl_message" rows="3" maxlength="500" style="width:100%"><?=Helpers::e(BookingBlock::message())?></textarea>
+        <small class="bl-s">Restez neutre : la personne ne doit pas savoir qu'elle est sur une liste.</small>
+        <div style="margin-top:.6rem"><button type="submit" name="bl_message_save" value="1" class="btn btn-ghost"><?=Theme::icon('save',16)?> Enregistrer le message</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="ac" style="margin-top:1.25rem">
+  <div class="ac-header"><h2><?=Theme::icon('list',16)?> Liste noire (<?=count($blList)?>)</h2></div>
+  <div class="ac-body">
+    <?php if (!$blList): ?><p class="bl-p" style="margin:0">Personne pour l'instant.</p><?php else: ?>
+    <div class="bl-list">
+      <?php foreach ($blList as $b): ?>
+      <div class="bl-row">
+        <div class="bl-main">
+          <strong><?=Helpers::e($b['value'])?></strong>
+          <span class="bl-tag"><?=Helpers::e(BookingBlock::fieldLabel((string)$b['field'], $allCriteria))?></span>
+          <span class="bl-tag <?=$b['action'] === 'refuse' ? 'bl-red' : 'bl-amb'?>"><?=$b['action'] === 'refuse' ? 'Refus direct' : 'À valider'?></span>
+          <?php if ($b['note']): ?><div class="bl-note"><?=Helpers::e($b['note'])?></div><?php endif; ?>
+          <div class="bl-meta">Ajouté le <?=date('d/m/Y', strtotime($b['created_at']))?><?=(int)$b['hits'] ? ' · ' . (int)$b['hits'] . ' tentative' . ((int)$b['hits'] > 1 ? 's' : '') . ', la dernière le ' . date('d/m/Y à H:i', strtotime($b['last_hit'])) : ' · aucune tentative'?></div>
+        </div>
+        <div class="bl-btns">
+          <form method="post"><?=Auth::csrfField()?><input type="hidden" name="bl_to" value="<?=$b['action'] === 'refuse' ? 'pending' : 'refuse'?>">
+            <button type="submit" name="bl_action" value="<?=(int)$b['id']?>" class="btn btn-ghost btn-sm"><?=$b['action'] === 'refuse' ? 'Passer en « à valider »' : 'Passer en refus direct'?></button></form>
+          <form method="post" onsubmit="return confirm('Retirer de la liste noire ?')"><?=Auth::csrfField()?>
+            <button type="submit" name="bl_delete" value="<?=(int)$b['id']?>" class="btn btn-ghost btn-sm"><?=Theme::icon('trash',14)?> Retirer</button></form>
+        </div>
+      </div>
+      <?php endforeach; ?>
+    </div>
+    <?php endif; ?>
+  </div>
+</div>
+<style>
+.bl-wrap{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:1.25rem;align-items:start}
+.bl-p{color:#64748b;font-size:.86rem;line-height:1.55;margin:0 0 1rem}
+.bl-s{display:block;color:#94a3b8;font-size:.76rem;margin-top:.3rem;line-height:1.45}
+.bl-acts{display:grid;gap:.5rem}
+.bl-acts .bl-act{display:flex;gap:.7rem;align-items:flex-start;border:1px solid #e2e8f0;border-radius:10px;padding:.75rem .9rem;cursor:pointer;text-transform:none;letter-spacing:normal;font-weight:400;margin:0;color:#0f172a}
+.bl-acts .bl-act input{width:18px;height:18px;flex:none;margin:.1rem 0 0}
+.bl-act span{flex:1;min-width:0}
+.bl-act:has(input:checked){border-color:var(--color-primary);background:color-mix(in srgb,var(--color-primary) 6%,transparent)}
+.bl-act input{margin-top:.2rem;accent-color:var(--color-primary)}
+.bl-act b{display:block;font-size:.9rem}
+.bl-act small{display:block;color:#64748b;font-size:.78rem;line-height:1.45;margin-top:.15rem}
+.bl-list{display:grid;gap:.6rem}
+.bl-row{display:flex;gap:1rem;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid #e2e8f0;border-radius:10px;padding:.75rem .9rem}
+.bl-main{min-width:0;flex:1 1 260px}
+.bl-main strong{word-break:break-all;margin-right:.35rem}
+.bl-tag{display:inline-block;font-size:.7rem;font-weight:700;border-radius:999px;padding:.12rem .5rem;background:#f1f5f9;color:#475569;margin:.15rem .2rem 0 0}
+.bl-red{background:#fee2e2;color:#b91c1c}.bl-amb{background:#fef3c7;color:#92400e}
+.bl-note{font-size:.82rem;color:#334155;margin-top:.3rem}
+.bl-meta{font-size:.74rem;color:#94a3b8;margin-top:.25rem}
+.bl-btns{display:flex;gap:.4rem;flex-wrap:wrap}
+@media (max-width:900px){.bl-wrap{grid-template-columns:1fr}.bl-btns{width:100%}.bl-btns form{flex:1}.bl-btns .btn{width:100%;justify-content:center;min-height:40px}}
+</style>
 
 <?php elseif($tab === 'export'): ?>
 <?php $exportAccess = Config::get('planning_export_access','members'); ?>

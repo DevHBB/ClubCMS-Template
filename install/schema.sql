@@ -257,6 +257,21 @@ CREATE TABLE IF NOT EXISTS `cc_planning_slots` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS `cc_planning_blacklist` (
+  `id`         int(11) NOT NULL AUTO_INCREMENT,
+  `field`      varchar(30) NOT NULL DEFAULT 'any',
+  `value`      varchar(255) NOT NULL,
+  `norm`       varchar(255) NOT NULL,
+  `action`     varchar(10) NOT NULL DEFAULT 'refuse',
+  `note`       varchar(255) DEFAULT NULL,
+  `hits`       int(11) NOT NULL DEFAULT 0,
+  `last_hit`   datetime DEFAULT NULL,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `norm` (`norm`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS `cc_planning_bookings` (
   `id`             int(11) NOT NULL AUTO_INCREMENT,
   `slot_id`        int(11) NOT NULL,
