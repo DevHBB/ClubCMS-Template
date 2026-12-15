@@ -42,6 +42,29 @@ $f = $form ?: ($edit ?: ['id' => '', 'email' => '', 'name' => Config::get('club_
       </div>
     </details>
     <button type="submit" name="mbx_account_save" value="1" class="btn btn-primary">Vérifier et enregistrer</button>
+    <button type="submit" name="mbx_diag" value="1" formnovalidate class="btn btn-ghost">Diagnostiquer la connexion</button>
+    <?php if (!empty($_SESSION['mbx_diag'])): $dg = $_SESSION['mbx_diag']; unset($_SESSION['mbx_diag']);
+      $open = fn($ip, $port) => (bool)array_filter($dg['rows'], fn($r) => $r['ip'] === $ip && $r['port'] === $port && $r['open']); ?>
+    <div class="mbx-diag" id="diag">
+      <h3>Diagnostic de <?=Helpers::e($dg['host'])?></h3>
+      <?php if (!empty($dg['error'])): ?><p class="bad"><?=Helpers::e($dg['error'])?></p><?php else: ?>
+      <ul class="mbx-diag-sum">
+        <li class="<?=$dg['ips'] ? 'ok' : 'bad'?>">Adresse du serveur : <b><?=$dg['ips'] ? Helpers::e(implode(', ', $dg['ips'])) : 'introuvable'?></b><?=$dg['server'] !== '' ? ' (serveur du site : ' . Helpers::e($dg['server']) . ')' : ''?></li>
+        <?php if ($dg['cloudflare']): ?><li class="bad">Ce nom passe encore par <b>Cloudflare</b> (nuage orange) : Cloudflare bloque la messagerie. Mettez-le en « DNS only » (nuage gris) ; le changement peut demander quelques minutes.</li><?php endif; ?>
+        <?php if (!$dg['php']): ?><li class="bad">Votre hébergement interdit au site d'ouvrir des connexions (fonction désactivée) : demandez à l'hébergeur de l'autoriser.</li><?php endif; ?>
+      </ul>
+      <table class="mbx-diag-t"><thead><tr><th>Chemin</th><th>993 réception</th><th>465 envoi</th><th>587 envoi</th><th>143</th><th>25</th></tr></thead><tbody>
+        <?php foreach (array_unique(array_column($dg['rows'], 'ip')) as $ip): $what = ''; foreach ($dg['rows'] as $r) if ($r['ip'] === $ip) $what = $r['what']; ?>
+        <tr><td><b><?=Helpers::e($ip)?></b><small><?=Helpers::e($what)?></small></td>
+          <?php foreach ([993, 465, 587, 143, 25] as $pt): $r = array_values(array_filter($dg['rows'], fn($x) => $x['ip'] === $ip && $x['port'] === $pt))[0] ?? null; ?>
+          <td class="<?=$r && $r['open'] ? 'ok' : 'bad'?>"><?=$r && $r['open'] ? 'ouvert' : 'fermé'?><?php if ($r && $r['cert'] !== ''): ?><small><?=Helpers::e($r['cert'])?></small><?php endif; ?></td>
+          <?php endforeach; ?></tr>
+        <?php endforeach; ?>
+      </tbody></table>
+      <p class="mbx-diag-note">« Ouvert » = le site arrive à joindre ce port. S'il est ouvert mais que le certificat n'est « pas valide », mettez dans « Serveurs » le nom indiqué sur le certificat. Si tout est « fermé », l'hébergeur bloque ces connexions : envoyez-lui cette page. En attendant, l'envoi de secours continue de fonctionner.</p>
+      <?php endif; ?>
+    </div>
+    <?php endif; ?>
     <?php if ($mbxAccounts): ?><a href="<?=u('/admin/config?tab=email')?>" class="btn btn-ghost">Annuler</a><?php endif; ?>
   </form>
   <?php endif; ?>
@@ -62,6 +85,15 @@ $f = $form ?: ($edit ?: ['id' => '', 'email' => '', 'name' => Config::get('club_
 .mbx-card h2{font-size:1.1rem;margin:0 0 .3rem}.mbx-card-h{display:flex;justify-content:space-between;align-items:center;gap:.6rem;margin-bottom:.6rem}
 .mbx-sub{color:#64748b;font-size:.88rem;margin:0 0 .9rem}
 .mbx-acc{display:flex;align-items:center;gap:.8rem;padding:.6rem 0;border-top:1px solid #eef1f6}.mbx-acc div{flex:1;display:flex;flex-direction:column}.mbx-acc small{color:#94a3b8}
+.mbx-diag{margin-top:1rem;border:1px solid #e2e8f0;border-radius:10px;padding:.9rem 1rem;background:#f8fafc}
+.mbx-diag h3{margin:0 0 .5rem;font-size:.95rem}
+.mbx-diag-sum{margin:0 0 .7rem;padding:0;list-style:none;font-size:.83rem;display:flex;flex-direction:column;gap:.3rem}
+.mbx-diag-sum li.bad{color:#b91c1c}.mbx-diag-sum li.ok{color:#166534}
+.mbx-diag-t{width:100%;border-collapse:collapse;font-size:.78rem;display:block;overflow-x:auto}
+.mbx-diag-t th,.mbx-diag-t td{border:1px solid #e2e8f0;padding:.35rem .45rem;text-align:left;vertical-align:top;background:#fff}
+.mbx-diag-t td small{display:block;color:#64748b;font-size:.7rem;max-width:220px}
+.mbx-diag-t td.ok{color:#166534;font-weight:600}.mbx-diag-t td.bad{color:#b91c1c}
+.mbx-diag-note{font-size:.78rem;color:#475569;margin:.6rem 0 0}
 .mbx-presets{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;margin-bottom:.7rem;font-size:.85rem;color:#475569;font-weight:600}
 .mbx-presets button{border:1.5px solid #e2e8f0;background:#fff;border-radius:999px;padding:.4rem .85rem;font:inherit;font-weight:600;cursor:pointer}.mbx-presets button.on{border-color:var(--accent,#d32f2f);color:var(--accent,#d32f2f)}
 .mbx-help{background:#f0f9ff;border:1px solid #bae6fd;border-radius:12px;padding:.7rem .9rem;font-size:.86rem;margin-bottom:.8rem;color:#0c4a6e}

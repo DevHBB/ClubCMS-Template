@@ -26,7 +26,7 @@ $mbxAcc = function (string $id) use ($mbxAccounts): array {
 $mbxErr = fn(Throwable $e) => Helpers::json(['ok' => false, 'error' => mb_substr($e->getMessage(), 0, 300)]);
 
 // Comptes : ajout / modification / suppression / test
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mbx_account_save'])) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['mbx_account_save']) || isset($_POST['mbx_diag']))) {
     $id = preg_replace('/[^a-z0-9]/', '', (string)($_POST['acc_id'] ?? ''));
     $old = $id !== '' ? Mailbox::account($id) : null;
     $a = [
@@ -40,7 +40,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mbx_account_save'])) 
     ];
     if ($a['user'] === '') $a['user'] = $a['email'];
     if (($pw = (string)($_POST['pass'] ?? '')) !== '') $a['pass'] = Mailbox::seal($pw);
-    @set_time_limit(150); // plusieurs chemins peuvent être essayés
+    @set_time_limit(240); // plusieurs chemins peuvent être essayés
+    if (!empty($_SERVER['SERVER_ADDR'])) Config::set('mail_server_ip', (string)$_SERVER['SERVER_ADDR'], 'mailbox');
+    // Bouton « Diagnostiquer » : teste la connexion sans rien enregistrer
+    if (isset($_POST['mbx_diag'])) {
+        $_SESSION['mbx_diag'] = Mailbox::diagnose($a['imap_host'] !== '' ? $a['imap_host'] : $a['smtp_host']);
+        $_SESSION['mbx_form'] = array_diff_key($a, ['pass' => 1]);
+        Helpers::redirect(u('/admin/config?tab=email&compte=1' . ($id !== '' ? '&edit=' . $id : '') . '#diag'));
+    }
     // Serveur injoignable : on essaie aussi l'autre forme d'adresse (« mail.domaine.fr » <-> « domaine.fr », ex. Plesk chez IGLAO)
     $altHost = function (string $h): string { return str_starts_with($h, 'mail.') ? substr($h, 5) : (substr_count($h, '.') === 1 ? 'mail.' . $h : ''); };
     $unreach = fn(Throwable $e) => (bool)preg_match('/impossible|timed out|refused|getaddrinfo|resolve|No route/i', $e->getMessage());
@@ -61,19 +68,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mbx_account_save'])) 
     // puis (si la messagerie est sur le même serveur que le site) par l'intérieur du serveur.
     $tryRoutes = function (string $kind) use (&$a, &$err, &$switched, $altHost, $unreach, $certMsg) {
         $hk = $kind . '_host'; $pk = $kind . '_port'; $sk = $kind . '_sec';
-        $routes = [[$a[$hk], false]];
-        if (($alt = $altHost($a[$hk])) !== '' && !Mailbox::checkServer($alt, $a[$pk], $kind === 'smtp')) $routes[] = [$alt, false];
-        foreach ([$a[$hk], $alt] as $h) if ($h !== '' && Mailbox::isOwnServer($h)) { $routes[] = [$h, true]; break; }
+        $routes = [[$a[$hk], '']];
+        if (($alt = $altHost($a[$hk])) !== '' && !Mailbox::checkServer($alt, $a[$pk], $kind === 'smtp')) $routes[] = [$alt, ''];
+        foreach ([$a[$hk], $alt] as $h) if ($h !== '' && Mailbox::isOwnServer($h)) { foreach (Mailbox::localTargets() as $ip) $routes[] = [$h, $ip]; break; }
+        // Certificat au nom du serveur de l'hébergeur (ex. plesk01-eu-lim1.iglao.net) : ce nom-là est souvent le bon serveur mail
+        foreach ([$a[$hk], $alt] as $h) if ($h !== '' && Mailbox::isOwnServer($h)) {
+            $ips = array_merge(@gethostbynamel($h) ?: [], Mailbox::localTargets());
+            foreach (Mailbox::diagnoseCertNames($h, $a[$pk]) as $cn) if (!Mailbox::checkServer($cn, $a[$pk], $kind === 'smtp') && array_intersect(@gethostbynamel($cn) ?: [], $ips)) $routes[] = [$cn, ''];
+            break;
+        }
         $label = $kind === 'imap' ? 'Réception' : 'Envoi'; $tried = [];
         foreach ($routes as [$h, $local]) {
             try {
-                if ($kind === 'imap') { $c = new MailImap(); $c->connect($h, $a[$pk], $a[$sk], $local ? '127.0.0.1' : ''); $c->login($a['user'], Mailbox::open($a['pass'])); $c->logout(); }
-                else (new MailSmtp())->check($h, $a[$pk], $a[$sk], $a['user'], Mailbox::open($a['pass']), $local ? '127.0.0.1' : '');
-                if ($h !== $a[$hk] || $local) $switched[] = $label . ' : ' . $h . ($local ? ' (par l\'intérieur du serveur, car il ne peut pas se joindre par Internet)' : '');
+                if ($kind === 'imap') { $c = new MailImap(); $c->connect($h, $a[$pk], $a[$sk], $local); $c->login($a['user'], Mailbox::open($a['pass'])); $c->logout(); }
+                else (new MailSmtp())->check($h, $a[$pk], $a[$sk], $a['user'], Mailbox::open($a['pass']), $local);
+                if ($h !== $a[$hk] || $local !== '') $switched[] = $label . ' : ' . $h . ($local !== '' ? ' (par ' . ($local === '127.0.0.1' ? 'l\'intérieur du serveur' : 'l\'adresse IP du serveur ' . $local) . ')' : '');
                 $a[$hk] = $h; $a[$kind . '_local'] = $local; $err = '';
                 return;
             } catch (Throwable $e) {
-                $tried[] = $h . ($local ? ' (intérieur)' : '');
+                $tried[] = $h . ($local !== '' ? ' (via ' . $local . ')' : '');
                 $err = $label . ' : ' . $certMsg($e, $h);
                 if (!$unreach($e)) return; // mot de passe refusé, certificat… : inutile d'essayer ailleurs
             }

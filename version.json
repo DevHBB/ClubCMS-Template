@@ -1,7 +1,8 @@
 {
-  "version": "3.9.15",
+  "version": "3.9.16",
   "released": "2026-12-15",
   "changelog": [
+    "Boîte mail : bouton « Diagnostiquer la connexion » (adresse du serveur, passage par Cloudflare, ports ouverts ou fermés, certificat et son nom) ; essais supplémentaires automatiques par l'adresse IP du serveur et par le nom inscrit sur le certificat de l'hébergeur",
     "Boîte mail : quand la messagerie est hébergée sur le même serveur que le site et que celui-ci ne peut pas se joindre par Internet (« Connection timed out »), la connexion passe automatiquement par l'intérieur du serveur, certificat toujours vérifié ; message clair si l'hébergeur bloque la connexion",
     "Emails : « M'envoyer un test » indique par où l'email est réellement parti (boîte du club, serveur, ou envoi de secours) et prévient avec la raison si la boîte a échoué et que le secours a pris le relais",
     "Boîte mail : si le serveur « mail.domaine.fr » ne répond pas, « domaine.fr » est essayé automatiquement (et inversement), comme chez IGLAO / Plesk ; message clair si le certificat de sécurité de la messagerie n'est pas valide",

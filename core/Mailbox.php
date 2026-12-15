@@ -80,7 +80,91 @@ class Mailbox
     /** Adresse à composer pour ce compte : '' = normale, '127.0.0.1' = passage par l'intérieur du serveur */
     public static function via(array $acc, string $kind): string
     {
-        return !empty($acc[$kind . '_local']) && self::isOwnServer((string)$acc[$kind . '_host']) ? '127.0.0.1' : '';
+        $v = $acc[$kind . '_local'] ?? '';
+        if ($v === true || $v === 1 || $v === '1') $v = '127.0.0.1'; // ancien enregistrement
+        if (!is_string($v) || $v === '' || !self::isOwnServer((string)$acc[$kind . '_host'])) return '';
+        return in_array($v, self::localTargets(), true) ? $v : '';
+    }
+    /** Adresses « internes » autorisées pour joindre sa propre messagerie : 127.0.0.1 et l'IP du serveur */
+    public static function localTargets(): array
+    {
+        $t = ['127.0.0.1'];
+        $me = (string)($_SERVER['SERVER_ADDR'] ?? '');
+        if ($me !== '' && filter_var($me, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && $me !== '127.0.0.1') $t[] = $me;
+        $saved = (string)(Config::get('mail_server_ip', '') ?? '');
+        if ($saved !== '' && filter_var($saved, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && !in_array($saved, $t, true)) $t[] = $saved; // retenue lors d'une visite (les tâches planifiées n'ont pas SERVER_ADDR)
+        return $t;
+    }
+
+    /** Noms inscrits sur le certificat présenté par le serveur (lecture seule), pour proposer le bon nom de serveur */
+    public static function diagnoseCertNames(string $host, int $port): array
+    {
+        $names = [];
+        $ips = array_merge(@gethostbynamel($host) ?: [], self::localTargets());
+        foreach (array_unique($ips) as $ip) {
+            $ctx = stream_context_create(['ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'capture_peer_cert' => true, 'SNI_enabled' => true, 'peer_name' => $host]]);
+            $e = 0; $m = '';
+            $c = @stream_socket_client(($port === 993 || $port === 465 ? 'ssl://' : 'tcp://') . $ip . ':' . $port, $e, $m, 4, STREAM_CLIENT_CONNECT, $ctx);
+            if (!$c) continue;
+            $pc = stream_context_get_params($c)['options']['ssl']['peer_certificate'] ?? null; fclose($c);
+            $inf = $pc ? openssl_x509_parse($pc) : [];
+            foreach (array_merge([(string)($inf['subject']['CN'] ?? '')], explode(',', str_replace('DNS:', '', (string)($inf['extensions']['subjectAltName'] ?? '')))) as $n) {
+                $n = strtolower(trim($n));
+                if ($n !== '' && $n !== strtolower($host) && !str_contains($n, '*') && preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $n)) $names[$n] = true;
+            }
+            if ($names) break;
+        }
+        return array_slice(array_keys($names), 0, 3);
+    }
+
+    /** Cloudflare (proxy orange) : laisse passer le web mais pas la messagerie */
+    public static function isCloudflare(string $ip): bool
+    {
+        foreach (['173.245.48.0/20','103.21.244.0/22','103.22.200.0/22','103.31.4.0/22','141.101.64.0/18','108.162.192.0/18','190.93.240.0/20','188.114.96.0/20','197.234.240.0/22','198.41.128.0/17','162.158.0.0/15','104.16.0.0/13','104.24.0.0/14','172.64.0.0/13','131.0.72.0/22'] as $r) {
+            [$net, $bits] = explode('/', $r); $m = -1 << (32 - (int)$bits);
+            if ((ip2long($ip) & $m) === (ip2long($net) & $m)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Diagnostic de connexion à la messagerie : résolution du nom, ouverture des ports, certificat.
+     * Uniquement vers le serveur indiqué et vers le serveur du site lui-même, ports de messagerie seulement.
+     */
+    public static function diagnose(string $host): array
+    {
+        $out = ['host' => $host, 'ips' => [], 'cloudflare' => false, 'server' => (string)($_SERVER['SERVER_ADDR'] ?? ''), 'rows' => [], 'php' => function_exists('stream_socket_client')];
+        if (!preg_match('/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i', $host)) { $out['error'] = 'Nom de serveur invalide.'; return $out; }
+        $out['ips'] = @gethostbynamel($host) ?: [];
+        foreach ($out['ips'] as $ip) if (self::isCloudflare($ip)) $out['cloudflare'] = true;
+        $public = array_values(array_filter($out['ips'], fn($ip) => filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)));
+        $targets = [];
+        foreach ($public as $ip) $targets[$ip] = 'adresse de ' . $host;
+        if (self::isOwnServer($host)) foreach (self::localTargets() as $ip) $targets[$ip] = $targets[$ip] ?? ($ip === '127.0.0.1' ? 'intérieur du serveur' : 'IP du serveur du site');
+        $ports = [993 => 'ssl', 143 => 'tls', 465 => 'ssl', 587 => 'tls', 25 => 'tls'];
+        @set_time_limit(120);
+        foreach ($targets as $ip => $what) foreach ($ports as $port => $sec) {
+            $t0 = microtime(true); $e = 0; $m = '';
+            $s = @stream_socket_client('tcp://' . $ip . ':' . $port, $e, $m, 4);
+            $row = ['ip' => $ip, 'what' => $what, 'port' => $port, 'open' => (bool)$s, 'ms' => (int)((microtime(true) - $t0) * 1000), 'err' => $s ? '' : trim($m), 'cert' => ''];
+            if ($s) fclose($s);
+            if ($s && $sec === 'ssl') { // certificat présenté (lecture seule)
+                $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $host, 'SNI_enabled' => true]]);
+                $c = @stream_socket_client('ssl://' . $ip . ':' . $port, $e, $m, 6, STREAM_CLIENT_CONNECT, $ctx);
+                if ($c) { $row['cert'] = 'valide pour ' . $host; fclose($c); }
+                else {
+                    $ctx2 = stream_context_create(['ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'capture_peer_cert' => true, 'SNI_enabled' => true, 'peer_name' => $host]]);
+                    $c2 = @stream_socket_client('ssl://' . $ip . ':' . $port, $e, $m, 6, STREAM_CLIENT_CONNECT, $ctx2);
+                    $names = '';
+                    if ($c2) { $pc = stream_context_get_params($c2)['options']['ssl']['peer_certificate'] ?? null; $inf = $pc ? openssl_x509_parse($pc) : [];
+                        $names = trim(($inf['subject']['CN'] ?? '') . ' ' . str_replace('DNS:', '', (string)($inf['extensions']['subjectAltName'] ?? ''))); fclose($c2); }
+                    $row['cert'] = 'NON valide pour ' . $host . ($names !== '' ? ' (certificat au nom de : ' . mb_substr($names, 0, 160) . ')' : '');
+                    $row['cert_names'] = $names;
+                }
+            }
+            $out['rows'][] = $row;
+        }
+        return $out;
     }
 
     public static function imap(array $acc): MailImap
