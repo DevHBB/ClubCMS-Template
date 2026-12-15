@@ -54,16 +54,13 @@ $qrUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=4&data
 
 // Génération PDF (action)
 if ((defined('CARD_DOWNLOAD_MODE') && CARD_DOWNLOAD_MODE) || ($_GET['dl'] ?? '') === '1'):
-    require_once CC_ROOT . '/pdf/fpdf/fpdf.php';
+    require_once CC_ROOT . '/core/PdfKit.php';
 
     class MemberCardPDF extends FPDF {
         public string $color;
         public function Header() {}
         public function Footer() {}
-        function hexToRgb(string $hex): array {
-            $hex = ltrim($hex, '#');
-            return [hexdec(substr($hex,0,2)), hexdec(substr($hex,2,2)), hexdec(substr($hex,4,2))];
-        }
+        function hexToRgb(string $hex): array { return PdfKit::rgb($hex); }
     }
 
     $pdf = new MemberCardPDF('L', 'mm', [85.6, 54]); // Format carte bancaire
@@ -92,71 +89,60 @@ if ((defined('CARD_DOWNLOAD_MODE') && CARD_DOWNLOAD_MODE) || ($_GET['dl'] ?? '')
     $pdf->SetFillColor(...$rgb2);
     $pdf->Rect(0, 28, 85.6, 26, 'F');
 
-    // Image de fond si configurée
-    if ($cardBgImage) {
-        $bgPath = CC_ROOT . '/' . ltrim($cardBgImage, '/');
-        if (file_exists($bgPath)) {
-            $ext = strtolower(pathinfo($bgPath, PATHINFO_EXTENSION));
-            if (in_array($ext, ['jpg','jpeg','png'])) {
-                try { $pdf->Image($bgPath, 0, 0, 85.6, 54); } catch(Exception $e) {}
-                // Re-appliquer les fonds en transparence partielle (simulé)
-                $pdf->SetFillColor(...$rgb1);
-                $pdf->SetAlpha = null; // FPDF basique ne supporte pas l'alpha
-            }
-        }
+    // Image de fond si configurée (webp/gif convertis)
+    if ($cardBgImage && ($bgPath = PdfKit::image($cardBgImage))) {
+        try { $pdf->Image($bgPath, 0, 0, 85.6, 54); } catch (Throwable $e) {}
     }
     $rgb = $rgb1; // compatibilité avec le reste du code
 
-    // Logo
-    if ($logo && file_exists($logo)) {
-        $ext = strtolower(pathinfo($logo, PATHINFO_EXTENSION));
-        if (in_array($ext, ['jpg','jpeg','png'])) {
-            try { $pdf->Image($logo, 5, 4, 22); } catch(Exception $e) {}
-        }
+    // Logo (proportions gardées, dans un carré de 22 mm ; webp/gif convertis)
+    if ($logoPdf = PdfKit::logo()) {
+        [$lw, $lh] = PdfKit::fit($logoPdf, 22, 22);
+        try { $pdf->Image($logoPdf, 5 + (22 - $lw) / 2, 3 + (22 - $lh) / 2, $lw, $lh); } catch (Throwable $e) {}
     }
 
     // Nom du club
     $pdf->SetFont('Helvetica', 'B', 11);
     $pdf->SetTextColor(...$rgbText);
     $pdf->SetXY(30, 5);
-    $pdf->Cell(50, 6, iconv('UTF-8', 'ISO-8859-1//TRANSLIT', $club), 0, 0, 'L');
+    $pdf->Cell(52, 6, PdfKit::t(mb_strimwidth($club, 0, 26, '…')), 0, 0, 'L');
 
     // Sport
     if ($sport && $cardShowSport) {
         $pdf->SetFont('Helvetica', '', 7);
-        $pdf->SetTextColor(255, 255, 255);
+        $pdf->SetTextColor(...$rgbText);
         $pdf->SetXY(30, 11);
-        $pdf->Cell(50, 4, strtoupper(iconv('UTF-8', 'ISO-8859-1//TRANSLIT', $sport)), 0, 0, 'L');
+        $pdf->Cell(50, 4, PdfKit::t(mb_strtoupper($sport)), 0, 0, 'L');
     }
 
     // CARTE MEMBRE
     $pdf->SetFont('Helvetica', 'B', 7);
-    $pdf->SetTextColor(255, 255, 255);
+    $pdf->SetTextColor(...$rgbText);
     $pdf->SetXY(30, 17);
     $pdf->Cell(50, 4, 'CARTE DE MEMBRE', 0, 0, 'L');
 
     // Nom complet
     $fullname = trim(($user['firstname'] ?? '') . ' ' . strtoupper($user['lastname'] ?? ''));
-    $pdf->SetFont('Helvetica', 'B', 13);
-    $pdf->SetTextColor(255, 255, 255);
+    $pdf->SetFont('Helvetica', 'B', mb_strlen($fullname) > 26 ? 10 : 13);
+    $pdf->SetTextColor(...PdfKit::ink($rgb2)); // lisible sur le bas de la carte
     $pdf->SetXY(5, 30);
-    $pdf->Cell(75, 7, iconv('UTF-8', 'ISO-8859-1//TRANSLIT', $fullname), 0, 0, 'L');
+    $pdf->Cell(76, 7, PdfKit::t(mb_strimwidth($fullname, 0, 34, '…')), 0, 0, 'L');
 
     // N° membre
     $pdf->SetFont('Helvetica', '', 8);
     $pdf->SetXY(5, 37);
-    $pdf->Cell(40, 5, 'N° ' . $memberId, 0, 0, 'L');
+    $pdf->Cell(40, 5, PdfKit::t('Membre n° ' . $memberId), 0, 0, 'L');
 
     // Date de génération
     $pdf->SetFont('Helvetica', '', 7);
     $pdf->SetXY(5, 42);
-    $pdf->Cell(40, 5, 'Emis le ' . $genDate, 0, 0, 'L');
+    $pdf->Cell(40, 5, PdfKit::t('Émise le ' . $genDate), 0, 0, 'L');
 
     // Expiration licence
     if ($user['license_expiry'] && $cardShowExpiry) {
         $pdf->SetFont('Helvetica', '', 7);
         $pdf->SetXY(5, 47);
-        $pdf->Cell(40, 5, 'Licence exp. ' . Helpers::dateFormat($user['license_expiry']), 0, 0, 'L');
+        $pdf->Cell(40, 5, PdfKit::t('Licence valable jusqu\'au ' . date('d/m/Y', strtotime($user['license_expiry']))), 0, 0, 'L');
     }
 
     // Hash court (4 derniers chars pour vérif visuelle)
@@ -164,7 +150,7 @@ if ((defined('CARD_DOWNLOAD_MODE') && CARD_DOWNLOAD_MODE) || ($_GET['dl'] ?? '')
     if ($cardShowHash) {
         $pdf->SetFont('Helvetica', 'B', 7);
         $pdf->SetXY(45, 47);
-        $pdf->Cell(35, 5, 'REF: ' . chunk_split($shortHash, 4, '-'), 0, 0, 'R');
+        $pdf->Cell(35, 5, 'REF: ' . rtrim(chunk_split($shortHash, 4, '-'), '-'), 0, 0, 'R');
     }
 
     // ── QR Code dans le PDF ──────────────────────────────────────
@@ -200,7 +186,8 @@ if ((defined('CARD_DOWNLOAD_MODE') && CARD_DOWNLOAD_MODE) || ($_GET['dl'] ?? '')
             $pdf->SetFont('Helvetica', 'B', 8);
             $pdf->SetTextColor(255, 255, 255);
             $pdf->SetXY(0, 3);
-            $pdf->Cell(85.6, 5, 'QR CODE - ' . iconv('UTF-8', 'ISO-8859-1//TRANSLIT', strtoupper($fullname)), 0, 0, 'C');
+            $pdf->SetTextColor(...PdfKit::ink($rgb));
+            $pdf->Cell(85.6, 5, PdfKit::t('VÉRIFICATION - ' . mb_strtoupper($fullname)), 0, 0, 'C');
 
             // QR grand (35x35mm) centré
             $pdf->Image($qrTmp, 25.3, 10, 35, 35);
@@ -209,7 +196,8 @@ if ((defined('CARD_DOWNLOAD_MODE') && CARD_DOWNLOAD_MODE) || ($_GET['dl'] ?? '')
             $pdf->SetFont('Helvetica', '', 6);
             $pdf->SetTextColor(255, 255, 255);
             $pdf->SetXY(0, 47);
-            $pdf->Cell(85.6, 4, 'REF: ' . chunk_split($shortHash, 4, '-') . '   ' . iconv('UTF-8', 'ISO-8859-1//TRANSLIT', $club), 0, 0, 'C');
+            $pdf->SetTextColor(...PdfKit::ink($rgb));
+            $pdf->Cell(85.6, 4, PdfKit::t('REF : ' . rtrim(chunk_split($shortHash, 4, '-'), '-') . '   ' . $club), 0, 0, 'C');
         }
     } catch(Exception $e) {
         // Si le QR ne peut pas être généré, on continue sans

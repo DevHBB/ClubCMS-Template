@@ -167,144 +167,133 @@ class Invoice {
      * Générer le PDF en mémoire (retourne la string binaire)
      */
     public static function generatePdfString(int $invId): ?string {
-        ob_start();
-        self::generatePdf($invId, 'S');
-        return ob_get_clean() ?: null;
+        return self::generatePdf($invId, 'S');
     }
 
     /**
-     * Générer le PDF d'une facture (FPDF)
-     * $dest : 'D'=download, 'S'=string, 'I'=inline
+     * Générer le PDF d'une facture
+     * $dest : 'D' = téléchargement, 'S' = renvoie le contenu, 'I' = affichage
      */
-    public static function generatePdf(int $invId, string $dest = 'D'): void {
-        $inv  = Database::one("SELECT * FROM cc_invoices WHERE id=?", [$invId]);
-        if (!$inv) return;
+    public static function generatePdf(int $invId, string $dest = 'D'): ?string {
+        $inv = Database::one("SELECT * FROM cc_invoices WHERE id=?", [$invId]);
+        if (!$inv) return null;
+        require_once CC_ROOT . '/core/PdfKit.php';
 
-        $bill  = json_decode($inv['billing_info'] ?? '{}', true) ?? [];
-        $items = json_decode($inv['items'] ?? '[]', true) ?? [];
-        $club  = Config::get('club_name', 'Club');
-        $clubEmail = Config::get('club_email', '');
-        $clubAddr  = Config::get('club_address', '');
+        $bill  = json_decode($inv['billing_info'] ?? '{}', true) ?: [];
+        $items = json_decode($inv['items'] ?? '[]', true) ?: [];
+        $order = Database::one("SELECT status, payment_method, shipping_address, created_at FROM cc_shop_orders WHERE id=?", [(int)$inv['order_id']]) ?: [];
+        $ship  = json_decode($order['shipping_address'] ?? '{}', true) ?: [];
+        $club  = (string)Config::get('club_name', 'Club');
+        $siret = trim((string)($bill['siret'] ?? '') ?: Config::get('shop_siret', ''));
+        $eur   = fn($v) => number_format((float)$v, 2, ',', ' ') . ' €';
+        $paid  = $inv['status'] === 'paid' || in_array($order['status'] ?? '', ['paid', 'delivered', 'shipped', 'completed'], true);
+        $state = $inv['status'] === 'cancelled' ? ['Annulée', [185, 28, 28]] : ($paid ? ['Payée', [21, 128, 61]] : ['À régler', [180, 83, 9]]);
+        $methods = ['helloasso' => 'HelloAsso', 'stripe' => 'Carte bancaire (Stripe)', 'paypal' => 'PayPal', 'sumup' => 'SumUp', 'offline' => 'Sur place / virement', 'cash' => 'Espèces', 'transfer' => 'Virement', 'free' => 'Gratuit'];
 
-        require_once CC_ROOT . '/pdf/fpdf/fpdf.php';
-        $pdf = new FPDF('P', 'mm', 'A4');
-        $pdf->SetMargins(20, 15, 20);
+        $pdf = new ClubPdf('P');
+        $pdf->title = 'Facture n° ' . $inv['invoice_number'];
+        $pdf->subtitle = $club . '  ·  émise le ' . date('d/m/Y', strtotime($inv['issued_at']));
+        $pdf->right = $eur($inv['total_ttc']) . "\n" . $state[0];
+        $pdf->SetAuthor($club, true);
         $pdf->AddPage();
-        $pdf->SetFont('Arial', '', 10);
 
-        // En-tête
-        $pdf->SetFont('Arial', 'B', 18);
-        $pdf->SetTextColor(29, 78, 216);
-        $pdf->Cell(0, 10, iconv('UTF-8','ISO-8859-1//TRANSLIT', $club), 0, 1);
-        $pdf->SetFont('Arial', '', 9);
-        $pdf->SetTextColor(100, 116, 139);
-        if ($clubAddr) $pdf->Cell(0, 5, iconv('UTF-8','ISO-8859-1//TRANSLIT', $clubAddr), 0, 1);
-        if ($clubEmail) $pdf->Cell(0, 5, $clubEmail, 0, 1);
-        if (Config::get('shop_siret')) $pdf->Cell(0, 5, 'SIRET : '.Config::get('shop_siret'), 0, 1);
-
-        $pdf->Ln(5);
-        $pdf->SetDrawColor(226, 232, 240);
-        $pdf->SetLineWidth(0.5);
-        $pdf->Line(20, $pdf->GetY(), 190, $pdf->GetY());
-        $pdf->Ln(5);
-
-        // Titre facture
-        $pdf->SetFont('Arial', 'B', 16);
-        $pdf->SetTextColor(15, 23, 42);
-        $pdf->Cell(0, 10, 'FACTURE N° ' . $inv['invoice_number'], 0, 1);
-
-        // Infos facture / client (2 colonnes)
-        $pdf->SetFont('Arial', '', 9);
-        $pdf->SetTextColor(71, 85, 105);
-        $xLeft = 20; $xRight = 120;
-        $yStart = $pdf->GetY();
-
-        // Gauche : infos facture
-        $pdf->SetXY($xLeft, $yStart);
-        $pdf->SetFont('Arial', 'B', 9);
-        $pdf->Cell(80, 6, 'DETAILS FACTURE', 0, 1);
-        $pdf->SetFont('Arial', '', 9);
-        $pdf->SetX($xLeft);
-        $pdf->Cell(80, 5, 'Date : ' . date('d/m/Y', strtotime($inv['issued_at'])), 0, 1);
-        $pdf->SetX($xLeft);
-        $pdf->Cell(80, 5, 'Commande : #' . $inv['order_id'], 0, 1);
-        $pdf->SetX($xLeft);
-        $statusLabel = ['issued'=>'Emise','paid'=>'Payee','cancelled'=>'Annulee'][$inv['status']] ?? $inv['status'];
-        $pdf->Cell(80, 5, 'Statut : ' . $statusLabel, 0, 1);
-
-        // Droite : infos client
-        $pdf->SetXY($xRight, $yStart);
-        $pdf->SetFont('Arial', 'B', 9);
-        $pdf->Cell(70, 6, 'FACTURER A', 0, 1);
-        $pdf->SetFont('Arial', '', 9);
-        foreach (['name','email','address','zip','city','country'] as $k) {
-            if (!empty($bill[$k])) {
-                $pdf->SetX($xRight);
-                $pdf->Cell(70, 5, iconv('UTF-8','ISO-8859-1//TRANSLIT', $bill[$k]), 0, 1);
+        // Émetteur / client
+        $y = $pdf->GetY() + 2;
+        $block = function (float $x, string $head, array $lines) use ($pdf, $y) {
+            $pdf->SetXY($x, $y);
+            $pdf->SetFont('Arial', 'B', 7.5); $pdf->SetTextColor(100, 116, 139);
+            $pdf->Cell(88, 5, PdfKit::t(mb_strtoupper($head)), 0, 2);
+            foreach ($lines as $k => $l) {
+                $pdf->SetFont('Arial', $k === 0 ? 'B' : '', $k === 0 ? 10 : 9);
+                $pdf->SetTextColor(15, 23, 42);
+                $pdf->SetX($x);
+                $pdf->MultiCell(88, 4.8, PdfKit::t($l));
             }
+            return $pdf->GetY();
+        };
+        $emit = array_merge([$club], PdfKit::clubLines(), $siret !== '' ? ['SIRET : ' . $siret] : []);
+        $cli = array_values(array_filter([
+            (string)($bill['name'] ?? ''), (string)($bill['address'] ?? ''),
+            trim(($bill['zip'] ?? '') . ' ' . ($bill['city'] ?? '')),
+            ($bill['country'] ?? '') !== 'France' ? (string)($bill['country'] ?? '') : '',
+            (string)($bill['email'] ?? ''), (string)($ship['phone'] ?? ''),
+        ], fn($v) => trim($v) !== ''));
+        $y1 = $block(10, 'Émetteur', $emit);
+        $y2 = $block(112, 'Facturé à', $cli ?: ['-']);
+        $pdf->SetY(max($y1, $y2) + 5);
+
+        // Infos de la commande
+        $info = [
+            ['Date de la facture', date('d/m/Y', strtotime($inv['issued_at']))],
+            ['Commande', '#' . $inv['order_id'] . (!empty($order['created_at']) ? ' du ' . date('d/m/Y', strtotime($order['created_at'])) : '')],
+            ['Paiement', $methods[$order['payment_method'] ?? ''] ?? ((string)($order['payment_method'] ?? '') ?: '-')],
+            ['Remise', ($ship['delivery'] ?? '') === 'pickup' ? 'Retrait : ' . ($ship['pickup'] ?? 'au club') : (!empty($ship['address']) ? 'Envoi postal' : '-')],
+        ];
+        $pdf->SetFillColor(248, 250, 252);
+        $pdf->RoundedBox(10, $pdf->GetY(), 190, 14, 2);
+        $yy = $pdf->GetY() + 2; $x = 13;
+        foreach ($info as [$k, $v]) {
+            $pdf->SetXY($x, $yy); $pdf->SetFont('Arial', '', 7); $pdf->SetTextColor(100, 116, 139);
+            $pdf->Cell(45, 4, PdfKit::t($k), 0, 2);
+            $pdf->SetFont('Arial', 'B', 8.5); $pdf->SetTextColor(15, 23, 42);
+            $pdf->Cell(45, 5, PdfKit::t(mb_strimwidth((string)$v, 0, 30, '…')), 0, 0);
+            $x += 47;
         }
+        $pdf->SetY($yy + 16);
 
-        $pdf->SetY(max($pdf->GetY(), $yStart + 35));
-        $pdf->Ln(5);
-
-        // Tableau des articles
-        $pdf->SetFillColor(241, 245, 249);
-        $pdf->SetFont('Arial', 'B', 9);
-        $pdf->SetTextColor(51, 65, 85);
-        $pdf->SetFillColor(241, 245, 249);
-        $pdf->Cell(75, 8, 'Article', 1, 0, 'L', true);
-        $pdf->Cell(20, 8, 'Qte', 1, 0, 'C', true);
-        $pdf->Cell(30, 8, 'Prix HT', 1, 0, 'R', true);
-        $pdf->Cell(20, 8, 'TVA', 1, 0, 'C', true);
-        $pdf->Cell(25, 8, 'Total TTC', 1, 1, 'R', true);
-
-        $pdf->SetFont('Arial', '', 9);
-        $pdf->SetTextColor(15, 23, 42);
-        $fill = false;
-        foreach ($items as $item) {
-            $pdf->SetFillColor($fill ? 248 : 255, $fill ? 250 : 255, $fill ? 252 : 255);
-            $name = iconv('UTF-8','ISO-8859-1//TRANSLIT', mb_substr(($item['name']??'') . (!empty($item['variant']) ? ' - ' . $item['variant'] : ''),0,46));
-            $pdf->Cell(75, 7, $name, 1, 0, 'L', true);
-            $pdf->Cell(20, 7, (int)$item['qty'], 1, 0, 'C', true);
-            $pdf->Cell(30, 7, number_format($item['price_ht']??0,2,',',' ').' EUR', 1, 0, 'R', true);
-            $pdf->Cell(20, 7, ($item['tva_rate']??0).'%', 1, 0, 'C', true);
-            $total = ($item['price_ttc']??$item['price']??0) * (int)$item['qty'];
-            $pdf->Cell(25, 7, number_format($total,2,',',' ').' EUR', 1, 1, 'R', true);
-            $fill = !$fill;
+        // Articles
+        $pdf->table([84, 14, 28, 18, 18, 28], ['Article', 'Qté', 'Prix unit. HT', 'TVA', 'Total HT', 'Total TTC'], ['L', 'C', 'R', 'C', 'R', 'R']);
+        $even = false;
+        foreach ($items as $it) {
+            $qty = (int)($it['qty'] ?? 1);
+            $ttc = (float)($it['price_ttc'] ?? $it['price'] ?? 0) * $qty;
+            $name = [[(string)($it['name'] ?? ''), true]];
+            if (!empty($it['variant'])) $name[] = [(string)$it['variant'], false, [100, 116, 139]];
+            $tva = (float)($it['tva_rate'] ?? 0);
+            $pdf->row([$name, (string)$qty, $eur($it['price_ht'] ?? 0), $tva > 0 ? rtrim(rtrim(number_format($tva, 2, ',', ''), '0'), ',') . ' %' : '-', $eur($it['total_ht'] ?? (($it['price_ht'] ?? 0) * $qty)), $eur($ttc)],
+                ['fill' => $even ? [248, 250, 252] : [255, 255, 255], 'cells' => [5 => ['bold' => true]]]);
+            $even = !$even;
         }
+        $pdf->endTable();
 
         // Totaux
-        $pdf->Ln(3);
-        $pdf->SetX(120);
-        $pdf->SetFont('Arial', '', 9);
-        $pdf->Cell(45, 6, 'Sous-total HT :', 0, 0, 'R');
-        $pdf->Cell(25, 6, number_format($inv['subtotal_ht'],2,',',' ').' EUR', 0, 1, 'R');
-        $pdf->SetX(120);
-        $pdf->Cell(45, 6, 'TVA ('.$inv['tva_rate'].'%) :', 0, 0, 'R');
-        $pdf->Cell(25, 6, number_format($inv['tva_amount'],2,',',' ').' EUR', 0, 1, 'R');
+        if ($pdf->GetY() > 235) $pdf->AddPage();
+        $tx = 120; $tw = 80;
+        $line = function (string $k, string $v, bool $big = false) use ($pdf, $tx) {
+            $pdf->SetX($tx);
+            $pdf->SetFont('Arial', $big ? 'B' : '', $big ? 11 : 9);
+            $pdf->SetTextColor(...($big ? [255, 255, 255] : [51, 65, 85]));
+            $pdf->Cell(45, $big ? 9 : 6, PdfKit::t($k), 0, 0, 'L', $big);
+            $pdf->Cell(35, $big ? 9 : 6, PdfKit::t($v), 0, 1, 'R', $big);
+        };
+        $line('Total HT', $eur($inv['subtotal_ht']));
+        $line('TVA', (float)$inv['tva_amount'] > 0 ? $eur($inv['tva_amount']) : '0,00 €');
+        $pdf->SetFillColor(...$pdf->brand);
+        $pdf->Ln(1);
+        $pdf->SetTextColor(...PdfKit::ink($pdf->brand));
+        $pdf->SetX($tx);
         $pdf->SetFont('Arial', 'B', 11);
-        $pdf->SetTextColor(29, 78, 216);
-        $pdf->SetX(120);
-        $pdf->Cell(45, 8, 'TOTAL TTC :', 0, 0, 'R');
-        $pdf->Cell(25, 8, number_format($inv['total_ttc'],2,',',' ').' EUR', 0, 1, 'R');
+        $pdf->Cell(45, 9, PdfKit::t('Total TTC'), 0, 0, 'L', true);
+        $pdf->Cell(35, 9, PdfKit::t($eur($inv['total_ttc'])), 0, 1, 'R', true);
+        $pdf->Ln(1);
+        $pdf->SetX($tx); $pdf->SetFont('Arial', 'B', 9); $pdf->SetTextColor(...$state[1]);
+        $pdf->Cell($tw, 6, PdfKit::t($inv['status'] === 'cancelled' ? 'Facture annulée' : ($paid ? 'Payée' . (!empty($inv['paid_at']) ? ' le ' . date('d/m/Y', strtotime($inv['paid_at'])) : '') : 'Reste à régler : ' . $eur($inv['total_ttc']))), 0, 1, 'R');
 
-        // Pied de page
-        $pdf->SetY(-30);
-        $pdf->SetFont('Arial', 'I', 8);
-        $pdf->SetTextColor(148, 163, 184);
-        $pdf->SetDrawColor(226, 232, 240);
-        $pdf->Line(20, $pdf->GetY(), 190, $pdf->GetY());
-        $pdf->Ln(2);
-        $pdf->Cell(0, 5, iconv('UTF-8','ISO-8859-1//TRANSLIT',
-            $club . ' — Document généré le ' . date('d/m/Y') . ' — Conserver 10 ans (obligation légale)'
-        ), 0, 0, 'C');
+        // Mentions
+        $pdf->Ln(6);
+        $pdf->SetFont('Arial', '', 7.5); $pdf->SetTextColor(100, 116, 139);
+        $notes = [];
+        if ((float)$inv['tva_amount'] == 0.0) $notes[] = 'TVA non applicable.';
+        if (!empty($inv['notes'])) $notes[] = (string)$inv['notes'];
+        if (!$paid && $inv['status'] !== 'cancelled') $notes[] = 'Paiement à réception.';
+        $notes[] = 'Document à conserver. Merci pour votre soutien à ' . $club . ' !';
+        foreach ($notes as $n) $pdf->MultiCell(0, 4, PdfKit::t($n));
 
-        if ($dest === 'D') {
-            while(ob_get_level()) ob_end_clean();
-            header('Content-Type: application/pdf');
-            header('Content-Disposition: attachment; filename="facture-'.$inv['invoice_number'].'.pdf"');
-        }
-        $pdf->Output($dest, 'facture-'.$inv['invoice_number'].'.pdf');
-        if ($dest === 'D') exit;
+        $name = 'facture-' . $inv['invoice_number'] . '.pdf';
+        if ($dest === 'S') return $pdf->Output('S');
+        while (ob_get_level()) ob_end_clean();
+        if ($dest === 'D') PdfKit::download($pdf, $name);
+        $pdf->Output('I', $name);
+        return null;
     }
 }

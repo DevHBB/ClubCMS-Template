@@ -1,7 +1,15 @@
 {
-  "version": "3.9.25",
+  "version": "3.9.27",
   "released": "2026-12-15",
   "changelog": [
+    "Newsletter : chaque envoi porte l'en-tête de désabonnement (List-Unsubscribe, désabonnement en un clic) attendu par Gmail, iCloud et Outlook pour les envois en nombre",
+    "Boîte mail : avertissement si un message part sans objet (cause fréquente d'arrivée dans les indésirables)",
+    "Planning : places limitées par choix d'un critère (ex. 60 Pro et 60 Confirmé sur le même créneau) ; places restantes affichées dans le formulaire, « complet » par choix, liste d'attente respectée (un Pro remplace un Pro), compteurs dans les inscriptions et le PDF",
+    "Planning : page « Tous les réglages » refaite (4 étapes claires, interrupteurs, adaptée au téléphone) ; elle reprend ce qui a été saisi dans la fenêtre rapide ; « Visible sur le site » n'est plus forcé ; couleur du type par défaut",
+    "Planning : répétition libre (tous les N jours, semaines ou mois jusqu'à une date, avec aperçu des dates) ou dates cochées sur un calendrier ; aussi pour copier un créneau existant ; créneau sur plusieurs jours",
+    "PDF : liste des inscrits refaite (paysage, couleurs du club, un critère par colonne, téléphone, licence, infos du formulaire, statuts « à valider » et « liste d'attente », mention LISTE NOIRE en rouge, résumé en tête)",
+    "PDF : planning, planning bénévoles (avec les noms des bénévoles et les places manquantes), facture (émetteur, client, paiement, remise, totaux, réduction, frais d'envoi) et carte de membre revus ; accents, symboles et logo corrigés",
+    "Boutique : la facture PDF est bien jointe à l'email de confirmation de commande (elle était vide)",
     "Planning : nouvelle « Liste noire » (email, nom, n° de licence, n'importe quel critère de base ou ajouté, ou partout) ; si la personne réserve : refus direct avec un message neutre modifiable, ou réservation mise « à valider » avec la mention « Liste noire » ; majuscules, accents, espaces, tirets et ordre des mots ignorés ; nombre de tentatives affiché ; ajout rapide depuis les inscriptions",
     "Menu du haut : pile au centre de la page, quelle que soit la largeur du logo ou des boutons à droite (ordinateur)",
     "Modèles d'emails : les 40 emails envoyés par le site (inscription, mot de passe, commandes, paiements, annulations, expéditions, réservations, liste d'attente, rappels, galerie, forum, tombola, bénévoles, contact, alertes aux responsables) sont modifiables : objet, texte et mise en forme, avec variables cliquables, boutons de mise en forme, aperçu en direct, email de test et retour au texte d'origine",

@@ -252,6 +252,7 @@ CREATE TABLE IF NOT EXISTS `cc_planning_slots` (
   `members_msg_text`   varchar(500) DEFAULT 'Il faut être membre pour participer.',
   `criteria_ids`       text DEFAULT NULL,
   `criteria_required`  text DEFAULT NULL,
+  `criteria_quotas`    text DEFAULT NULL,
   `booking_mode`       varchar(20) DEFAULT 'auto',
   `created_at`         datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)

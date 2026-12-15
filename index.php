@@ -4,7 +4,7 @@
  * Compatible XAMPP : toutes les URLs = index.php?route=xxx
  */
 if (!defined('CC_ROOT'))    define('CC_ROOT', __DIR__);
-if (!defined('CC_VERSION')) define('CC_VERSION', '3.9.25');
+if (!defined('CC_VERSION')) define('CC_VERSION', '3.9.27');
 
 // ── Vérification config + BDD ────────────────────────────────
 if (!file_exists(__DIR__ . '/config/config.php')) {
@@ -40,6 +40,7 @@ require_once __DIR__ . '/core/News.php';
 require_once __DIR__ . '/core/Mailbox.php';
 require_once __DIR__ . '/core/Mails.php';
 require_once __DIR__ . '/core/BookingBlock.php';
+require_once __DIR__ . '/core/SlotQuota.php';
 require_once __DIR__ . '/core/WhatsApp.php';
 require_once __DIR__ . '/core/Popup.php';
 require_once __DIR__ . '/core/Community.php';
@@ -106,7 +107,9 @@ $param    = $segments[2] ?? null;
 if ($module === 'install') { header('Location: install.php'); exit; }
 
 // Jeton anti-CSRF obligatoire pour toute requête qui modifie des données
-Security::csrfGuard($module);
+// (sauf le désabonnement « en un clic » envoyé par les messageries : le jeton secret du lien suffit)
+if (!($module === 'newsletter' && $action === 'unsubscribe' && ($_POST['List-Unsubscribe'] ?? '') === 'One-Click' && preg_match('/^[a-f0-9]{16,128}$/', (string)($_GET['token'] ?? ''))))
+    Security::csrfGuard($module);
 
 // Journal d'activité : chaque formulaire envoyé est noté (qui, quoi, quand) — les connexions sont notées à part
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !in_array($module, ['login', 'connexion', 'register', 'inscription', 'meta-webhook', 'paiement-notification'], true)) {
@@ -203,6 +206,8 @@ switch ($module) {
         if ($action === 'unsubscribe') {
             $token = Helpers::sanitize($_GET['token'] ?? '');
             if ($token) Database::run("UPDATE cc_newsletter_subscribers SET active=0 WHERE token=?", [$token]);
+            // Désabonnement « en un clic » depuis la messagerie (Gmail, iCloud…) : réponse vide
+            if ($_SERVER['REQUEST_METHOD'] === 'POST') { http_response_code(200); exit; }
             $pageTitle = 'Désabonnement'; ob_start();
             echo '<div style="text-align:center;padding:5rem 2rem"><h1 style="font-family:var(--font-heading)">Désabonnement effectué</h1><a href="'.u('/').'">← Accueil</a></div>';
             $content = ob_get_clean(); include CC_ROOT.'/templates/layout.php';

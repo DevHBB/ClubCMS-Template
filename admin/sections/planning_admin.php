@@ -39,6 +39,7 @@ try { Database::run("ALTER TABLE cc_planning_criteria_values ADD COLUMN value2 V
 
 try { Database::run("ALTER TABLE cc_planning_slots ADD COLUMN criteria_ids TEXT DEFAULT NULL"); } catch(Exception $e) {}
 try { Database::run("ALTER TABLE cc_planning_slots ADD COLUMN criteria_required TEXT DEFAULT NULL"); } catch(Exception $e) {}
+try { Database::run("ALTER TABLE cc_planning_slots ADD COLUMN IF NOT EXISTS criteria_quotas TEXT DEFAULT NULL"); } catch(Exception $e) {}
 try { Database::run("ALTER TABLE cc_planning_bookings ADD COLUMN criteria_data TEXT DEFAULT NULL"); } catch(Exception $e) {}
 try { Database::run("ALTER TABLE cc_planning_bookings ADD COLUMN is_waitlist TINYINT(1) NOT NULL DEFAULT 0 AFTER status"); } catch(Exception $e) {}
 
@@ -150,15 +151,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_booking_status
             // Si une place se libère, promouvoir le premier en liste d'attente
             if ($oldBooking && $status === 'cancelled') {
                 $slot = Database::one("SELECT * FROM cc_planning_slots WHERE id=?", [$sid]);
-                if ($slot && $slot['max_participants']) {
+                $hasQuota = $slot && SlotQuota::of($slot);
+                if ($slot && ($slot['max_participants'] || $hasQuota)) {
                     $taken = (int)Database::scalar(
                         "SELECT COUNT(*) FROM cc_planning_bookings WHERE slot_id=? AND status='confirmed'", [$sid]);
-                    if ($taken < $slot['max_participants']) {
-                        $next = Database::one(
+                    if (!$slot['max_participants'] || $taken < $slot['max_participants']) {
+                        // Premier de la liste d'attente qui rentre (places par choix comprises : un Pro remplace un Pro)
+                        $next = null;
+                        foreach (Database::all(
                             "SELECT b.*, u.email AS ue, u.firstname AS fn
                              FROM cc_planning_bookings b LEFT JOIN cc_users u ON b.user_id=u.id
                              WHERE b.slot_id=? AND b.is_waitlist=1 AND b.status='pending'
-                             ORDER BY b.created_at ASC LIMIT 1", [$sid]);
+                             ORDER BY b.created_at ASC", [$sid]) as $cand) {
+                            if (!$hasQuota || !SlotQuota::check($slot, json_decode((string)$cand['form_data'], true)['_criteria'] ?? [])) { $next = $cand; break; }
+                        }
                         if ($next) {
                             Database::run("UPDATE cc_planning_bookings SET status='confirmed', is_waitlist=0 WHERE id=?", [$next['id']]);
                             $ne = $next['ue'] ?? $next['guest_email'] ?? '';
@@ -268,6 +274,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_slot_type'])) 
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_slot'])) {
     $id = (int)($_POST['slot_id'] ?? 0);
+    // Jour + heures (nouveau formulaire) ou date complète (ancien)
+    $okD = fn($v) => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$v);
+    $okT = fn($v) => preg_match('/^\d{2}:\d{2}$/', (string)$v);
+    if ($okD($_POST['day'] ?? '') && $okT($_POST['start'] ?? '') && $okT($_POST['end'] ?? '')) {
+        $sfStart = $_POST['day'] . ' ' . $_POST['start'] . ':00';
+        $sfEnd   = ($okD($_POST['end_day'] ?? '') ? $_POST['end_day'] : $_POST['day']) . ' ' . $_POST['end'] . ':00';
+    } else {
+        $sfStart = strtotime((string)($_POST['date_start'] ?? '')) ? date('Y-m-d H:i:s', strtotime($_POST['date_start'])) : '';
+        $sfEnd   = strtotime((string)($_POST['date_end'] ?? '')) ? date('Y-m-d H:i:s', strtotime($_POST['date_end'])) : '';
+    }
+    if ($sfStart === '' || $sfEnd === '' || strtotime($sfEnd) <= strtotime($sfStart)) {
+        adminFlash('error', 'Vérifiez le jour et les horaires : la fin doit être après le début.');
+        Helpers::redirect(u('/admin/planning?edit=' . $id));
+    }
     $data = [
         'title'           => Helpers::sanitize($_POST['title']??''),
         'type'            => (function($t) {
@@ -277,43 +297,71 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_slot'])) {
         })($_POST['type']??'open'),
         'coach_id'        => (int)($_POST['coach_id']??0)?:null,
         'description'     => Helpers::sanitize($_POST['description']??''),
-        'date_start'      => $_POST['date_start']??'',
-        'date_end'        => $_POST['date_end']??'',
+        'date_start'      => $sfStart,
+        'date_end'        => $sfEnd,
         'max_participants'=> (int)($_POST['max_participants']??0)?:null,
         'require_booking' => (int)($_POST['require_booking']??0),
         'booking_mode'    => ($_POST['booking_mode'] ?? '') === 'manual' ? 'manual' : 'auto',
         'booking_form'    => ($_POST['booking_form'] ?? '') === 'external' ? 'external' : 'internal',
         'criteria_ids'      => json_encode(array_map('intval',$_POST['criteria_ids']??[]),JSON_UNESCAPED_UNICODE),
         'criteria_required' => json_encode(array_map('intval',$_POST['criteria_required']??[]),JSON_UNESCAPED_UNICODE),
+        // Places limitées par choix d'un critère (option) : seulement pour les critères cochés et la case « Limiter » cochée
+        'criteria_quotas'   => (function () {
+            $out = []; $ids = array_map('intval', $_POST['criteria_ids'] ?? []);
+            foreach ((array)($_POST['quota'] ?? []) as $cid => $opts) {
+                $cid = (int)$cid;
+                if (!in_array($cid, $ids, true) || empty($_POST['quota_on'][$cid]) || !is_array($opts)) continue;
+                foreach ($opts as $label => $n) if ((int)$n > 0) $out[$cid][mb_substr(trim((string)$label), 0, 100)] = min(100000, (int)$n);
+            }
+            return $out ? json_encode($out, JSON_UNESCAPED_UNICODE) : null;
+        })(),
         'external_url'    => Helpers::sanitize($_POST['external_url']??''),
-        'color'           => preg_match('/^#[0-9a-fA-F]{6}$/',$_POST['color']??'') ? $_POST['color'] : '#3b82f6',
+        // Couleur du type, sauf couleur personnalisée (ancien formulaire : couleur toujours envoyée)
+        'color'           => (!isset($_POST['sf']) || !empty($_POST['color_custom'])) && preg_match('/^#[0-9a-fA-F]{6}$/',$_POST['color']??'') ? $_POST['color']
+                             : (string)(Database::scalar("SELECT color FROM cc_planning_types WHERE slug=?", [(string)($_POST['type'] ?? 'open')]) ?: '#3b82f6'),
         'recurrence'      => in_array($_POST['recurrence']??'none',['none','daily','weekly','monthly'])?$_POST['recurrence']:'none',
         'recurrence_end'  => ($_POST['recurrence_end']??'') ?: null,
-        'published'       => 1,
+        'published'       => isset($_POST['published']) ? ((int)$_POST['published'] ? 1 : 0) : 1,
         'members_only'    => isset($_POST['members_only'])    ? 1 : 0,
         'members_message' => isset($_POST['members_message']) ? 1 : 0,
         'members_msg_text'=> Helpers::sanitize($_POST['members_msg_text'] ?? 'Il faut être membre pour participer.'),
     ];
+    // Dates des copies : intervalle libre (tous les N jours/semaines/mois) ou dates cochées ; ancien champ « recurrence » accepté
+    $repDates = [];
+    $s0 = strtotime($data['date_start']); $len = max(0, strtotime($data['date_end']) - $s0); $tStart = date('H:i:s', $s0);
+    $rm = (string)($_POST['rep_mode'] ?? '');
+    if ($rm === '' && $data['recurrence'] !== 'none' && $okD($data['recurrence_end'] ?? '')) { $rm = 'every'; $_POST['rep_n'] = 1; $_POST['rep_unit'] = ['daily' => 'day', 'weekly' => 'week', 'monthly' => 'month'][$data['recurrence']]; $_POST['rep_until'] = $data['recurrence_end']; }
+    if ($rm === 'every' && $okD($_POST['rep_until'] ?? '')) {
+        $n = max(1, min(365, (int)($_POST['rep_n'] ?? 1))); $unit = in_array($_POST['rep_unit'] ?? '', ['day', 'week', 'month'], true) ? $_POST['rep_unit'] : 'week';
+        $limit = strtotime($_POST['rep_until'] . ' 23:59:59');
+        for ($k = 1; $k <= 200; $k++) {
+            $t = (new DateTime($data['date_start']))->modify('+' . ($k * $n * ($unit === 'week' ? 7 : 1)) . ' ' . ($unit === 'month' ? 'month' : 'day'))->getTimestamp();
+            if ($t > $limit) break;
+            $repDates[] = $t;
+        }
+    } elseif ($rm === 'dates') {
+        foreach (array_slice(array_unique(explode(',', (string)($_POST['rep_dates'] ?? ''))), 0, 200) as $d) {
+            if ($okD($d) && $d !== date('Y-m-d', $s0)) $repDates[] = strtotime($d . ' ' . $tStart);
+        }
+    }
+    $data['recurrence'] = 'none'; $data['recurrence_end'] = null; // chaque date devient un vrai créneau
+    $cols = implode(',',array_map(fn($k)=>"`$k`",array_keys($data)));
+    $vals = implode(',',array_fill(0,count($data),'?'));
+    $nRep = 0;
     if ($id) {
         $sets = implode(',',array_map(fn($k)=>"`$k`=?",array_keys($data)));
         Database::run("UPDATE cc_planning_slots SET $sets WHERE id=?",[...array_values($data),$id]);
-        adminFlash('success','Créneau modifié.');
     } else {
-        $cols = implode(',',array_map(fn($k)=>"`$k`",array_keys($data)));
-        $vals = implode(',',array_fill(0,count($data),'?'));
         Database::insert("INSERT INTO cc_planning_slots ($cols,created_at) VALUES ($vals,NOW())",array_values($data));
-        // Répétition : chaque date devient un vrai créneau (réservable séparément)
-        $nRep = 0;
-        if ($data['recurrence'] !== 'none' && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$data['recurrence_end']) && strtotime($data['date_start'])) {
-            $step = ['daily' => '+1 day', 'weekly' => '+1 week', 'monthly' => '+1 month'][$data['recurrence']];
-            $limit = strtotime($data['recurrence_end'] . ' 23:59:59');
-            $s0 = strtotime($data['date_start']); $len = max(0, strtotime($data['date_end']) - $s0);
-            for ($i = 1, $t = strtotime($step, $s0); $t <= $limit && $i <= 120; $i++, $t = strtotime($step, $t)) {
-                $c = $data; $c['date_start'] = date('Y-m-d H:i:s', $t); $c['date_end'] = date('Y-m-d H:i:s', $t + $len); $c['recurrence'] = 'none'; $c['recurrence_end'] = null;
-                Database::insert("INSERT INTO cc_planning_slots ($cols,created_at) VALUES ($vals,NOW())", array_values($c));
-                $nRep++;
-            }
-        }
+    }
+    foreach ($repDates as $t) {
+        $c = $data; $c['date_start'] = date('Y-m-d H:i:s', $t); $c['date_end'] = date('Y-m-d H:i:s', $t + $len);
+        Database::insert("INSERT INTO cc_planning_slots ($cols,created_at) VALUES ($vals,NOW())", array_values($c));
+        $nRep++;
+    }
+    if ($id) {
+        adminFlash('success', 'Créneau modifié' . ($nRep ? ', et copié sur ' . $nRep . ' autre' . ($nRep > 1 ? 's' : '') . ' date' . ($nRep > 1 ? 's' : '') : '') . '.');
+    } else {
         adminFlash('success', $nRep ? 'Créneau créé, avec ' . $nRep . ' répétition' . ($nRep > 1 ? 's' : '') . '.' : 'Créneau créé.');
     }
     Helpers::redirect(u('/admin/planning'));
@@ -403,114 +451,110 @@ if (($tab??'') === 'inscriptions' && isset($_GET['export']) && $_GET['export'] =
         $expTaken = count(array_filter($expBookings, fn($b)=>$b['status']==='confirmed'));
         $expMax   = (int)($expSlotDetail['max_participants'] ?? 0);
 
-        require_once CC_ROOT . '/pdf/fpdf/fpdf.php';
-        $clubName = Config::get('club_name', 'Club');
+        if (!$expSlotDetail) { adminFlash('error', 'Créneau introuvable.'); Helpers::redirect(u('/admin/planning?tab=inscriptions')); }
+        require_once CC_ROOT . '/core/PdfKit.php';
         $dtS = new DateTime($expSlotDetail['date_start']);
+        $dtE = new DateTime($expSlotDetail['date_end']);
 
-        if (!class_exists('InscriptionPDF')) {
-            class InscriptionPDF extends FPDF {
-                public string $title = '';
-                public string $subtitle = '';
-                function Header(): void {
-                    $this->SetFillColor(29,78,216); $this->Rect(0,0,210,20,'F');
-                    $this->SetTextColor(255,255,255);
-                    $this->SetFont('Arial','B',13); $this->SetXY(8,5);
-                    $this->Cell(150,10,iconv('UTF-8','CP1252',$this->title),0,0,'L');
-                    $this->SetFont('Arial','',8); $this->SetXY(8,14);
-                    $this->Cell(150,5,iconv('UTF-8','CP1252',$this->subtitle),0,1,'L');
-                    $this->SetTextColor(0,0,0); $this->Ln(4);
-                }
-                function Footer(): void {
-                    $this->SetY(-12); $this->SetFont('Arial','I',7);
-                    $this->SetTextColor(148,163,184);
-                    $this->Cell(0,8,iconv('UTF-8','CP1252','Page '.$this->PageNo().' — Genere le '.date('d/m/Y H:i')),0,0,'C');
-                }
-            }
+        // Critères du créneau, champs du formulaire, liste noire
+        $pdfCritIds = array_map('intval', json_decode($expSlotDetail['criteria_ids'] ?? '[]', true) ?: []);
+        $pdfCriteria = [];
+        if ($pdfCritIds) { try { $pdfCriteria = Database::all("SELECT * FROM cc_planning_criteria WHERE id IN (" . implode(',', $pdfCritIds) . ") ORDER BY sort_order, name"); } catch (Exception $e) {} }
+        $pdfFields = array_values(array_filter(json_decode($expSlotDetail['custom_form_fields'] ?? '[]', true) ?: [], fn($f) => !empty($f['name'])));
+        $blIds = [];
+        try { foreach (Database::all("SELECT id, note FROM cc_planning_blacklist") as $r) $blIds[(int)$r['id']] = (string)$r['note']; } catch (Throwable $e) {}
+        $phones = [];
+        $uids = array_filter(array_map(fn($b) => (int)$b['user_id'], $expBookings));
+        if ($uids) foreach (Database::all("SELECT id, phone, license_number FROM cc_users WHERE id IN (" . implode(',', $uids) . ")") as $r) $phones[(int)$r['id']] = $r;
+
+        // Ordre : confirmés, à valider, liste d'attente, annulés (dans l'ordre d'arrivée)
+        $rank = fn($b) => $b['status'] === 'cancelled' ? 3 : ((int)($b['is_waitlist'] ?? 0) ? 2 : ($b['status'] === 'pending' ? 1 : 0));
+        usort($expBookings, fn($a, $b) => [$rank($a), $a['created_at'], $a['id']] <=> [$rank($b), $b['created_at'], $b['id']]);
+        $nb = ['confirmed' => 0, 'pending' => 0, 'wait' => 0, 'cancelled' => 0, 'bl' => 0];
+        foreach ($expBookings as $b) {
+            $r = $rank($b); $nb[['confirmed', 'pending', 'wait', 'cancelled'][$r]]++;
+            if (!empty(json_decode($b['form_data'] ?? '{}', true)['_blacklist']) && $b['status'] !== 'cancelled') $nb['bl']++;
         }
 
-        $pdf = new InscriptionPDF('P','mm','A4');
-        $pdf->title    = $clubName.' - Inscriptions';
-        $pdf->subtitle = mb_substr($expSlotDetail['title'],0,40)
-            .' - '.$dtS->format('d/m/Y H:i')
-            .' - '.$expTaken.' inscrit'.($expTaken>1?'s':'')
-            .($expMax?' / '.$expMax.' places':'');
-        $pdf->SetAutoPageBreak(true,16);
-        $pdf->SetMargins(10,28,10);
+        $pdf = new ClubPdf('L');
+        $pdf->title = Config::get('club_name', 'Club') . ' - Liste des inscrits';
+        $pdf->subtitle = $expSlotDetail['title'] . '  ·  ' . PdfKit::frDate($dtS) . ', ' . $dtS->format('H:i') . ' - ' . $dtE->format('H:i');
+        $pdf->right = $nb['confirmed'] . ($expMax ? ' / ' . $expMax : '') . ' confirmé' . ($nb['confirmed'] > 1 ? 's' : '') . ($expMax ? "\n" . max(0, $expMax - $nb['confirmed']) . ' place' . (max(0, $expMax - $nb['confirmed']) > 1 ? 's' : '') . ' libre' . (max(0, $expMax - $nb['confirmed']) > 1 ? 's' : '') : '');
         $pdf->AddPage();
 
-        // Charger les critères du créneau pour le PDF
-        $pdfCritIds = json_decode($expSlotDetail['criteria_ids']??'[]',true)??[];
-        $pdfCriteria = [];
-        if (!empty($pdfCritIds)) {
-            try {
-                $pdfCriteria = Database::all("SELECT * FROM cc_planning_criteria WHERE id IN (".implode(',',array_map('intval',$pdfCritIds)).")");
-            } catch(Exception $e) {}
-        }
-        $hasCrit = !empty($pdfCriteria);
+        $chips = [[$nb['confirmed'] . ' confirmé' . ($nb['confirmed'] > 1 ? 's' : ''), [220, 252, 231], [21, 128, 61]]];
+        if ($nb['pending']) $chips[] = [$nb['pending'] . ' à valider', [254, 243, 199], [146, 64, 14]];
+        if ($nb['wait']) $chips[] = [$nb['wait'] . " en liste d'attente", [224, 231, 255], [55, 48, 163]];
+        if ($nb['cancelled']) $chips[] = [$nb['cancelled'] . ' annulé' . ($nb['cancelled'] > 1 ? 's' : ''), [241, 245, 249], [100, 116, 139]];
+        if ($nb['bl']) $chips[] = [$nb['bl'] . ' sur la liste noire', [254, 226, 226], [185, 28, 28]];
+        foreach (SlotQuota::state($expSlotDetail) as $qs) foreach ($qs as $ql => $st)
+            $chips[] = [$ql . ' : ' . $st['taken'] . ' / ' . $st['max'] . ($st['left'] <= 0 ? ' (complet)' : ''), $st['left'] <= 0 ? [254, 226, 226] : [241, 245, 249], $st['left'] <= 0 ? [185, 28, 28] : [51, 65, 85]];
+        $pdf->chips($chips);
 
-        // Largeurs colonnes adaptées
-        $nameW  = 45; $emailW = 50; $dateW = 22; $statW = 20;
-        $critW  = $hasCrit ? min(40, (int)(185 - 8 - $nameW - $emailW - $dateW - $statW)) : 0;
-        $cols2  = array_filter([8, $nameW, $emailW, $hasCrit?$critW:0, $dateW, $statW]);
+        // Colonnes : un critère = une colonne (jusqu'à 4), sinon une colonne « Critères » ; champs du formulaire dans « Infos »
+        $splitCrit = count($pdfCriteria) <= 4;
+        $cols = [7, 44, 56]; $heads = ['#', 'Pilote', 'Contact']; $al = ['C', 'L', 'L'];
+        $flex = [];
+        if ($pdfCriteria) { if ($splitCrit) foreach ($pdfCriteria as $c) { $flex[] = 'c' . $c['id']; $heads[] = $c['name']; } else { $flex[] = 'crit'; $heads[] = 'Critères'; } }
+        if ($pdfFields) { $flex[] = 'infos'; $heads[] = 'Infos du formulaire'; }
+        $fixedEnd = [21, 25];
+        $left = 277 - array_sum($cols) - array_sum($fixedEnd);
+        if ($flex) { $wEach = floor($left / count($flex) * 10) / 10; foreach ($flex as $f) { $cols[] = $wEach; $al[] = 'L'; } $cols[2] += $left - $wEach * count($flex); }
+        else $cols[2] += $left;
+        $cols[] = $fixedEnd[0]; $heads[] = 'Inscrit le'; $al[] = 'C';
+        $cols[] = $fixedEnd[1]; $heads[] = 'Statut'; $al[] = 'C';
 
-        $pdf->SetFont('Arial','B',8);
-        $pdf->SetFillColor(241,245,249); $pdf->SetTextColor(71,85,105);
-        $heads = ['#','Nom','Email'];
-        if ($hasCrit) $heads[] = 'Criteres';
-        $heads[] = 'Date'; $heads[] = 'Statut';
-        foreach(array_values($heads) as $ci=>$ch)
-            $pdf->Cell(array_values($cols2)[$ci],7,iconv('UTF-8','CP1252',$ch),1,0,'C',true);
-        $pdf->Ln();
-
-        $pdf->SetFont('Arial','',8); $even=false;
-        foreach($expBookings as $ii=>$b2) {
-            $nm   = $b2['firstname'] ? $b2['firstname'].' '.$b2['lastname'] : ($b2['guest_name']??'Visiteur');
-            $em   = $b2['user_email'] ?? $b2['guest_email'] ?? '-';
-            $st   = ['confirmed'=>'Confirme','cancelled'=>'Annule','pending'=>'Attente'][$b2['status']] ?? $b2['status'];
-            $bg2  = $even ? [248,250,252] : [255,255,255];
-            $pdf->SetFillColor($bg2[0],$bg2[1],$bg2[2]);
-            $pdf->SetTextColor(30,41,59);
-            $pdf->Cell(8,6,(string)($ii+1),0,0,'C',true);
-            $pdf->Cell($nameW,6,iconv('UTF-8','CP1252',mb_substr($nm,0,22)),0,0,'L',true);
-            $pdf->Cell($emailW,6,iconv('UTF-8','CP1252',mb_substr($em,0,28)),0,0,'L',true);
-            if ($hasCrit) {
-                $bCritData = json_decode($b2['form_data']??'{}',true)['_criteria']??[];
-                $critParts = [];
-                foreach ($pdfCriteria as $pc) {
-                    $cv = $bCritData[$pc['id']] ?? null;
-                    if ($cv && !empty($cv['value'])) {
-                        $critParts[] = mb_substr($cv['value'],0,12);
+        if (!$expBookings) {
+            $pdf->SetFont('Arial', 'I', 10); $pdf->SetTextColor(148, 163, 184);
+            $pdf->Cell(0, 14, PdfKit::t('Aucune inscription pour ce créneau.'), 0, 1, 'C');
+        } else {
+            $pdf->table($cols, $heads, $al);
+            $i = 0; $even = false;
+            foreach ($expBookings as $b2) {
+                $fd = json_decode($b2['form_data'] ?? '{}', true) ?: [];
+                $cd = $fd['_criteria'] ?? (json_decode($b2['criteria_data'] ?? '{}', true) ?: []);
+                $u = $phones[(int)$b2['user_id']] ?? [];
+                $isBl = !empty($fd['_blacklist']);
+                $name = [[trim((string)($b2['firstname'] ? $b2['firstname'] . ' ' . $b2['lastname'] : ($b2['guest_name'] ?: 'Visiteur'))), true],
+                    [($b2['user_id'] ? 'Membre' : 'Visiteur') . (!empty($u['license_number']) ? ' · Licence ' . $u['license_number'] : ''), false, [100, 116, 139]]];
+                if ($isBl) $name[] = ['LISTE NOIRE' . (!empty($blIds[(int)$fd['_blacklist']]) ? ' : ' . $blIds[(int)$fd['_blacklist']] : ''), true, [185, 28, 28]];
+                $contact = [[(string)($b2['user_email'] ?: ($b2['guest_email'] ?: '-')), false]];
+                if (!empty($u['phone'])) $contact[] = [(string)$u['phone'], false, [71, 85, 105]];
+                $row = [(string)(++$i), $name, $contact];
+                $style = ['fill' => $isBl ? [254, 242, 242] : ($even ? [248, 250, 252] : [255, 255, 255]), 'cells' => []];
+                if ($isBl) $style['bar'] = [220, 38, 38];
+                foreach ($flex as $f) {
+                    if ($f === 'infos') {
+                        $parts = [];
+                        foreach ($pdfFields as $fl) { $v = trim((string)($fd[$fl['name']] ?? '')); if ($v !== '') $parts[] = ($fl['label'] ?? $fl['name']) . ' : ' . $v; }
+                        $row[] = $parts ? implode("\n", $parts) : '-';
+                    } elseif ($f === 'crit') {
+                        $parts = [];
+                        foreach ($pdfCriteria as $c) { $v = trim((string)($cd[$c['id']]['value'] ?? '')); if ($v !== '') $parts[] = $c['name'] . ' : ' . $v . (!empty($c['range_unit']) && $c['field_type'] === 'range' ? ' ' . $c['range_unit'] : ''); }
+                        $row[] = $parts ? implode("\n", $parts) : '-';
+                    } else {
+                        $c = null; foreach ($pdfCriteria as $cc) if ('c' . $cc['id'] === $f) $c = $cc;
+                        $v = trim((string)($cd[$c['id']]['value'] ?? ''));
+                        if ($v !== '' && $c['field_type'] === 'range' && !empty($c['range_unit'])) $v .= ' ' . $c['range_unit'];
+                        $row[] = $v !== '' ? $v : '-';
+                        // Couleur du critère (si « couleur » est activée sur ce critère)
+                        if ($v !== '' && !empty($c['use_color'])) { $bg = PdfKit::rgb($c['color'] ?? '', [226, 232, 240]); $style['cells'][count($row) - 1] = ['badge' => $bg, 'color' => PdfKit::ink($bg), 'bold' => true]; }
                     }
                 }
-                $critStr = implode(' | ', $critParts) ?: '-';
-                // Couleur fond selon use_color du premier critère avec valeur
-                $bgCrit = [255,255,255];
-                foreach ($pdfCriteria as $pc) {
-                    $cv = $bCritData[$pc['id']] ?? null;
-                    if ($cv && !empty($cv['value']) && ($pc['use_color']??0)) {
-                        $hex = ltrim($pc['color']??'#e2e8f0','#');
-                        if (strlen($hex)===6) {
-                            $bgCrit = [hexdec(substr($hex,0,2)),hexdec(substr($hex,2,2)),hexdec(substr($hex,4,2))];
-                            $pdf->SetFillColor($bgCrit[0],$bgCrit[1],$bgCrit[2]);
-                            $pdf->SetTextColor(255,255,255);
-                        }
-                    }
-                }
-                $pdf->Cell($critW,6,iconv('UTF-8','CP1252',mb_substr($critStr,0,20)),0,0,'C',true);
-                $pdf->SetFillColor($bg2[0],$bg2[1],$bg2[2]);
-                $pdf->SetTextColor(30,41,59);
+                $row[] = (new DateTime($b2['created_at']))->format('d/m/Y') . "\n" . (new DateTime($b2['created_at']))->format('H:i');
+                $r = $rank($b2);
+                $row[] = ['Confirmé', 'À valider', "Liste d'attente", 'Annulé'][$r];
+                $style['cells'][count($row) - 1] = ['bold' => true, 'color' => [[21, 128, 61], [180, 83, 9], [67, 56, 202], [148, 163, 184]][$r]];
+                $pdf->row($row, $style);
+                $even = !$even;
             }
-            $pdf->Cell($dateW,6,(new DateTime($b2['created_at']))->format('d/m/Y'),0,0,'C',true);
-            $pdf->Cell($statW,6,iconv('UTF-8','CP1252',$st),0,1,'C',true);
-            $even = !$even;
+            $pdf->endTable();
+            if ($nb['bl']) {
+                $pdf->SetFont('Arial', '', 7.5); $pdf->SetTextColor(185, 28, 28);
+                $pdf->MultiCell(0, 4, PdfKit::t('Lignes en rouge : personne présente sur la liste noire du club (Planning > Liste noire). Ne pas diffuser ce document.'));
+            }
         }
-
-        // Envoyer AVANT tout buffer HTML
-        header('Content-Type: application/pdf');
-        header('Content-Disposition: attachment; filename="inscriptions-'.$expSlot.'.pdf"');
-        header('Cache-Control: no-cache');
-        echo $pdf->Output('S');
-        exit;
+        PdfKit::download($pdf, 'inscriptions-' . $dtS->format('Y-m-d') . '-' . $expSlot . '.pdf');
     }
 }
 
@@ -533,160 +577,7 @@ ob_start();
 </div>
 
 <?php if(isset($_GET['edit'])): ?>
-<div class="ac">
-  <div class="ac-header"><h2><?=$editSlot?'Modifier le créneau':'Nouveau créneau'?></h2><a href="<?=u('/admin/planning')?>" class="btn btn-ghost btn-sm">← Retour</a></div>
-  <div class="ac-body">
-    <form method="post">
-      <?=Auth::csrfField()?>
-      <?php if($editSlot): ?><input type="hidden" name="slot_id" value="<?=$editSlot['id']?>"><?php endif; ?>
-      <div class="form-row">
-        <div class="fg span2"><label>Titre *</label><input type="text" name="title" value="<?=Helpers::e($editSlot['title']??'')?>" required></div>
-        <div class="fg">
-          <label>Type</label>
-          <select name="type" class="be-select">
-            <?php if(empty($slotTypes)): ?>
-              <option value="open">Libre</option>
-              <option value="training">Entraînement</option>
-              <option value="event">Événement</option>
-              <option value="maintenance">Fermé</option>
-              <option value="competition">Compétition</option>
-            <?php else: ?>
-              <?php foreach($slotTypes as $st): ?>
-              <option value="<?=Helpers::e($st['slug'])?>" <?=($editSlot['type']??'open')===$st['slug']?'selected':''?>>
-                <?=Helpers::e($st['label'])?>
-              </option>
-              <?php endforeach; ?>
-            <?php endif; ?>
-          </select>
-        </div>
-        <div class="fg">
-          <label>Coach</label>
-          <select name="coach_id">
-            <option value="">Aucun</option>
-            <?php foreach($coaches as $c): ?>
-              <option value="<?=$c['id']?>" <?=($editSlot['coach_id']??0)==(int)$c['id']?'selected':''?>><?=Helpers::e($c['firstname'].' '.$c['lastname'])?></option>
-            <?php endforeach; ?>
-          </select>
-        </div>
-        <div class="fg"><label>Début *</label><input type="datetime-local" name="date_start" value="<?=$editSlot?date('Y-m-d\TH:i',strtotime($editSlot['date_start']??'now')):''?>" required></div>
-        <div class="fg"><label>Fin *</label><input type="datetime-local" name="date_end" value="<?=$editSlot?date('Y-m-d\TH:i',strtotime($editSlot['date_end']??'now')):''?>" required></div>
-        <div class="fg"><label>Places max (vide = illimité)</label><input type="number" name="max_participants" value="<?=Helpers::e($editSlot['max_participants']??'')?>" min="1"></div>
-        <div class="fg"><label>Couleur</label><input type="color" name="color" value="<?=Helpers::e($editSlot['color']??'#3b82f6')?>" style="width:44px;height:38px;border-radius:6px;border:1px solid #e2e8f0"></div>
-        <div class="fg span2"><label>Description</label><textarea name="description" rows="2"><?=Helpers::e($editSlot['description']??'')?></textarea></div>
-        <div class="fg">
-          <label>Récurrence</label>
-          <select name="recurrence">
-            <?php foreach(['none'=>'Aucune','weekly'=>'Hebdomadaire','daily'=>'Quotidienne','monthly'=>'Mensuelle'] as $k=>$l): ?>
-              <option value="<?=$k?>" <?=($editSlot['recurrence']??'none')===$k?'selected':''?>><?=$l?></option>
-            <?php endforeach; ?>
-          </select>
-        </div>
-        <div class="fg"><label>Fin récurrence</label><input type="date" name="recurrence_end" value="<?=Helpers::e($editSlot['recurrence_end']??'')?>"></div>
-      </div>
-      <div class="fg">
-        <label style="display:flex;align-items:center;gap:.5rem;text-transform:none">
-          <input type="checkbox" name="require_booking" value="1" id="rb-cb"
-            <?=($editSlot['require_booking']??0)?'checked':''?>
-            onchange="document.getElementById('booking-opts').style.display=this.checked?'block':'none'">
-          Inscription requise
-        </label>
-      </div>
-      <div id="booking-opts" style="display:<?=($editSlot['require_booking']??0)?'block':'none'?>;border:1px solid #e2e8f0;border-radius:8px;padding:1rem;margin-top:.5rem">
-        <div class="form-row">
-          <div class="fg">
-            <label>Mode d'acceptation</label>
-            <select name="booking_mode">
-              <option value="auto"   <?=($editSlot['booking_mode']??'auto')==='auto'  ?'selected':''?>>Automatique (jusqu'au max)</option>
-              <option value="manual" <?=($editSlot['booking_mode']??'')==='manual'    ?'selected':''?>>Manuel (coach valide chaque demande)</option>
-            </select>
-          </div>
-          <div class="fg">
-            <label>Formulaire</label>
-            <select name="booking_form" onchange="document.getElementById('ext-url').style.display=this.value==='external'?'block':'none'">
-              <option value="internal" <?=($editSlot['booking_form']??'internal')==='internal'?'selected':''?>>Formulaire interne</option>
-              <option value="external" <?=($editSlot['booking_form']??'')==='external'         ?'selected':''?>>URL externe (Google Forms...)</option>
-            </select>
-          </div>
-          <div class="fg span2" id="ext-url" style="display:<?=($editSlot['booking_form']??'')==='external'?'block':'none'?>">
-            <label>URL externe</label>
-            <input type="url" name="external_url" value="<?=Helpers::e($editSlot['external_url']??'')?>" placeholder="https://forms.google.com/...">
-          </div>
-        </div>
-
-        <!-- Critères d'inscription -->
-        <?php if(!empty($allCriteria)): ?>
-        <?php $slotCriteriaIds = json_decode($editSlot['criteria_ids']??'[]',true)??[]; ?>
-        <div style="margin-top:1rem;padding:1rem;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0">
-          <div style="font-weight:700;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:.75rem">
-            <?=Theme::icon('tag',16)?> Critères demandés à l'inscription
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:.5rem">
-            <?php
-            // criteria_required_ids : critères rendus obligatoires pour CE créneau spécifiquement
-            $slotRequiredIds = json_decode($editSlot['criteria_required']??'[]',true)??[];
-            foreach($allCriteria as $cr):
-              $checked  = in_array($cr['id'], $slotCriteriaIds);
-              $required = in_array($cr['id'], $slotRequiredIds);
-            ?>
-            <div style="display:inline-flex;flex-direction:column;align-items:flex-start;gap:.2rem;padding:.5rem .75rem;border-radius:10px;border:1.5px solid <?=$checked?'var(--color-primary)':'#e2e8f0'?>;background:<?=$checked?'#eff6ff':'#fff'?>;transition:all .15s;margin-bottom:.25rem">
-              <label style="display:flex;align-items:center;gap:.4rem;cursor:pointer;font-size:.82rem;font-weight:600">
-                <input type="checkbox" name="criteria_ids[]" value="<?=$cr['id']?>"
-                  id="crit-<?=$cr['id']?>"
-                  <?=$checked?'checked':''?>
-                  style="accent-color:var(--color-primary);margin:0"
-                  onchange="document.getElementById('critreq-<?=$cr['id']?>').style.display=this.checked?'flex':'none'">
-                <?=Helpers::e($cr['name'])?>
-                <?php if($cr['required']):?><span style="color:#94a3b8;font-size:.68rem">*global</span><?php endif;?>
-              </label>
-              <label id="critreq-<?=$cr['id']?>" style="display:<?=$checked?'flex':'none'?>;align-items:center;gap:.3rem;font-size:.72rem;color:#64748b;cursor:pointer;padding-left:1.2rem">
-                <input type="checkbox" name="criteria_required[]" value="<?=$cr['id']?>"
-                  <?=$required?'checked':''?>
-                  style="accent-color:#ef4444;width:12px;height:12px">
-                <span style="color:#ef4444;font-weight:600">Obligatoire pour ce créneau</span>
-              </label>
-            </div>
-            <?php endforeach; ?>
-          </div>
-          <div style="font-size:.72rem;color:#94a3b8;margin-top:.5rem">* = obligatoire à l'inscription</div>
-        </div>
-        <?php endif; ?>
-
-      </div>
-      <!-- Visibilité membres -->
-      <div style="border:1.5px solid #e2e8f0;border-radius:10px;padding:1rem;margin-top:1rem;background:#f8fafc">
-        <div style="font-weight:700;font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:#64748b;margin-bottom:.75rem"><?=Theme::icon('lock',16)?> Visibilité</div>
-        <div style="display:flex;flex-direction:column;gap:.75rem">
-          <label style="display:flex;align-items:center;gap:.5rem;font-size:.875rem;cursor:pointer">
-            <input type="checkbox" name="members_only" value="1"
-              <?=($editSlot['members_only']??0)?'checked':''?>>
-            <span><strong>Visible uniquement aux membres connectés</strong><br>
-            <span style="font-size:.78rem;color:#64748b">Les visiteurs non connectés ne verront pas ce créneau du tout</span></span>
-          </label>
-          <div>
-            <label style="display:flex;align-items:center;gap:.5rem;font-size:.875rem;cursor:pointer;margin-bottom:.5rem">
-              <input type="checkbox" name="members_message" value="1" id="cb-members-msg"
-                <?=($editSlot['members_message']??0)?'checked':''?>
-                onchange="document.getElementById('members-msg-text').style.display=this.checked?'block':'none'">
-              <span><strong>Afficher un message aux non-membres</strong><br>
-              <span style="font-size:.78rem;color:#64748b">Le créneau est visible mais sans bouton de réservation, avec un message personnalisé</span></span>
-            </label>
-            <div id="members-msg-text" style="display:<?=($editSlot['members_message']??0)?'block':'none'?>;padding-left:1.75rem">
-              <label style="font-size:.78rem;font-weight:600;color:#64748b;display:block;margin-bottom:.3rem">Texte du message</label>
-              <input type="text" name="members_msg_text" class="bi"
-                value="<?=Helpers::e($editSlot['members_msg_text']??'Il faut être membre pour participer.')?>"
-                placeholder="Il faut être membre pour participer.">
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div style="display:flex;gap:.75rem;justify-content:flex-end;margin-top:1.25rem">
-        <a href="<?=u('/admin/planning')?>" class="btn btn-ghost">Annuler</a>
-        <button type="submit" name="save_slot" class="btn btn-primary"><?=Theme::icon('save',16)?> Sauvegarder</button>
-      </div>
-    </form>
-  </div>
-</div>
+<?php include __DIR__ . '/planning_slot_form.php'; ?>
 
 <?php elseif($viewSlot): ?>
 <?php
@@ -1269,6 +1160,14 @@ $slotVolunteers = $filterSlot ? Database::all(
             &bull; <strong><?=$takenSlot?> inscrit<?=$takenSlot>1?'s':''?></strong> (places illimitées)
             <?php endif; ?>
           </div>
+          <?php if ($qState = SlotQuota::state($slotDetail)): ?>
+          <div class="q-chips">
+            <?php foreach ($qState as $qs) foreach ($qs as $ql => $st): ?>
+            <span class="<?=$st['left'] <= 0 ? 'full' : ''?>"><b><?=Helpers::e($ql)?></b> <?=$st['taken']?>/<?=$st['max']?><?=$st['left'] <= 0 ? ' · complet' : ''?></span>
+            <?php endforeach; ?>
+          </div>
+          <style>.q-chips{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.45rem}.q-chips span{font-size:.75rem;background:#f1f5f9;color:#334155;border-radius:999px;padding:.2rem .6rem}.q-chips span.full{background:#fee2e2;color:#b91c1c}</style>
+          <?php endif; ?>
         </div>
         <a href="<?=u('/admin/planning?tab=inscriptions&slot='.$filterSlot.'&export=pdf')?>"
            class="btn btn-ghost btn-sm"><?=Theme::icon('file',16)?> Exporter PDF</a>

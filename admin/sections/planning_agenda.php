@@ -55,7 +55,7 @@ $agWeek = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['week'] ?? '')) ? d
         <?php endif; ?>
         <label class="ag-f"><span>Description</span><textarea name="desc" rows="2" maxlength="2000" placeholder="Infos utiles (matériel, niveau…)"></textarea></label>
         <label class="ag-sw"><span><b>Visible sur le site</b><small>Décochez pour le préparer sans le montrer.</small></span><input type="checkbox" name="published" value="1"><i></i></label>
-        <div class="ag-f ag-newonly"><span>Répéter chaque semaine</span>
+        <div class="ag-f ag-newonly"><span>Répéter chaque semaine <em style="font-weight:400;color:#94a3b8">(autre rythme ou dates au choix : tous les réglages)</em></span>
           <select name="repeat"><option value="0">Non, une seule fois</option><?php foreach ([1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 26] as $w): ?><option value="<?=$w?>">Oui, encore <?=$w?> semaine<?=$w > 1 ? 's' : ''?></option><?php endforeach; ?></select>
         </div>
         <a class="ag-full" id="ag-full" href="#"><?=Theme::icon('settings', 14)?> Tous les réglages (critères, formulaire, membres seulement…)</a>
@@ -245,6 +245,10 @@ $agWeek = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['week'] ?? '')) ? d
     var nt=f.querySelector('.ag-notif'); nt.hidden=!(s&&(s.booked||s.waiting)); document.getElementById('ag-notif-t').textContent=s?((s.booked+s.waiting)+' personne'+((s.booked+s.waiting)>1?'s':'')+' recevront un email si le jour ou l\'heure change.'):'';
     ['ag-del','ag-dup','ag-ppl'].forEach(function(id){document.getElementById(id).hidden=!s;});
     document.getElementById('ag-full').href=s?FULL+s.id:FULL+'0';
+    // Nouveau créneau : « Tous les réglages » reprend ce qui est déjà saisi
+    if(!s){ document.getElementById('ag-full').onclick=function(){ var t=f.querySelector('input[name=type]:checked'), m=f.querySelector('input[name=mode]:checked');
+      this.href=FULL+'0&'+[['title',f.title.value],['day',f.day.value],['start',f.start.value],['end',f.end.value],['type',t?t.value:''],['max',f.max.value],['booking',f.booking.checked?1:0],['mode',m?m.value:'']].map(function(p){return p[0]+'='+encodeURIComponent(p[1]);}).join('&'); }; }
+    else document.getElementById('ag-full').onclick=null;
     document.getElementById('ag-ppl').href=s?PPL+s.id:'#';
     deps(); ov.hidden=false;
     setTimeout(function(){ (s?f.title:f.start).focus(); },50);

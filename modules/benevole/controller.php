@@ -68,144 +68,98 @@ try {
 
 // Traiter l'export PDF AVANT ob_start (évite la corruption par le buffer HTML)
 if ($_pdfAction) {
-    $month = preg_match('/^\d{4}-\d{2}$/', $_GET['month']??'') ? $_GET['month'] : date('Y-m');
-    $mDt   = new DateTime($month.'-01');
-    // Charger événements bénévoles + créneaux du planning site + tâches
+    require_once CC_ROOT . '/core/PdfKit.php';
+    $month = preg_match('/^\d{4}-\d{2}$/', $_GET['month'] ?? '') ? $_GET['month'] : date('Y-m');
+    $mDt   = new DateTime($month . '-01');
+    $pdfEvts = $pdfSlots = $pdfTasks = [];
     try {
+        // Événements bénévoles + noms des bénévoles inscrits
         $pdfEvts = Database::all(
-            "SELECT e.title, e.date_start, e.location, '' AS type_label,
-             COUNT(CASE WHEN p.status='confirmed' THEN 1 END) AS nb_parts
+            "SELECT e.id, e.title, e.date_start, e.date_end, e.location, e.max_volunteers, e.color,
+                    GROUP_CONCAT(CASE WHEN p.status='confirmed' THEN CONCAT(u.firstname,' ',u.lastname) END ORDER BY u.firstname SEPARATOR ', ') AS names,
+                    COUNT(CASE WHEN p.status='confirmed' THEN 1 END) AS nb
              FROM cc_benv_events e
              LEFT JOIN cc_benv_participations p ON p.event_id=e.id
+             LEFT JOIN cc_users u ON u.id=p.user_id
              WHERE DATE_FORMAT(e.date_start,'%Y-%m')=?
-             GROUP BY e.id ORDER BY e.date_start",
-            [$month]
-        );
-        // Créneaux du planning site
+             GROUP BY e.id ORDER BY e.date_start", [$month]);
+        // Créneaux du planning du site (pour savoir quand la piste tourne)
         $pdfSlots = Database::all(
-            "SELECT s.title, s.date_start, '' AS location,
-             COALESCE(pt.label,'') AS type_label,
-             (SELECT COUNT(*) FROM cc_planning_bookings b WHERE b.slot_id=s.id AND b.status='confirmed') AS nb_parts
-             FROM cc_planning_slots s
-             LEFT JOIN cc_planning_types pt ON pt.slug=s.type
-             WHERE DATE_FORMAT(s.date_start,'%Y-%m')=? AND s.published=1
-             ORDER BY s.date_start",
-            [$month]
-        );
-        // Fusionner et trier
-        $pdfRows = array_merge($pdfEvts, $pdfSlots);
-        usort($pdfRows, fn($a,$b)=>strtotime($a['date_start'])<=>strtotime($b['date_start']));
-        // Tâches du mois
+            "SELECT s.title, s.date_start, s.date_end, s.max_participants, s.require_booking, COALESCE(pt.label,'') AS type_label, COALESCE(pt.color,'#94a3b8') AS color,
+                    (SELECT COUNT(*) FROM cc_planning_bookings b WHERE b.slot_id=s.id AND b.status='confirmed') AS nb
+             FROM cc_planning_slots s LEFT JOIN cc_planning_types pt ON pt.slug=s.type
+             WHERE DATE_FORMAT(s.date_start,'%Y-%m')=? AND s.published=1 ORDER BY s.date_start", [$month]);
         $pdfTasks = Database::all(
-            "SELECT t.title, t.due_date, t.status, t.priority,
-             u.firstname AS v_firstname
+            "SELECT t.title, t.due_date, t.status, t.priority, t.time_start, t.time_end, u.firstname AS v_firstname, u.lastname AS v_lastname
              FROM cc_benv_tasks t LEFT JOIN cc_users u ON t.volunteer_id=u.id
              WHERE DATE_FORMAT(t.due_date,'%Y-%m')=? OR (t.due_date IS NULL AND t.status!='done')
-             ORDER BY ISNULL(t.due_date), t.due_date",
-            [$month]
-        );
-    } catch(Exception $e) { $pdfRows=[];$pdfTasks=[]; }
+             ORDER BY ISNULL(t.due_date), t.due_date", [$month]);
+    } catch (Exception $e) {}
 
-    require_once CC_ROOT.'/pdf/fpdf/fpdf.php';
-    if (!class_exists('BenvPDF')) {
-        class BenvPDF extends FPDF {
-            public string $hdr = '';
-            function Header(): void {
-                $this->SetFillColor(99,102,241);
-                $this->Rect(0,0,210,18,'F');
-                $this->SetTextColor(255,255,255);
-                $this->SetFont('Arial','B',12);
-                $this->SetXY(8,4);
-                $this->Cell(0,10,iconv('UTF-8','CP1252',$this->hdr),0,1,'L');
-                $this->SetTextColor(0,0,0);
-                $this->Ln(3);
-            }
-            function Footer(): void {
-                $this->SetY(-12);
-                $this->SetFont('Arial','I',7);
-                $this->SetTextColor(148,163,184);
-                $this->Cell(0,6,'Page '.$this->PageNo().' - Genere le '.date('d/m/Y'),0,0,'C');
-            }
-        }
-    }
-
-    // Traduire le mois en français
-    $frMonths = ['January'=>'Janvier','February'=>'Février','March'=>'Mars','April'=>'Avril',
-        'May'=>'Mai','June'=>'Juin','July'=>'Juillet','August'=>'Août',
-        'September'=>'Septembre','October'=>'Octobre','November'=>'Novembre','December'=>'Décembre'];
-    $monthLabel = strtr($mDt->format('F Y'), $frMonths);
-
-    $pdf = new BenvPDF('P','mm','A4');
-    $pdf->hdr = 'Planning benevoles - '.$monthLabel;
-    $pdf->SetAutoPageBreak(true,16);
-    $pdf->SetMargins(10,24,10);
+    $pdf = new ClubPdf('P');
+    $pdf->title = Config::get('club_name', 'Club') . ' - Planning bénévoles';
+    $pdf->subtitle = ucfirst(PdfKit::frMonth($mDt));
+    $pdf->right = count($pdfEvts) . ' événement' . (count($pdfEvts) > 1 ? 's' : '') . "\n" . count($pdfTasks) . ' tâche' . (count($pdfTasks) > 1 ? 's' : '');
     $pdf->AddPage();
+    $grey = [100, 116, 139];
+    $when = function (string $a, ?string $b): string {
+        $d = new DateTime($a); $s = ucfirst(PdfKit::frDate($d)) . "\n" . $d->format('H:i');
+        if ($b) { $e = new DateTime($b); $s .= ' - ' . ($e->format('Y-m-d') === $d->format('Y-m-d') ? $e->format('H:i') : $e->format('d/m H:i')); }
+        return $s;
+    };
 
-    if (!empty($pdfRows)) {
-        // Section événements + créneaux
-        $pdf->SetFont('Arial','B',9);
-        $pdf->SetFillColor(99,102,241); $pdf->SetTextColor(255,255,255);
-        $pdf->Cell(0,7,iconv('UTF-8','CP1252','Evenements et creneaux'),0,1,'L',true);
-        $pdf->Ln(2);
-
-        $cols = [30,22,75,45,20];
-        $headers = ['Date','Heure','Titre','Lieu','Benevoles'];
-        $pdf->SetFont('Arial','B',8);
-        $pdf->SetFillColor(241,245,249); $pdf->SetTextColor(71,85,105);
-        foreach($headers as $ci=>$ch)
-            $pdf->Cell($cols[$ci],7,iconv('UTF-8','CP1252',$ch),1,0,'C',true);
-        $pdf->Ln();
-
-        $pdf->SetFont('Arial','',8); $even=false;
-        foreach($pdfRows as $row) {
-            $dt = new DateTime($row['date_start']);
-            $bg = $even ? [248,250,252] : [255,255,255];
-            $pdf->SetFillColor($bg[0],$bg[1],$bg[2]); $pdf->SetTextColor(30,41,59);
-            $pdf->Cell($cols[0],6,iconv('UTF-8','CP1252',$dt->format('d/m/Y')),0,0,'C',true);
-            $pdf->Cell($cols[1],6,$dt->format('H:i'),0,0,'C',true);
-            $pdf->Cell($cols[2],6,iconv('UTF-8','CP1252',mb_substr($row['title'],0,40)),0,0,'L',true);
-            $pdf->Cell($cols[3],6,iconv('UTF-8','CP1252',mb_substr($row['location']??'',0,24)),0,0,'L',true);
-            $pdf->Cell($cols[4],6,(string)($row['nb_parts']??0),0,1,'C',true);
+    $pdf->section('Événements bénévoles');
+    if (!$pdfEvts) { $pdf->SetFont('Arial', 'I', 9); $pdf->SetTextColor(...$grey); $pdf->Cell(0, 8, PdfKit::t('Aucun événement ce mois-ci.'), 0, 1); }
+    else {
+        $pdf->table([42, 58, 34, 56], ['Quand', 'Événement', 'Lieu', 'Bénévoles inscrits'], ['L', 'L', 'L', 'L']);
+        $even = false;
+        foreach ($pdfEvts as $e) {
+            $nb = (int)$e['nb']; $max = (int)$e['max_volunteers'];
+            $count = $nb . ($max ? ' / ' . $max : '') . ' bénévole' . ($nb > 1 ? 's' : '');
+            $vol = [[$count, true, $max && $nb < $max ? [180, 83, 9] : [21, 128, 61]]];
+            if ($e['names']) $vol[] = [(string)$e['names'], false, [51, 65, 85]];
+            if ($max && $nb < $max) $vol[] = ['Il manque ' . ($max - $nb) . ' bénévole' . ($max - $nb > 1 ? 's' : ''), false, [180, 83, 9]];
+            $pdf->row([$when($e['date_start'], $e['date_end']), [[(string)$e['title'], true]], $e['location'] ?: '-', $vol],
+                ['fill' => $even ? [248, 250, 252] : [255, 255, 255], 'bar' => PdfKit::rgb($e['color'] ?? '', $pdf->brand)]);
             $even = !$even;
         }
-        $pdf->Ln(4);
-    } else {
-        $pdf->SetFont('Arial','I',9); $pdf->SetTextColor(148,163,184);
-        $pdf->Cell(0,8,iconv('UTF-8','CP1252','Aucun evenement ce mois-ci.'),0,1,'C');
-        $pdf->Ln(2);
+        $pdf->endTable();
     }
 
-    if (!empty($pdfTasks)) {
-        $pdf->SetFont('Arial','B',9);
-        $pdf->SetFillColor(99,102,241); $pdf->SetTextColor(255,255,255);
-        $pdf->Cell(0,7,iconv('UTF-8','CP1252','Taches du mois'),0,1,'L',true);
-        $pdf->Ln(2);
-
-        $tCols = [30,90,40,32];
-        $pdf->SetFont('Arial','B',8);
-        $pdf->SetFillColor(241,245,249); $pdf->SetTextColor(71,85,105);
-        foreach(['Echeance','Tache','Statut','Benevole'] as $ci=>$ch)
-            $pdf->Cell($tCols[$ci],7,iconv('UTF-8','CP1252',$ch),1,0,'C',true);
-        $pdf->Ln();
-
-        $statusFr = ['todo'=>'A faire','inprogress'=>'En cours','done'=>'Termine'];
-        $pdf->SetFont('Arial','',8); $even=false;
-        foreach($pdfTasks as $tk) {
-            $bg = $even ? [248,250,252] : [255,255,255];
-            $pdf->SetFillColor($bg[0],$bg[1],$bg[2]); $pdf->SetTextColor(30,41,59);
-            $pdf->Cell($tCols[0],6,$tk['due_date']?(new DateTime($tk['due_date']))->format('d/m/Y'):'-',0,0,'C',true);
-            $pdf->Cell($tCols[1],6,iconv('UTF-8','CP1252',mb_substr($tk['title'],0,50)),0,0,'L',true);
-            $pdf->Cell($tCols[2],6,iconv('UTF-8','CP1252',$statusFr[$tk['status']]??$tk['status']),0,0,'C',true);
-            $pdf->Cell($tCols[3],6,iconv('UTF-8','CP1252',mb_substr($tk['v_firstname']??'-',0,18)),0,1,'C',true);
+    if ($pdfSlots) {
+        $pdf->section('Créneaux du planning (piste)', 'Pour savoir quand la piste est ouverte et combien de pilotes sont attendus.');
+        $pdf->table([42, 88, 60], ['Quand', 'Créneau', 'Pilotes inscrits'], ['L', 'L', 'L']);
+        $even = false;
+        foreach ($pdfSlots as $sl) {
+            $nb = (int)$sl['nb']; $max = (int)$sl['max_participants'];
+            $pil = empty($sl['require_booking']) ? [['Sans inscription', false, $grey]] : [[$nb . ($max ? ' / ' . $max : '') . ' pilote' . ($nb > 1 ? 's' : ''), true]];
+            $pdf->row([$when($sl['date_start'], $sl['date_end']), [[(string)$sl['title'], true], [(string)$sl['type_label'], false, PdfKit::rgb($sl['color'], $grey)]], $pil],
+                ['fill' => $even ? [248, 250, 252] : [255, 255, 255], 'bar' => PdfKit::rgb($sl['color'], $grey)]);
             $even = !$even;
         }
+        $pdf->endTable();
     }
 
-    header('Content-Type: application/pdf');
-    header('Content-Disposition: attachment; filename="planning-benevoles-'.$month.'.pdf"');
-    header('Cache-Control: no-cache');
-    echo $pdf->Output('S');
-    exit;
+    $pdf->section('Tâches');
+    if (!$pdfTasks) { $pdf->SetFont('Arial', 'I', 9); $pdf->SetTextColor(...$grey); $pdf->Cell(0, 8, PdfKit::t('Aucune tâche.'), 0, 1); }
+    else {
+        $pdf->table([30, 92, 28, 40], ['Échéance', 'Tâche', 'Statut', 'Bénévole'], ['L', 'L', 'C', 'L']);
+        $stLbl = ['todo' => ['À faire', [180, 83, 9]], 'inprogress' => ['En cours', [37, 99, 235]], 'done' => ['Terminé', [21, 128, 61]]];
+        $prio = ['high' => 'Priorité haute', 'urgent' => 'Urgent'];
+        $even = false;
+        foreach ($pdfTasks as $tk) {
+            $due = $tk['due_date'] ? (new DateTime($tk['due_date']))->format('d/m/Y') : 'Sans date';
+            if (!empty($tk['time_start'])) $due .= "\n" . substr((string)$tk['time_start'], 0, 5) . (!empty($tk['time_end']) ? ' - ' . substr((string)$tk['time_end'], 0, 5) : '');
+            $title = [[(string)$tk['title'], true]];
+            if (isset($prio[$tk['priority'] ?? ''])) $title[] = [$prio[$tk['priority']], false, [185, 28, 28]];
+            [$sl, $sc] = $stLbl[$tk['status']] ?? [(string)$tk['status'], $grey];
+            $who = $tk['v_firstname'] ? trim($tk['v_firstname'] . ' ' . $tk['v_lastname']) : 'Personne';
+            $pdf->row([$due, $title, [[$sl, true, $sc]], [[$who, false, $tk['v_firstname'] ? [15, 23, 42] : $grey]]], ['fill' => $even ? [248, 250, 252] : [255, 255, 255]]);
+            $even = !$even;
+        }
+        $pdf->endTable();
+    }
+    PdfKit::download($pdf, 'planning-benevoles-' . $month . '.pdf');
 }
 
 

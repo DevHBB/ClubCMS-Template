@@ -28,7 +28,9 @@ class Mailer {
         // 1) La boîte mail reliée (Contact > Boîte mail) : un seul réglage pour recevoir ET envoyer
         if (!Config::get('mail_host') && class_exists('Mailbox') && ($acc = self::siteAccount())) {
             try {
-                $raw = Mailbox::send($acc, [$to], [], $subject, $bodyHtml, $files, $replyTo !== '' ? ['reply_to' => $replyTo, 'reply_name' => $replyName] : []);
+                $rp = $replyTo !== '' ? ['reply_to' => $replyTo, 'reply_name' => $replyName] : [];
+                if (self::$unsubscribe !== '') $rp['list_unsubscribe'] = self::$unsubscribe;
+                $raw = Mailbox::send($acc, [$to], [], $subject, $bodyHtml, $files, $rp);
                 self::$lastRoute = 'box';
                 if (self::$keepCopy) Mailbox::keepCopy($acc, $raw); // trace dans « Envoyés »
                 try { Database::run("UPDATE cc_mail_queue SET status='sent', sent_at=NOW() WHERE to_email=? AND status='pending' ORDER BY id DESC LIMIT 1", [$to]); } catch (Throwable $e) {}
@@ -77,6 +79,8 @@ class Mailer {
 
     /** Mettre une copie des emails automatiques dans « Envoyés » (coupé pour les envois en nombre, ex. newsletter) */
     public static bool $keepCopy = true;
+    /** Lien de désabonnement (newsletter) : ajouté en en-tête « List-Unsubscribe », que Gmail, iCloud et Outlook attendent pour les envois en nombre */
+    public static string $unsubscribe = '';
 
     /** Email parti par un autre chemin que la boîte : on en garde quand même une copie dans ses « Envoyés » si une boîte est reliée */
     private static function copyToBox(string $to, string $subject, string $html, array $files = []): void

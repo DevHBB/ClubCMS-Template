@@ -5,6 +5,21 @@
  */
 class CriteriaRenderer {
 
+    /** Places limitées par choix pour le créneau affiché : [id critère => [choix => ['left'=>n,'max'=>n]]] (SlotQuota::state) */
+    public static array $quota = [];
+
+    /** Mention à côté d'un choix limité, et s'il est complet */
+    private static function quotaNote(int $cid, string $label): array {
+        $q = self::$quota[$cid] ?? null;
+        if (!$q) return ['', false];
+        foreach ($q as $l => $st) {
+            if (mb_strtolower(trim($l)) !== mb_strtolower(trim($label))) continue;
+            if ($st['left'] <= 0) return [' (complet)', true];
+            return [' (' . $st['left'] . ' place' . ($st['left'] > 1 ? 's' : '') . ')', false];
+        }
+        return ['', false];
+    }
+
     /**
      * Retourne le HTML d'un champ critère
      * @param array  $cr     Critère (depuis cc_planning_criteria)
@@ -51,7 +66,9 @@ class CriteriaRenderer {
                     . '<option value="">— Choisissez —</option>';
                 foreach ($opts as $o) {
                     $sel = $saved === $o['label'] ? 'selected' : '';
-                    $html .= '<option value="'.htmlspecialchars($o['label']).'" '.$sel.'>'.htmlspecialchars($o['label']).'</option>';
+                    [$note, $full] = self::quotaNote((int)$id, (string)$o['label']);
+                    // Choix complet : encore sélectionnable si la liste d'attente existe (le serveur décide)
+                    $html .= '<option value="'.htmlspecialchars($o['label']).'" '.$sel.'>'.htmlspecialchars($o['label']).$note.'</option>';
                 }
                 if ($cr['allow_other'] ?? 0) {
                     $isOther = $saved && !array_filter($opts, fn($o) => $o['label'] === $saved);
@@ -78,6 +95,7 @@ class CriteriaRenderer {
                         . '<input type="radio" name="'.$name.'" value="'.htmlspecialchars($o['label']).'" '.($sel?'checked':'').' '.$req
                         .   ' style="accent-color:'.$color.';margin:0;width:14px;height:14px">'
                         . htmlspecialchars($o['label'])
+                        . (($qn = self::quotaNote((int)$id, (string)$o['label'])[0]) !== '' ? '<span style="font-weight:500;opacity:.75;font-size:.78rem">'.htmlspecialchars($qn).'</span>' : '')
                         . '</label>';
                 }
                 if ($cr['allow_other'] ?? 0) {

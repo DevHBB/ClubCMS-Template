@@ -107,7 +107,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'reserver') {
 
     $isWaitlist = false;
 
-    if ($slot['max_participants']) {
+    // Places limitées par choix d'un critère (ex. 60 Pro / 60 Confirmé)
+    $quotaFull = null;
+    if (class_exists('SlotQuota') && ($qc = SlotQuota::check($slot, $criteriaData))) {
+        if ($qc['type'] === 'missing') { $bookingError = 'Le champ "' . htmlspecialchars($qc['crit']) . '" est obligatoire pour ce créneau.'; goto render_planning; }
+        $quotaFull = $qc;
+        if (!$waitlistOn) { $bookingError = 'Plus de place en « ' . htmlspecialchars($qc['choice']) . ' » sur ce créneau (' . $qc['max'] . ' places).'; goto render_planning; }
+        if ($maxWaitlist > 0 && (int)Database::scalar("SELECT COUNT(*) FROM cc_planning_bookings WHERE slot_id = ? AND is_waitlist = 1", [$slotId]) >= $maxWaitlist) {
+            $bookingError = 'Plus de place en « ' . htmlspecialchars($qc['choice']) . " » et la liste d'attente est pleine.";
+            goto render_planning;
+        }
+        $isWaitlist = true;
+    }
+
+    if ($slot['max_participants'] && !$isWaitlist) {
         $taken = (int)Database::scalar(
             "SELECT COUNT(*) FROM cc_planning_bookings WHERE slot_id = ? AND status = 'confirmed'",
             [$slotId]
@@ -191,7 +204,8 @@ if ($action === 'export') {
 
     if ($expView === 'week') {
         $start = clone $base;
-        $end   = clone $base;
+        $start->modify('monday this week'); // même semaine que celle affichée sur la page
+        $end   = clone $start;
         $end->modify('+6 days');
         $labelPeriode = 'Semaine du '.$start->format('d/m/Y').' au '.$end->format('d/m/Y');
     } elseif ($expView === 'list') {
@@ -268,97 +282,50 @@ if ($action === 'export') {
 
     // ── PDF ───────────────────────────────────────────────
     if ($fmt === 'pdf') {
-        require_once CC_ROOT . '/pdf/fpdf/fpdf.php';
-        if (!class_exists('PlanningPDF')) {
-            class PlanningPDF extends FPDF {
-                public $clubName = '';
-                public $periode  = '';
-                function Header() {
-                    $this->SetFillColor(29,78,216);
-                    $this->Rect(0,0,210,18,'F');
-                    $this->SetTextColor(255,255,255);
-                    $this->SetFont('Arial','B',13);
-                    $this->SetXY(8,4);
-                    $this->Cell(130,10,iconv('UTF-8','CP1252',$this->clubName.' — Planning'),0,0,'L');
-                    $this->SetFont('Arial','',9);
-                    $this->SetX(140);
-                    $this->Cell(62,10,iconv('UTF-8','CP1252',$this->periode),0,0,'R');
-                    $this->SetTextColor(0,0,0);
-                    $this->Ln(20);
-                }
-                function Footer() {
-                    $this->SetY(-12);
-                    $this->SetFont('Arial','I',7);
-                    $this->SetTextColor(148,163,184);
-                    $this->Cell(0,8,iconv('UTF-8','CP1252','Page '.$this->PageNo().' — Généré le '.date('d/m/Y à H:i')),0,0,'C');
-                }
-            }
-        }
-        $pdf = new PlanningPDF('P','mm','A4');
-        $pdf->clubName = $clubName;
-        $pdf->periode  = $labelPeriode;
-        $pdf->SetAutoPageBreak(true,16);
-        $pdf->SetMargins(8,22,8);
+        require_once CC_ROOT . '/core/PdfKit.php';
+        $pdf = new ClubPdf('P');
+        $pdf->title = $clubName . ' - Planning';
+        $pdf->subtitle = ucfirst($labelPeriode);
+        $pdf->right = count($slots) . ' créneau' . (count($slots) > 1 ? 'x' : '');
         $pdf->AddPage();
-
         if (empty($slots)) {
-            $pdf->SetFont('Arial','I',10);
-            $pdf->SetTextColor(148,163,184);
-            $pdf->Cell(0,10,iconv('UTF-8','CP1252','Aucun créneau sur cette période.'),0,1,'C');
+            $pdf->SetFont('Arial', 'I', 10); $pdf->SetTextColor(148, 163, 184);
+            $pdf->Cell(0, 14, PdfKit::t('Aucun créneau sur cette période.'), 0, 1, 'C');
         } else {
-            $cols = [38,28,62,37,20];
-            $heads = ['Date','Horaire','Titre','Coach','Places'];
-            $pdf->SetFont('Arial','B',8);
-            $pdf->SetFillColor(241,245,249);
-            $pdf->SetTextColor(71,85,105);
-            foreach ($heads as $i=>$h)
-                $pdf->Cell($cols[$i],7,iconv('UTF-8','CP1252',$h),1,0,'C',true);
-            $pdf->Ln();
-            $prevDay=''; $rowEven=false;
+            // Places prises (une seule requête)
+            $ids = array_map(fn($s) => (int)$s['id'], $slots);
+            $taken = [];
+            foreach (Database::all("SELECT slot_id, COUNT(*) n FROM cc_planning_bookings WHERE status='confirmed' AND slot_id IN (" . implode(',', $ids) . ") GROUP BY slot_id") as $r) $taken[(int)$r['slot_id']] = (int)$r['n'];
+            $cols = [24, 74, 42, 50]; $heads = ['Horaire', 'Créneau', 'Encadrant', 'Places'];
+            $prevDay = '';
             foreach ($slots as $s) {
-                $dt  = new DateTime($s['date_start']);
-                $de  = new DateTime($s['date_end']);
-                $day = $dt->format('d/m/Y');
-                $pt  = $planningTypes[$s['type']] ?? ['label'=>$s['type'],'color'=>'#94a3b8'];
+                $dt = new DateTime($s['date_start']); $de = new DateTime($s['date_end']);
+                $day = $dt->format('Y-m-d');
                 if ($day !== $prevDay) {
-                    $pdf->SetFont('Arial','B',8);
-                    $pdf->SetFillColor(239,246,255);
-                    $pdf->SetTextColor(29,78,216);
-                    $pdf->Cell(185,6,iconv('UTF-8','CP1252','  '.frDate($dt)),0,1,'L',true);
-                    $prevDay=$day; $rowEven=false;
+                    if ($prevDay !== '') $pdf->endTable();
+                    $pdf->section(ucfirst(PdfKit::frDate($dt)));
+                    $pdf->table($cols, $heads, ['C', 'L', 'L', 'C']);
+                    $prevDay = $day; $even = false;
                 }
-                $hex=$pt['color']; $hex=ltrim($hex,'#');
-                $r=hexdec(substr($hex,0,2));$g=hexdec(substr($hex,2,2));$b=hexdec(substr($hex,4,2));
-                $bg=$rowEven?[248,250,252]:[255,255,255];
-                $pdf->SetFillColor($bg[0],$bg[1],$bg[2]);
-                $pdf->SetFont('Arial','',8);
-                $pdf->SetTextColor(30,41,59);
-                $x=$pdf->GetX(); $y=$pdf->GetY();
-                $pdf->SetFillColor($r,$g,$b);
-                $pdf->Rect($x,$y+1.5,3,4,'F');
-                $pdf->SetFillColor($bg[0],$bg[1],$bg[2]);
-                $pdf->SetX($x+3.5);
-                $pdf->Cell($cols[0]-3.5,6,iconv('UTF-8','CP1252',$day),0,0,'L',false);
-                $pdf->Cell($cols[1],6,iconv('UTF-8','CP1252',$dt->format('H:i').'–'.$de->format('H:i')),0,0,'C',false);
-                $tit=mb_strlen($s['title'])>34?mb_substr($s['title'],0,32).'…':$s['title'];
-                $pdf->Cell($cols[2],6,iconv('UTF-8','CP1252',$tit),0,0,'L',false);
-                $coach=$s['coach_firstname']?$s['coach_firstname'].' '.($s['coach_lastname']??''):'—';
-                $coach=mb_strlen($coach)>22?mb_substr($coach,0,20).'…':$coach;
-                $pdf->Cell($cols[3],6,iconv('UTF-8','CP1252',$coach),0,0,'L',false);
-                // Compter places restantes
-$taken_pdf = (int)Database::scalar("SELECT COUNT(*) FROM cc_planning_bookings WHERE slot_id=? AND status='confirmed'", [$s['id']]);
-$places_str = $s['max_participants']
-    ? ($s['max_participants']-$taken_pdf).'/'.$s['max_participants']
-    : '∞';
-$pdf->Cell($cols[4],6,iconv('UTF-8','CP1252',$places_str),0,1,'C',false);
-                $rowEven=!$rowEven;
+                $pt = $planningTypes[$s['type']] ?? ['label' => (string)$s['type'], 'color' => '#94a3b8'];
+                $tc = PdfKit::rgb($pt['color'] ?? '', [148, 163, 184]);
+                $sameDay = $de->format('Y-m-d') === $day;
+                $hor = $dt->format('H:i') . ' - ' . ($sameDay ? $de->format('H:i') : $de->format('d/m H:i'));
+                $title = [[(string)$s['title'], true], [(string)$pt['label'], false, $tc]];
+                if (!empty($s['members_only'])) $title[] = ['Réservé aux membres', false, [100, 116, 139]];
+                $coach = $s['coach_firstname'] ? trim($s['coach_firstname'] . ' ' . ($s['coach_lastname'] ?? '')) : '-';
+                $max = (int)$s['max_participants']; $t = $taken[(int)$s['id']] ?? 0;
+                $grey = [100, 116, 139];
+                if (empty($s['require_booking'])) $pl = [['Sans inscription', false, $grey]];
+                elseif (!$max) $pl = [['Places illimitées', true, [21, 128, 61]], [$t . ' inscrit' . ($t > 1 ? 's' : ''), false, $grey]];
+                elseif ($t >= $max) $pl = [['Complet', true, [185, 28, 28]], [$max . ' / ' . $max . ' inscrits', false, $grey]];
+                else { $l = $max - $t; $pl = [[$l . ' place' . ($l > 1 ? 's' : '') . ' libre' . ($l > 1 ? 's' : ''), true, [21, 128, 61]], [$t . ' / ' . $max . ' inscrits', false, $grey]]; }
+                $pdf->row([$hor, $title, $coach, $pl], ['fill' => $even ? [248, 250, 252] : [255, 255, 255], 'bar' => $tc, 'cells' => [0 => ['bold' => true]]]);
+                $even = !$even;
             }
+            $pdf->endTable();
         }
-        $fname = 'planning-'.$expView.'-'.str_replace('-','',$expDate).'.pdf';
-        header('Content-Type: application/pdf');
-        header('Content-Disposition: attachment; filename="'.$fname.'"');
-        echo $pdf->Output('S');
-        exit;
+        PdfKit::download($pdf, 'planning-' . $expView . '-' . $start->format('Y-m-d') . '.pdf');
     }
 }
 
@@ -779,8 +746,11 @@ $customFields = json_decode($slot['custom_form_fields'] ?? '[]', true) ?? [];
       if (!empty($slotCritIds)) {
           try {
               $allC = Database::all("SELECT * FROM cc_planning_criteria WHERE id IN (".implode(',',array_map('intval',$slotCritIds)).") ORDER BY sort_order,name");
+              $slotQuotaState = class_exists('SlotQuota') ? SlotQuota::state($slot) : [];
+              CriteriaRenderer::$quota = $slotQuotaState;
               foreach ($allC as $c) {
-                  $c['is_required_here'] = $c['required'] || in_array((int)$c['id'], $slotReqIds2);
+                  // Un critère avec des places limitées est forcément à remplir
+                  $c['is_required_here'] = $c['required'] || in_array((int)$c['id'], $slotReqIds2) || isset($slotQuotaState[(int)$c['id']]);
                   $slotCriteria[] = $c;
               }
           } catch(Exception $e) {}

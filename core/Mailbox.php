@@ -285,6 +285,10 @@ class Mailbox
             $h .= 'Reply-To: ' . ($rn !== '' ? $enc($rn) . ' ' : '') . '<' . $reply['reply_to'] . ">\r\n";
         }
         $h .= 'Subject: ' . $enc($subject) . "\r\n";
+        // Envoi en nombre (newsletter) : lien de désabonnement reconnu par les messageries
+        if (!empty($reply['list_unsubscribe']) && preg_match('~^https?://[^\s<>"]{3,900}$~', (string)$reply['list_unsubscribe'])) {
+            $h .= 'List-Unsubscribe: <' . $reply['list_unsubscribe'] . ">, <mailto:$from?subject=unsubscribe>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\nPrecedence: bulk\r\n";
+        }
         $h .= 'Date: ' . date('r') . "\r\nMessage-ID: $mid\r\nMIME-Version: 1.0\r\n";
         if (!empty($reply['message_id']) && preg_match('/^<[^<>\s]{3,250}>$/', $reply['message_id'])) {
             $h .= 'In-Reply-To: ' . $reply['message_id'] . "\r\n";

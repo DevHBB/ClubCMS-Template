@@ -157,7 +157,14 @@
     f.onsubmit = function (e) {
       e.preventDefault();
       var err = w.querySelector('.mbx-err'); err.hidden = true;
-      var btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Envoi…';
+      var btn = f.querySelector('[type=submit]');
+      // Sans objet (ou presque vide), les messageries rangent souvent l'email dans les indésirables
+      if (!f.subject.value.trim() && !w.dataset.nosubj) {
+        w.dataset.nosubj = 1;
+        err.textContent = 'Ajoutez un objet : sans objet, le message arrive souvent dans les indésirables. Cliquez encore sur « Envoyer » pour l\'envoyer quand même.';
+        err.hidden = false; f.subject.focus(); return;
+      }
+      btn.disabled = true; btn.textContent = 'Envoi…';
       if (f.acc) S.acc = f.acc.value;
       post({ mbx_send: 1, to: f.to.value, cc: f.cc ? f.cc.value : '', subject: f.subject.value, body: f.body.value, quote: o.quote || '', mode: o.mode || 'new', orig_uid: o.origUid || '', orig_f: S.folder }, files).then(function (j) {
         if (j.ok) { close(); toast('Message envoyé'); if (o.mode === 'reply') S.items.forEach(function (m) { if (m.uid === o.origUid) m.answered = true; }); renderList(); }

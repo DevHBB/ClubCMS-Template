@@ -55,9 +55,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['send_campaign']) || 
     $sent = 0; $fail = 0;
     foreach ($subscribers as $i => $sub) {
         Mailer::$keepCopy = ($i === 0); // une seule copie de la newsletter dans « Envoyés », pas une par abonné
+        Mailer::$unsubscribe = $origin . u('/newsletter/unsubscribe?token=' . rawurlencode((string)($sub['token'] ?? '')));
         Mailer::send($sub['email'], $sub['firstname'] ?? '', $subject, $build($sub)) ? $sent++ : $fail++;
     }
-    Mailer::$keepCopy = true;
+    Mailer::$keepCopy = true; Mailer::$unsubscribe = '';
     Database::insert("INSERT INTO cc_newsletter_campaigns (subject, body, sent_at, sent_count) VALUES (?,?,NOW(),?)", [$subject, $body, $sent]);
     adminFlash($fail ? 'warning' : 'success', "Newsletter envoyée à {$sent} abonné" . ($sent > 1 ? 's' : '') . '.' . ($fail ? " {$fail} envoi(s) en échec." : ''));
     Helpers::redirect(u('/admin/newsletter'));
