@@ -128,6 +128,19 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
 .btn-nav-login:hover{background:var(--color-primary);color:#fff}
 .btn-nav-register{display:inline-flex;align-items:center;padding:.4rem .875rem;border-radius:8px;background:var(--color-primary);color:#fff;font-size:.875rem;font-weight:600;text-decoration:none;transition:all .15s;border:1.5px solid var(--color-primary)}
 .btn-nav-register:hover{background:var(--color-primary-dark,#4f46e5)}
+/* Sélecteur de langue (en-tête, à côté du compte) */
+.nav-lang{position:relative}
+.nav-lang-btn{display:flex;align-items:center;gap:.35rem;height:34px;padding:0 .55rem;border-radius:999px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);background:color-mix(in srgb,currentColor 7%,transparent);color:inherit;font-family:inherit;font-size:.75rem;font-weight:700;letter-spacing:.04em;cursor:pointer;transition:background .15s}
+.nav-lang-btn:hover{background:color-mix(in srgb,currentColor 14%,transparent)}
+.nav-flag{width:20px;height:14px;border-radius:3px;overflow:hidden;flex-shrink:0;display:block;box-shadow:0 0 0 1px rgba(0,0,0,.12)}
+.nav-lang-list{position:absolute;top:calc(100% + 8px);right:0;min-width:190px;max-height:min(70vh,420px);overflow:auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.16);padding:.3rem;z-index:9999;display:none}
+.nav-lang.open .nav-lang-list{display:block}
+.nav-lang-item{display:flex;align-items:center;gap:.6rem;width:100%;padding:.5rem .6rem;border:none;background:none;border-radius:8px;font-family:inherit;font-size:.85rem;color:#334155;cursor:pointer;text-align:left}
+.nav-lang-item:hover{background:#f1f5f9}
+.nav-lang-item.active{background:color-mix(in srgb,var(--color-primary) 10%,#fff);color:var(--color-primary);font-weight:700}
+.nav-lang-item b{font-size:.72rem;color:#94a3b8;width:22px}
+.nav-lang-item.active b{color:inherit}
+@media(max-width:768px){.nav-lang-btn{padding:0 .5rem}}
 /* Boutons Connexion/Inscription : navbar sur PC, menu hamburger sur mobile */
 @media(min-width:769px){.nav-auth-mobile-item{display:none!important}}
 @media(max-width:768px){.nav-auth-mobile-item{display:flex!important;gap:.5rem}.nav-actions .btn-nav-login,.nav-actions .btn-nav-register{display:none!important}}
@@ -235,6 +248,35 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
     </ul>
 
     <div class="nav-actions">
+      <?php if (Config::get('translation_enabled')):
+        // Drapeaux dessinés (pas d'emoji) : code langue Google => [lettres, nom, svg]
+        $ccFlags = [
+          'fr'    => ['FR','Français',  '<rect width="10" height="20" fill="#002654"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ce1126"/>'],
+          'en'    => ['EN','English',   '<rect width="30" height="20" fill="#012169"/><path d="M0 0L30 20M30 0L0 20" stroke="#fff" stroke-width="4"/><path d="M0 0L30 20M30 0L0 20" stroke="#c8102e" stroke-width="1.6"/><path d="M15 0v20M0 10h30" stroke="#fff" stroke-width="6"/><path d="M15 0v20M0 10h30" stroke="#c8102e" stroke-width="3.4"/>'],
+          'es'    => ['ES','Español',   '<rect width="30" height="20" fill="#aa151b"/><rect y="5" width="30" height="10" fill="#f1bf00"/>'],
+          'de'    => ['DE','Deutsch',   '<rect width="30" height="7" fill="#000"/><rect y="6.67" width="30" height="6.67" fill="#dd0000"/><rect y="13.33" width="30" height="6.67" fill="#ffce00"/>'],
+          'it'    => ['IT','Italiano',  '<rect width="10" height="20" fill="#009246"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ce2b37"/>'],
+          'pt'    => ['PT','Português', '<rect width="12" height="20" fill="#046a38"/><rect x="12" width="18" height="20" fill="#da291c"/><circle cx="12" cy="10" r="4" fill="#ffe900"/>'],
+          'nl'    => ['NL','Nederlands','<rect width="30" height="7" fill="#ae1c28"/><rect y="6.67" width="30" height="6.67" fill="#fff"/><rect y="13.33" width="30" height="6.67" fill="#21468b"/>'],
+          'ar'    => ['AR','العربية',   '<rect width="30" height="20" fill="#c1272d"/><path d="M15 5.6l1.3 4h4.2l-3.4 2.5 1.3 4L15 13.6l-3.4 2.5 1.3-4-3.4-2.5h4.2z" fill="none" stroke="#006233" stroke-width="1"/>'],
+          'zh-CN' => ['ZH','中文',      '<rect width="30" height="20" fill="#de2910"/><path d="M6 3l.9 2.8h3l-2.4 1.7.9 2.8L6 8.6 3.6 10.3l.9-2.8L2.1 5.8h3z" fill="#ffde00"/>'],
+          'ru'    => ['RU','Русский',   '<rect width="30" height="7" fill="#fff"/><rect y="6.67" width="30" height="6.67" fill="#0039a6"/><rect y="13.33" width="30" height="6.67" fill="#d52b1e"/>'],
+        ];
+        $ccLang = 'fr';
+        if (preg_match('~^/fr/([A-Za-z-]{2,5})$~', (string)($_COOKIE['googtrans'] ?? ''), $lm) && isset($ccFlags[$lm[1]])) $ccLang = $lm[1];
+        $ccFlag = fn($c) => '<svg class="nav-flag" viewBox="0 0 30 20" aria-hidden="true">' . $ccFlags[$c][2] . '</svg>';
+      ?>
+      <div class="nav-lang notranslate" id="nav-lang" translate="no">
+        <button type="button" class="nav-lang-btn" onclick="this.parentNode.classList.toggle('open')" aria-label="Langue : <?= $ccFlags[$ccLang][1] ?>">
+          <?= $ccFlag($ccLang) ?><span class="nav-lang-code"><?= $ccFlags[$ccLang][0] ?></span>
+        </button>
+        <div class="nav-lang-list">
+          <?php foreach ($ccFlags as $code => $f): ?>
+          <button type="button" class="nav-lang-item<?= $code === $ccLang ? ' active' : '' ?>" onclick="lwTranslate('<?= $code ?>')"><?= $ccFlag($code) ?><b><?= $f[0] ?></b><span><?= $f[1] ?></span></button>
+          <?php endforeach; ?>
+        </div>
+      </div>
+      <?php endif; ?>
 
       <?php if (Auth::check() && ($u = Auth::user())): $ccN = class_exists('Community') ? Community::counts((int)$u['id']) : ['pm' => 0, 'club' => 0, 'notif' => 0, 'total' => 0]; ?>
         <div class="nav-user-menu" id="user-menu">
@@ -471,48 +513,8 @@ async function subNl(e){
 <?php include CC_ROOT . '/templates/popup.php'; ?>
 
 <?php if(Config::get('translation_enabled')): ?>
-<!-- ── Système de traduction ── -->
-<style>
-#lang-widget{position:fixed;top:80px;right:0;z-index:9998}
-#lang-widget-btn{display:flex;align-items:center;gap:.4rem;background:#fff;border:none;border-right:none;border-radius:10px 0 0 10px;padding:.5rem .75rem .5rem .875rem;cursor:pointer;box-shadow:-3px 2px 12px rgba(0,0,0,.12);font-family:inherit;font-size:.85rem;font-weight:600;color:#374151;transition:background .15s}
-#lang-widget-btn:hover{background:#f8fafc}
-#lang-widget-panel{display:none;position:absolute;top:0;right:100%;background:#fff;border-radius:12px 0 0 12px;box-shadow:-6px 4px 24px rgba(0,0,0,.13);overflow:hidden;min-width:180px;border:1.5px solid #e2e8f0;border-right:none}
-#lang-widget-panel.open{display:block}
-.lang-item{display:flex;align-items:center;gap:.625rem;width:100%;padding:.55rem .875rem;background:none;border:none;cursor:pointer;font-size:.85rem;font-family:inherit;text-align:left;color:#374151;transition:background .12s}
-.lang-item:hover{background:#f1f5f9}
-.lang-item.active{background:#eff6ff;color:var(--color-primary);font-weight:700}
-.goog-te-banner-frame,.skiptranslate{display:none!important}
-body{top:0!important}
-</style>
-
-<div id="lang-widget">
-  <button id="lang-widget-btn" onclick="document.getElementById('lang-widget-panel').classList.toggle('open')">
-    <span id="lw-flag" style="display:flex"><?= Theme::icon('globe',16) ?></span>
-    <span id="lw-code">FR</span>
-    <span style="font-size:.6rem;opacity:.5">◀</span>
-  </button>
-  <div id="lang-widget-panel">
-    <?php foreach([
-      ['fr',  '', 'FR', 'Français'],
-      ['en',  '', 'EN', 'English'],
-      ['es',  '', 'ES', 'Español'],
-      ['de',  '', 'DE', 'Deutsch'],
-      ['it',  '', 'IT', 'Italiano'],
-      ['pt',  '', 'PT', 'Português'],
-      ['nl',  '', 'NL', 'Nederlands'],
-      ['ar',  '', 'AR', 'العربية'],
-      ['zh-CN','','ZH', '中文'],
-      ['ru',  '', 'RU', 'Русский'],
-    ] as [$code, $flag, $short, $name]): ?>
-    <button class="lang-item" onclick="lwTranslate('<?=$code?>')">
-      <span style="font-weight:700;width:26px;color:#64748b"><?=$short?></span>
-      <span><?=$name?></span>
-    </button>
-    <?php endforeach; ?>
-  </div>
-</div>
-
-<!-- Google Translate (invisible, piloté par cookie) -->
+<!-- Google Translate (invisible, piloté par cookie) ; le sélecteur de langue est dans l'en-tête, à côté du compte -->
+<style>.goog-te-banner-frame,.skiptranslate{display:none!important}body{top:0!important}</style>
 <div id="google_translate_element" style="display:none"></div>
 <script>
 function googleTranslateElementInit(){
@@ -520,14 +522,7 @@ function googleTranslateElementInit(){
 }
 </script>
 <script src="//translate.google.com/translate_a/element.js?cb=googleTranslateElementInit"></script>
-
 <script>
-var lwLangs = {
-  'fr':['','FR'],'en':['','EN'],'es':['','ES'],'de':['','DE'],
-  'it':['','IT'],'pt':['','PT'],'nl':['','NL'],'ar':['','AR'],
-  'zh-CN':['','ZH'],'ru':['','RU']
-};
-
 function lwTranslate(lang) {
   if (lang === 'fr') {
     document.cookie = 'googtrans=; expires=Thu,01 Jan 1970 00:00:01 GMT; path=/';
@@ -538,34 +533,10 @@ function lwTranslate(lang) {
   }
   location.reload();
 }
-
-// Mettre à jour le bouton selon cookie actif
-(function() {
-  var c = document.cookie.match(/googtrans=\/fr\/([^;]+)/);
-  if (c && c[1] && lwLangs[c[1]]) {
-    
-    document.getElementById('lw-code').textContent  = lwLangs[c[1]][1];
-    // Marquer actif
-    document.querySelectorAll('.lang-item').forEach(function(btn) {
-      if (btn.getAttribute('onclick').indexOf("'" + c[1] + "'") > -1) {
-        btn.classList.add('active');
-      }
-    });
-  } else {
-    // Marquer FR comme actif
-    document.querySelectorAll('.lang-item').forEach(function(btn) {
-      if (btn.getAttribute('onclick').indexOf("'fr'") > -1) btn.classList.add('active');
-    });
-  }
-})();
-
-// Fermer panel en cliquant ailleurs
+// Fermer la liste des langues en cliquant ailleurs
 document.addEventListener('click', function(e) {
-  var panel = document.getElementById('lang-widget-panel');
-  var btn   = document.getElementById('lang-widget-btn');
-  if (panel && btn && !btn.contains(e.target) && !panel.contains(e.target)) {
-    panel.classList.remove('open');
-  }
+  var w = document.getElementById('nav-lang');
+  if (w && !w.contains(e.target)) w.classList.remove('open');
 });
 </script>
 <?php else: ?>

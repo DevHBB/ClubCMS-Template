@@ -20,6 +20,22 @@ if (!function_exists('shopGuideImg')) { function shopGuideImg(string $field, str
     return $current;
 } }
 
+// Onglet Stock : mise à jour rapide des quantités d'un article (le type de stock de chaque pièce se règle dans la fiche produit)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_stock'])) {
+    $sp = Database::one("SELECT * FROM cc_shop_products WHERE id=?", [(int)($_POST['product_id'] ?? 0)]);
+    if ($sp) {
+        $map = Shop::stockMap($sp); $in = (array)($_POST['q'] ?? []);
+        foreach ($map as $l => $opts) foreach ($opts as $o => $n) {
+            $v = ((array)($in[$l] ?? []))[$o] ?? null;
+            if ($v !== null && trim((string)$v) !== '' && is_numeric($v)) $map[$l][$o] = max(0, (int)$v);
+        }
+        $glob = !empty($_POST['unlimited']) ? -1 : max(0, (int)($_POST['stock'] ?? 0));
+        Database::run("UPDATE cc_shop_products SET stock=?, size_stock=? WHERE id=?", [$glob, $map ? json_encode($map, JSON_UNESCAPED_UNICODE) : null, (int)$sp['id']]);
+        adminFlash('success', 'Stock de « ' . $sp['name'] . ' » enregistré.');
+    }
+    Helpers::redirect(u('/admin/shop?tab=stock') . '#p' . (int)($sp['id'] ?? 0));
+}
+
 // Sauvegarde produit
 // Suppression article
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_product'])) {
@@ -48,36 +64,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_product'])) {
         'size_guide_img'  => shopGuideImg('size_guide_img', 'size_guide_img_rm', $id ? (Database::scalar("SELECT size_guide_img FROM cc_shop_products WHERE id=?", [$id]) ?: null) : null),
         'preorder_note'   => mb_substr(Helpers::sanitize($_POST['preorder_note'] ?? ''), 0, 255) ?: null,
     ];
-    // Variants (label + type + options + required)
-    $variantGroups = [];
-    foreach ($_POST['variant_label'] ?? [] as $i => $label) {
-        $label = trim(Helpers::sanitize($label));
-        if (!$label) continue;
-        $type     = in_array($_POST['variant_type'][$i] ?? '', ['select','multi','text','textarea'])
-                    ? $_POST['variant_type'][$i] : 'select';
-        $required = !empty($_POST['variant_required'][$i]) ? true : false;
-        $opts     = [];
-        if (!in_array($type, ['text','textarea'])) {
-            $opts = array_values(array_filter(array_map('trim',
-                explode(',', $_POST['variant_options'][$i] ?? ''))));
+    // Choix du produit (pièces) : libellé, type, options, obligatoire, guide des tailles et stock propres à chaque pièce
+    $rows = (array)($_POST['v'] ?? []);
+    if (!$rows && isset($_POST['variant_label'])) { // ancien formulaire
+        foreach ((array)$_POST['variant_label'] as $i => $l) $rows[$i] = ['label' => $l, 'type' => $_POST['variant_type'][$i] ?? 'select',
+            'options' => $_POST['variant_options'][$i] ?? '', 'required' => $_POST['variant_required'][$i] ?? '', 'stock' => $i === 0 ? (array)($_POST['size_stock'] ?? []) : []];
+    }
+    $oldImgs = [];
+    foreach ($id ? (json_decode((string)Database::scalar("SELECT variants FROM cc_shop_products WHERE id=?", [$id]), true) ?: []) : [] as $og) if (!empty($og['guide_img'])) $oldImgs[] = (string)$og['guide_img'];
+    $variantGroups = []; $stockMap = []; $seen = [];
+    foreach ($rows as $k => $row) {
+        if (!is_array($row)) continue;
+        $label = trim(Helpers::sanitize($row['label'] ?? ''));
+        if ($label === '') continue;
+        $base = $label; $n = 2; while (isset($seen[mb_strtolower($label)])) $label = $base . ' ' . $n++; // libellés uniques (le stock y est rattaché)
+        $seen[mb_strtolower($label)] = true;
+        $type = in_array($row['type'] ?? '', ['select','multi','text','textarea'], true) ? $row['type'] : 'select';
+        $opts = in_array($type, ['text','textarea'], true) ? [] : array_values(array_unique(array_filter(array_map('trim', explode(',', (string)($row['options'] ?? ''))), 'strlen')));
+        $g = ['label' => $label, 'type' => $type, 'options' => $opts, 'required' => !empty($row['required'])];
+        if (in_array($type, ['select','multi'], true)) {
+            $gt = mb_substr(trim(strip_tags((string)($row['guide'] ?? ''))), 0, 3000);
+            $gi = in_array((string)($row['guide_cur'] ?? ''), $oldImgs, true) ? (string)$row['guide_cur'] : '';
+            if (!empty($row['guide_rm'])) $gi = '';
+            if (!empty($_FILES['v_guide_img']['tmp_name'][$k])) {
+                $f = ['name' => $_FILES['v_guide_img']['name'][$k], 'type' => $_FILES['v_guide_img']['type'][$k], 'tmp_name' => $_FILES['v_guide_img']['tmp_name'][$k],
+                      'error' => $_FILES['v_guide_img']['error'][$k], 'size' => $_FILES['v_guide_img']['size'][$k]];
+                $up = Helpers::uploadImage($f, CC_ROOT . '/assets/uploads/shop', 10);
+                if (!empty($up['success'])) $gi = 'assets/uploads/shop/' . $up['filename'];
+            }
+            if ($gt !== '') $g['guide'] = $gt;
+            if ($gi !== '') $g['guide_img'] = $gi;
         }
-        $variantGroups[] = [
-            'label'    => $label,
-            'type'     => $type,
-            'options'  => $opts,
-            'required' => $required,
-        ];
+        if ($type === 'select') {
+            // Stock de la pièce : aucun / un seul pour toutes les tailles / un par taille (vide = sans limite)
+            $mode = in_array($row['stock_mode'] ?? '', ['none','total','size'], true) ? $row['stock_mode'] : 'size';
+            $st = [];
+            if ($mode === 'total') {
+                $tv = trim((string)($row['stock_total'] ?? ''));
+                if ($tv !== '' && is_numeric($tv)) $st[Shop::TOTAL] = max(0, (int)$tv);
+            } elseif ($mode === 'size') {
+                foreach ($opts as $o) { $v = trim((string)(((array)($row['stock'] ?? []))[$o] ?? '')); if ($v !== '' && is_numeric($v)) $st[$o] = max(0, (int)$v); }
+            }
+            if ($st) { $stockMap[$label] = $st; $g['required'] = true; } // pièce suivie en stock = toujours à choisir
+        }
+        $variantGroups[] = $g;
     }
-    $data['variants'] = !empty($variantGroups) ? json_encode($variantGroups, JSON_UNESCAPED_UNICODE) : null;
-    // Stock par taille : une case par taille du premier choix « liste » (vide = pas suivi)
-    $sizeG = Shop::sizeGroup(['variants' => $data['variants']]);
-    $ssIn  = (array)($_POST['size_stock'] ?? []);
-    $ss = [];
-    if ($sizeG) foreach ($sizeG['options'] as $opt) {
-        $v = trim((string)($ssIn[$opt] ?? ''));
-        if ($v !== '' && is_numeric($v)) $ss[$opt] = max(0, (int)$v);
-    }
-    $data['size_stock'] = $ss ? json_encode($ss, JSON_UNESCAPED_UNICODE) : null;
+    $data['variants']   = $variantGroups ? json_encode($variantGroups, JSON_UNESCAPED_UNICODE) : null;
+    $data['size_stock'] = $stockMap ? json_encode($stockMap, JSON_UNESCAPED_UNICODE) : null;
+    // Images de guide retirées : fichier supprimé
+    $keep = array_filter(array_column($variantGroups, 'guide_img'));
+    foreach (array_diff($oldImgs, $keep) as $gone) if (preg_match('~^assets/uploads/shop/[\w.-]+$~', $gone) && is_file(CC_ROOT . '/' . $gone)) @unlink(CC_ROOT . '/' . $gone);
 
     // Images upload
     $existing = $id ? (json_decode(Database::scalar("SELECT images FROM cc_shop_products WHERE id=?",[$id]) ?? '[]', true) ?? []) : [];
@@ -161,27 +197,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['give_item'])) {
     $gu  = Database::one("SELECT id, firstname, lastname, email FROM cc_users WHERE id=?", [(int)($_POST['gift_user'] ?? 0)]);
     $gp  = Database::one("SELECT * FROM cc_shop_products WHERE id=?", [(int)($_POST['gift_product'] ?? 0)]);
     $gq  = max(1, min(50, (int)($_POST['gift_qty'] ?? 1)));
-    $gv  = mb_substr(Helpers::sanitize($_POST['gift_variant'] ?? ''), 0, 120);
-    $gg  = $gp ? Shop::sizeGroup($gp) : null; $gs = $gp ? Shop::sizeStock($gp) : [];
+    // Une option par choix « liste » (ex. taille du haut + taille du pantalon)
+    $gIn = (array)($_POST['gift_opt'] ?? []);
+    if (!$gIn && isset($_POST['gift_variant'])) $gIn = [0 => $_POST['gift_variant']]; // ancien formulaire
+    $gParts = []; $gErr = ''; $gMap = $gp ? Shop::stockMap($gp) : [];
+    if ($gp) foreach (array_values(array_filter(json_decode($gp['variants'] ?? '[]', true) ?: [], fn($g) => ($g['type'] ?? 'select') === 'select' && !empty($g['options']))) as $gi => $gg) {
+        $val = (string)($gIn[$gi] ?? '');
+        if (!in_array($val, $gg['options'], true)) { $gErr = $gErr ?: 'Choisissez : ' . mb_strtolower($gg['label']) . '.'; continue; }
+        $left = $gMap[$gg['label']][$val] ?? null;
+        if ($left !== null && $left < $gq) $gErr = $gErr ?: 'Plus assez de « ' . $gp['name'] . ' » ' . Shop::pickName($gMap, $gg['label'], $val) . ' (reste ' . $left . ').';
+        $gParts[] = $gg['label'] . ': ' . $val;
+    }
+    $gv = implode(' | ', $gParts);
     if (!$gu || !$gp) {
         adminFlash('error', 'Choisissez le membre et l\'article.');
-    } elseif ($gg && !in_array($gv, $gg['options'], true)) {
-        adminFlash('error', 'Choisissez la ' . mb_strtolower($gg['label']) . '.');
-    } elseif (array_key_exists($gv, $gs) && $gs[$gv] < $gq) {
-        adminFlash('error', 'Plus assez de « ' . $gp['name'] . ' » en ' . $gv . ' (reste ' . $gs[$gv] . ').');
+    } elseif ($gErr !== '') {
+        adminFlash('error', $gErr);
     } elseif ((int)$gp['stock'] !== -1 && (int)$gp['stock'] < $gq) {
         adminFlash('error', 'Stock insuffisant pour « ' . $gp['name'] . ' » (reste ' . (int)$gp['stock'] . ').');
     } else {
         $done = !empty($_POST['gift_done']);
-        $item = ['product_id' => (int)$gp['id'], 'name' => $gp['name'], 'price' => 0, 'qty' => $gq, 'variant' => $gv !== '' ? ($gg['label'] ?? 'Taille') . ': ' . $gv : ''];
+        $item = ['product_id' => (int)$gp['id'], 'name' => $gp['name'], 'price' => 0, 'qty' => $gq, 'variant' => $gv];
         $addr = ['firstname' => $gu['firstname'], 'lastname' => $gu['lastname'], 'email' => $gu['email'], 'delivery' => 'pickup',
                  'pickup' => Shop::pickupText([$gp]), 'shipping_fee' => 0];
         $gid = Database::insert("INSERT INTO cc_shop_orders (user_id, status, payment_method, total, items, shipping_address, notes, created_at) VALUES (?,?,?,?,?,?,?,NOW())",
             [(int)$gu['id'], $done ? 'shipped' : 'paid', 'gift', 0, json_encode([$item], JSON_UNESCAPED_UNICODE), json_encode($addr, JSON_UNESCAPED_UNICODE),
              mb_substr(Helpers::sanitize($_POST['gift_note'] ?? ''), 0, 300) ?: 'Offert par le club']);
         Shop::takeStock((int)$gp['id'], $gq);
-        if ($gv !== '') Shop::moveSizeStock((int)$gp['id'], $gv, -$gq);
-        if (class_exists('Community')) Community::notify((int)$gu['id'], 'order', 'Le club vous offre : ' . $gp['name'] . ($gv !== '' ? ' (' . $gv . ')' : '') . '.', '/membre/commandes');
+        Shop::moveStocks((int)$gp['id'], $gv, -$gq);
+        if (class_exists('Community')) Community::notify((int)$gu['id'], 'order', 'Le club vous offre : ' . $gp['name'] . ($gv !== '' ? ' (' . str_replace(' | ', ', ', $gv) . ')' : '') . '.', '/membre/commandes');
         adminFlash('success', $gp['name'] . ' offert à ' . trim($gu['firstname'] . ' ' . $gu['lastname']) . ' (commande #' . $gid . ').');
     }
     Helpers::redirect(u('/admin/shop?tab=orders'));
@@ -482,6 +526,7 @@ ob_start();
   </div>
   <div style="display:flex;gap:.5rem;flex-wrap:wrap">
     <a href="<?=u('/admin/shop?tab=products')?>"   class="btn <?=$tab==='products'  ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('tag',16)?> Produits</a>
+    <a href="<?=u('/admin/shop?tab=stock')?>"      class="btn <?=$tab==='stock'     ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('box',16)?> Stock<?php if ($nLowTab = count(Shop::lowStock())): ?> <span class="sh-nb"><?=$nLowTab?></span><?php endif; ?></a>
     <a href="<?=u('/admin/shop?tab=categories')?>" class="btn <?=$tab==='categories'?'btn-primary':'btn-ghost'?>"><?=Theme::icon('folder',16)?> Catégories</a>
     <a href="<?=u('/admin/shop?tab=orders')?>"     class="btn <?=$tab==='orders'    ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('box',16)?> Commandes<?php if ($todoOrders): ?> <span class="sh-nb"><?=$todoOrders?></span><?php endif; ?></a>
     <a href="<?=u('/admin/shop?tab=promos')?>"     class="btn <?=$tab==='promos'    ?'btn-primary':'btn-ghost'?>"><?=Theme::icon('tag',16)?> Codes promo</a>
@@ -494,7 +539,7 @@ ob_start();
 <?php endif; ?>
 <?php $lowS = Shop::lowStock(); if ($lowS && in_array($tab, ['products','orders'], true)): ?>
 <div class="sh-warn sh-low"><?=Theme::icon('box',16)?> <strong>Stock bas :</strong>
-  <?php foreach (array_slice($lowS, 0, 12) as $l): ?><a href="<?=u('/admin/shop?tab=products&edit='.$l['id'])?>"><?=Helpers::e($l['name'])?><?=$l['size']!=='' ? ' ' . Helpers::e($l['size']) : ''?> <b><?=$l['left']?></b></a><?php endforeach; ?>
+  <?php foreach (array_slice($lowS, 0, 12) as $l): ?><a href="<?=u('/admin/shop?tab=stock')?>#p<?=(int)$l['id']?>"><?=Helpers::e($l['name'])?><?=$l['size']!=='' ? ' ' . Helpers::e($l['size']) : ''?> <b><?=$l['left']?></b></a><?php endforeach; ?>
 </div>
 <?php endif; ?>
 <?php if($tab === 'products'): ?>
@@ -518,7 +563,7 @@ ob_start();
             </div>
           </td>
           <td><?=Helpers::price($p['price'])?></td>
-          <td><?=$p['stock']===-1?'∞':$p['stock']?><?php $lss = Shop::sizeStock($p); if ($lss): ?><br><small style="color:#64748b"><?=Helpers::e(implode(' · ', array_map(fn($k, $v) => $k . ' ' . $v, array_keys($lss), $lss)))?></small><?php endif; ?></td>
+          <td><?=$p['stock']===-1?'∞':$p['stock']?><?php $lmap = Shop::stockMap($p); foreach ($lmap as $ll => $lss): ?><br><small style="color:#64748b"><?=count($lmap) > 1 ? '<b>' . Helpers::e($ll) . '</b> : ' : ''?><?=Helpers::e(implode(' · ', array_map(fn($k, $v) => $k . ' ' . $v, array_keys($lss), $lss)))?></small><?php endforeach; ?></td>
           <td><span class="badge badge-muted"><?=['both'=>'Envoi + retrait','shipping'=>'Envoi','pickup'=>'Retrait'][$p['delivery_mode']??'both'] ?? 'Envoi + retrait'?></span></td>
           <td><?=$p['published']?Theme::icon('check',16):Theme::icon('dot',16)?></td>
           <td style="display:flex;gap:.35rem;align-items:center">
@@ -547,16 +592,7 @@ ob_start();
         <div class="form-row">
           <div class="fg"><label>Prix (€)</label><input type="number" step="0.01" name="price" value="<?=Helpers::e($editProd['price']??'0')?>"></div>
           <div class="fg"><label>Stock</label><input type="number" name="stock" value="<?=($editProd['stock']??0)===-1?0:($editProd['stock']??0)?>"><label style="display:flex;align-items:center;gap:.35rem;margin-top:.25rem;text-transform:none;font-size:.8rem"><input type="checkbox" name="unlimited" <?=($editProd['stock']??0)===-1?'checked':''?>> Stock illimité</label></div>
-          <?php $eg = $editProd ? Shop::sizeGroup($editProd) : null; $es = $editProd ? Shop::sizeStock($editProd) : []; ?>
-          <?php if ($eg): ?>
-          <div class="fg span2 sh-ss"><label>Stock par <?=Helpers::e(mb_strtolower($eg['label']))?> <small style="font-weight:400;color:#94a3b8;text-transform:none">(vide = pas de limite pour cette <?=Helpers::e(mb_strtolower($eg['label']))?>)</small></label>
-            <div class="sh-ss-grid"><?php foreach ($eg['options'] as $opt): ?>
-              <label><span><?=Helpers::e($opt)?></span><input type="number" min="0" name="size_stock[<?=Helpers::e($opt)?>]" value="<?=array_key_exists($opt, $es) ? (int)$es[$opt] : ''?>" placeholder="-"></label>
-            <?php endforeach; ?></div>
-          </div>
-          <?php elseif (!$editProd): ?>
-          <small style="color:#94a3b8;display:block;margin-top:-.5rem">Le stock par taille se règle après avoir ajouté les tailles et enregistré le produit.</small>
-          <?php endif; ?>
+          <small class="span2" style="color:#64748b;display:block;margin-top:-.4rem">Stock = nombre d'articles complets (cochez « illimité » si vous gérez plutôt le stock pièce par pièce, plus bas). Le stock de chaque pièce ou de chaque taille se règle dans « Caractéristiques du produit », ou dans l'onglet Stock.</small>
         </div>
         <div class="fg"><label>Catégorie</label><select name="category_id"><option value="">Aucune</option><?php foreach($cats as $c): ?><option value="<?=$c['id']?>" <?=($editProd['category_id']??0)==$c['id']?'selected':''?>><?=Helpers::e($c['name'])?></option><?php endforeach; ?></select></div>
         <div class="fg"><label>Mode de livraison</label>
@@ -585,46 +621,56 @@ ob_start();
             Définissez les options que le client devra renseigner lors de l'achat (taille, couleur, texte personnalisé…).
             Une option peut coûter plus cher : écrivez le supplément à la fin, par ex. <strong>XXL +3</strong> ou <strong>Flocage nom +5</strong>.
           </div>
-          <div id="variants-list" style="display:flex;flex-direction:column;gap:.625rem">
-            <?php
-            $variants = json_decode($editProd['variants']??'[]', true) ?? [];
-            foreach ($variants as $i => $vg):
-            $vtype = $vg['type'] ?? 'select';
-            ?>
-            <div class="variant-row" style="background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px;padding:.875rem">
-              <div style="display:flex;gap:.5rem;align-items:flex-start;margin-bottom:.625rem">
-                <div style="flex:1">
-                  <input type="text" name="variant_label[]"
-                    value="<?=Helpers::e($vg['label']??'')?>"
-                    class="input-std" placeholder="Titre (ex: Taille, Couleur, Prénom à graver…)">
-                </div>
-                <select name="variant_type[]" class="input-std" style="width:auto;flex-shrink:0"
-                  onchange="toggleVariantOptions(this)">
-                  <option value="select"    <?=$vtype==='select'?'selected':''?>>Choix unique</option>
-                  <option value="multi"     <?=$vtype==='multi'?'selected':''?>>Choix multiple</option>
-                  <option value="text"      <?=$vtype==='text'?'selected':''?>>Texte libre</option>
-                  <option value="textarea"  <?=$vtype==='textarea'?'selected':''?>>Texte long</option>
-                </select>
-                <button type="button" onclick="this.closest('.variant-row').remove()"
-                  style="background:#fee2e2;border:1.5px solid #fecaca;border-radius:6px;color:#dc2626;cursor:pointer;padding:.4rem .6rem;flex-shrink:0">✕</button>
-              </div>
-              <div class="variant-options-block" style="<?=in_array($vtype,['text','textarea'])?'display:none':''?>">
-                <input type="text" name="variant_options[]"
-                  value="<?=Helpers::e(implode(', ', $vg['options']??[]))?>"
-                  class="input-std" placeholder="Options séparées par virgule (ex: XS, S, M, L, XL)">
-              </div>
-              <div class="variant-options-block" style="<?=in_array($vtype,['text','textarea'])?'':'display:none'?>">
-                <input type="text" name="variant_options[]" value=""
-                  class="input-std" placeholder="(texte libre — pas d'options)" disabled>
-              </div>
-              <label style="display:flex;align-items:center;gap:.4rem;font-size:.8rem;margin-top:.4rem;cursor:pointer">
-                <input type="checkbox" name="variant_required[<?=$i?>]" value="1"
-                  <?=!empty($vg['required'])?'checked':''?>>
-                Obligatoire
-              </label>
-            </div>
-            <?php endforeach; ?>
+          <div style="font-size:.75rem;color:#64748b;margin:-.3rem 0 .625rem;line-height:1.5">
+            <strong>Tenue en plusieurs pièces</strong> (ex. haut + pantalon) : ajoutez un choix par pièce (« Taille haut », « Taille pantalon »).
+            Chaque pièce a son propre stock et son propre guide des tailles. Les pièces sont reliées : une tenue vendue retire 1 du haut ET 1 du pantalon dans les tailles choisies.
           </div>
+          <?php
+          // Un bloc par choix (pièce). $k = clé du bloc (index, ou __K__ pour le modèle ajouté en JS)
+          $vRow = function ($k, array $vg, array $stock) {
+              $t = $vg['type'] ?? 'select'; $isFree = in_array($t, ['text','textarea'], true);
+              $opts = $vg['options'] ?? []; $gImg = (string)($vg['guide_img'] ?? '');
+              ob_start(); ?>
+            <div class="variant-row vr" data-k="<?=$k?>">
+              <div class="vr-head">
+                <input type="text" name="v[<?=$k?>][label]" value="<?=Helpers::e($vg['label']??'')?>" class="input-std" placeholder="Titre (ex : Taille, Taille pantalon, Prénom à floquer…)">
+                <select name="v[<?=$k?>][type]" class="input-std vr-type">
+                  <?php foreach (['select'=>'Choix unique','multi'=>'Choix multiple','text'=>'Texte libre','textarea'=>'Texte long'] as $tv => $tl): ?>
+                  <option value="<?=$tv?>" <?=$t===$tv?'selected':''?>><?=$tl?></option><?php endforeach; ?>
+                </select>
+                <button type="button" class="vr-del" aria-label="Retirer ce choix"><?=Theme::icon('trash',15)?></button>
+              </div>
+              <div class="vr-opts" <?=$isFree?'hidden':''?>>
+                <input type="text" name="v[<?=$k?>][options]" value="<?=Helpers::e(implode(', ', $opts))?>" class="input-std vr-optin" placeholder="Options séparées par une virgule (ex : XS, S, M, L, XL)">
+              </div>
+              <label class="vr-req"><input type="checkbox" name="v[<?=$k?>][required]" value="1" <?=!empty($vg['required'])?'checked':''?>> Obligatoire <small class="vr-req-auto">(d'office : pièce avec stock)</small></label>
+              <?php $mode = !$stock ? 'none' : (array_key_exists(Shop::TOTAL, $stock) ? 'total' : 'size'); ?>
+              <details class="vr-box vr-stock-box" <?=$t!=='select'?'hidden':''?> <?=$stock?'open':''?>>
+                <summary><?=Theme::icon('box',14)?> Stock de cette pièce <small class="vr-mode-txt"></small></summary>
+                <div class="vr-modes">
+                  <label><input type="radio" name="v[<?=$k?>][stock_mode]" value="none" <?=$mode==='none'?'checked':''?>><span><b>Pas de stock</b><small>Toujours disponible</small></span></label>
+                  <label><input type="radio" name="v[<?=$k?>][stock_mode]" value="total" <?=$mode==='total'?'checked':''?>><span><b>Un stock pour la pièce</b><small>Toutes tailles confondues</small></span></label>
+                  <label><input type="radio" name="v[<?=$k?>][stock_mode]" value="size" <?=$mode==='size'?'checked':''?>><span><b>Un stock par taille</b><small>Ex : 5 en 32, 8 en 33</small></span></label>
+                </div>
+                <div class="vr-total" <?=$mode!=='total'?'hidden':''?>><label><span>Quantité en stock</span><input type="number" min="0" name="v[<?=$k?>][stock_total]" value="<?=$mode==='total' ? (int)$stock[Shop::TOTAL] : ''?>" placeholder="0"></label></div>
+                <div class="vr-stock" <?=$mode!=='size'?'hidden':''?> data-stock="<?=Helpers::e(json_encode($mode==='size' ? $stock : new stdClass, JSON_UNESCAPED_UNICODE))?>"></div>
+              </details>
+              <details class="vr-box vr-guide-box" <?=$isFree?'hidden':''?> <?=(!empty($vg['guide']) || $gImg !== '')?'open':''?>>
+                <summary><?=Theme::icon('info',14)?> Guide des tailles de ce choix <small>(facultatif)</small></summary>
+                <div class="vr-guide">
+                  <textarea name="v[<?=$k?>][guide]" rows="3" maxlength="3000" class="input-std" placeholder="Ex : 38 = tour de taille 76 cm, 40 = 80 cm…"><?=Helpers::e($vg['guide'] ?? '')?></textarea>
+                  <div class="sh-gimg"><span style="font-size:.8rem;color:#64748b">ou / et une image :</span><input type="file" name="v_guide_img[<?=$k?>]" accept="image/*">
+                    <?php if ($gImg !== ''): ?><input type="hidden" name="v[<?=$k?>][guide_cur]" value="<?=Helpers::e($gImg)?>"><img src="<?=asset(Helpers::e($gImg))?>" alt=""><label><input type="checkbox" name="v[<?=$k?>][guide_rm]" value="1"> Retirer l'image</label><?php endif; ?></div>
+                </div>
+              </details>
+            </div>
+          <?php return ob_get_clean(); };
+          $pMap = $editProd ? Shop::stockMap($editProd) : [];
+          ?>
+          <div id="variants-list" style="display:flex;flex-direction:column;gap:.625rem">
+            <?php foreach (json_decode($editProd['variants']??'[]', true) ?: [] as $i => $vg) echo $vRow($i, $vg, $pMap[$vg['label'] ?? ''] ?? []); ?>
+          </div>
+          <template id="vr-tpl"><?=$vRow('__K__', ['required' => true], [])?></template>
           <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.625rem">
             <button type="button" data-vtype="select"   class="btn btn-ghost btn-sm vr-add">+ Choix unique</button>
             <button type="button" data-vtype="multi"    class="btn btn-ghost btn-sm vr-add">+ Choix multiple</button>
@@ -650,6 +696,75 @@ ob_start();
     </div>
   </div>
 </div>
+
+<?php elseif($tab === 'stock'): ?>
+<?php $th = Shop::lowThreshold(); $stProds = Database::all("SELECT * FROM cc_shop_products ORDER BY published DESC, name"); ?>
+<div class="st-help"><?=Theme::icon('info',16)?> <span>Modifiez les quantités puis cliquez <b>Enregistrer</b>. <b>Articles complets</b> = nombre total d'articles vendables (cochez « Illimité » si vous gérez plutôt pièce par pièce).
+  Pour une tenue (haut + pantalon), chaque pièce a son stock : s'il ne reste plus aucun haut, la tenue n'est plus vendable. Le type de stock d'une pièce (aucun, un pour la pièce, un par taille) se choisit dans « Modifier la fiche ».</span></div>
+<?php if (!$stProds): ?><div class="ac"><div class="ac-body" style="color:#64748b">Aucun article pour l'instant.</div></div><?php endif; ?>
+<div class="st-list">
+<?php foreach ($stProds as $sp):
+  $map = Shop::stockMap($sp);
+  $groups = array_values(array_filter(json_decode($sp['variants'] ?? '[]', true) ?: [], fn($g) => ($g['type'] ?? 'select') === 'select' && !empty($g['options'])));
+  $missing = ''; foreach ($groups as $g) if (Shop::pieceOut($map, $g)) $missing = (string)$g['label'];
+  $out = (int)$sp['stock'] === 0 || $missing !== '';
+?>
+  <form method="post" class="ac st-card" id="p<?=(int)$sp['id']?>">
+    <?=Auth::csrfField()?><input type="hidden" name="product_id" value="<?=(int)$sp['id']?>">
+    <div class="st-head">
+      <div><b><?=Helpers::e($sp['name'])?></b><?php if (empty($sp['published'])): ?> <span class="st-tag">Brouillon</span><?php endif; ?>
+        <div class="st-state <?=$out ? 'out' : 'ok'?>"><?=$out ? ($missing !== '' ? 'Épuisé : plus de « ' . Helpers::e($missing) . ' », l\'article ne peut pas être vendu' : 'Épuisé') : 'En vente'?></div></div>
+      <a href="<?=u('/admin/shop?tab=products&edit='.(int)$sp['id'])?>" class="btn btn-ghost btn-sm">Modifier la fiche</a>
+    </div>
+    <div class="st-row">
+      <span class="st-lbl">Articles complets</span>
+      <div class="st-cells"><label class="st-cell"><input type="number" min="0" name="stock" value="<?=(int)$sp['stock'] === -1 ? '' : (int)$sp['stock']?>" placeholder="-"></label>
+        <label class="st-unl"><input type="checkbox" name="unlimited" value="1" <?=(int)$sp['stock'] === -1 ? 'checked' : ''?>> Illimité</label></div>
+    </div>
+    <?php foreach ($groups as $g): $l = (string)$g['label']; $m = $map[$l] ?? []; ?>
+    <div class="st-row">
+      <span class="st-lbl"><?=Helpers::e($l)?><small><?=!$m ? 'pas de stock suivi' : (array_key_exists(Shop::TOTAL, $m) ? 'un stock pour la pièce' : 'un stock par taille')?></small></span>
+      <div class="st-cells">
+        <?php if (!$m): ?><span class="st-none">Toujours disponible</span>
+        <?php elseif (array_key_exists(Shop::TOTAL, $m)): $n = (int)$m[Shop::TOTAL]; ?>
+          <label class="st-cell <?=$n <= 0 ? 'zero' : ($th && $n <= $th ? 'low' : '')?>"><span>Toutes tailles</span><input type="number" min="0" name="q[<?=Helpers::e($l)?>][<?=Shop::TOTAL?>]" value="<?=$n?>"></label>
+        <?php else: foreach ($g['options'] as $o): $tracked = array_key_exists($o, $m); $n = $tracked ? (int)$m[$o] : null; ?>
+          <label class="st-cell <?=$tracked ? ($n <= 0 ? 'zero' : ($th && $n <= $th ? 'low' : '')) : 'free'?>"><span><?=Helpers::e($o)?></span>
+            <?php if ($tracked): ?><input type="number" min="0" name="q[<?=Helpers::e($l)?>][<?=Helpers::e($o)?>]" value="<?=$n?>"><?php else: ?><em>sans limite</em><?php endif; ?></label>
+        <?php endforeach; endif; ?>
+      </div>
+    </div>
+    <?php endforeach; ?>
+    <div class="st-foot"><button type="submit" name="save_stock" value="1" class="btn btn-primary btn-sm"><?=Theme::icon('save',15)?> Enregistrer</button></div>
+  </form>
+<?php endforeach; ?>
+</div>
+<style>
+.st-help{display:flex;gap:.55rem;align-items:flex-start;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:10px;padding:.7rem .85rem;font-size:.83rem;line-height:1.5;margin-bottom:1rem}
+.st-help svg{flex:none;margin-top:.15rem}
+.st-list{display:flex;flex-direction:column;gap:.85rem}
+.st-card{padding:1rem 1.1rem;margin:0;scroll-margin-top:90px}
+.st-card:target{outline:2px solid var(--color-primary,#dc2626)}
+.st-head{display:flex;justify-content:space-between;gap:.75rem;align-items:flex-start;margin-bottom:.6rem}
+.st-head b{font-size:1rem}
+.st-tag{font-size:.7rem;background:#f1f5f9;color:#64748b;border-radius:999px;padding:.1rem .5rem;margin-left:.3rem}
+.st-state{font-size:.78rem;font-weight:600;margin-top:.2rem}
+.st-state.ok{color:#15803d}.st-state.out{color:#dc2626}
+.st-row{display:flex;gap:.75rem;align-items:center;padding:.55rem 0;border-top:1px solid #f1f5f9}
+.st-lbl{width:170px;flex:none;font-size:.84rem;font-weight:600;color:#334155;display:flex;flex-direction:column}
+.st-lbl small{font-weight:400;color:#94a3b8;font-size:.72rem}
+.st-cells{display:flex;flex-wrap:wrap;gap:.4rem;align-items:flex-end}
+.st-card .st-cell{display:flex;flex-direction:column;align-items:center;gap:.15rem;font-size:.72rem;font-weight:700;color:#475569;margin:0;text-transform:none;letter-spacing:0}
+.st-card .st-cell input{width:64px;text-align:center;padding:.4rem .3rem;border:1.5px solid #e2e8f0;border-radius:7px;font-size:.9rem;font-weight:600}
+.st-card .st-cell.low input{border-color:#f59e0b;background:#fffbeb}
+.st-card .st-cell.zero input{border-color:#fca5a5;background:#fef2f2;color:#dc2626}
+.st-cell.free em{font-style:normal;font-weight:500;color:#94a3b8;font-size:.72rem;height:34px;display:flex;align-items:center}
+.st-card .st-unl{display:flex;align-items:center;gap:.35rem;font-size:.8rem;color:#475569;margin:0 0 .45rem .3rem;text-transform:none;letter-spacing:0;font-weight:500}
+.st-card .st-unl input{width:auto!important;margin:0}
+.st-none{font-size:.8rem;color:#94a3b8}
+.st-foot{display:flex;justify-content:flex-end;padding-top:.6rem;border-top:1px solid #f1f5f9}
+@media(max-width:640px){.st-row{flex-direction:column;align-items:flex-start;gap:.4rem}.st-lbl{width:auto}.st-head{flex-direction:column}.st-foot .btn{width:100%;justify-content:center}}
+</style>
 
 <?php elseif($tab === 'categories'): ?>
 <?php
@@ -783,30 +898,34 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
         <?php endforeach; ?></select></div>
       <div class="fg" style="margin:0"><label>Article</label><select name="gift_product" required><option value="">Choisir...</option>
         <?php foreach (Database::all("SELECT id, name, stock, variants, size_stock FROM cc_shop_products ORDER BY name") as $gp):
-          $gg = Shop::sizeGroup($gp); $gs = Shop::sizeStock($gp);
-          $gopts = $gg ? array_map(fn($o) => ['v' => $o, 'l' => $o . (array_key_exists($o, $gs) ? ' (' . $gs[$o] . ' en stock)' : ''), 'out' => array_key_exists($o, $gs) && $gs[$o] <= 0], $gg['options']) : []; ?>
-          <option value="<?=(int)$gp['id']?>" data-sizes="<?=Helpers::e(json_encode($gopts, JSON_UNESCAPED_UNICODE))?>" data-label="<?=Helpers::e($gg['label'] ?? '')?>"><?=Helpers::e($gp['name'])?><?=(int)$gp['stock']!==-1?' (stock '.(int)$gp['stock'].')':''?></option>
+          $gm = Shop::stockMap($gp); $ggs = [];
+          foreach (json_decode($gp['variants'] ?? '[]', true) ?: [] as $gg) if (($gg['type'] ?? 'select') === 'select' && !empty($gg['options'])) {
+              $gs = $gm[$gg['label']] ?? [];
+              $ggs[] = ['label' => $gg['label'], 'opts' => array_map(fn($o) => ['v' => $o, 'l' => $o . (array_key_exists($o, $gs) ? ' (' . $gs[$o] . ' en stock)' : ''), 'out' => array_key_exists($o, $gs) && $gs[$o] <= 0], $gg['options'])];
+          } ?>
+          <option value="<?=(int)$gp['id']?>" data-groups="<?=Helpers::e(json_encode($ggs, JSON_UNESCAPED_UNICODE))?>"><?=Helpers::e($gp['name'])?><?=(int)$gp['stock']!==-1?' (stock '.(int)$gp['stock'].')':''?></option>
         <?php endforeach; ?></select></div>
-      <div class="fg" style="margin:0" id="gift-size-box"><label id="gift-size-lbl">Taille</label>
-        <select name="gift_variant" id="gift-size"><option value="">Choisir d'abord l'article</option></select></div>
+      <div id="gift-size-box" style="display:contents"></div>
       <div class="fg" style="margin:0"><label>Quantité</label><input type="number" name="gift_qty" value="1" min="1" max="50"></div>
       <label class="sh-check" style="margin:0"><input type="checkbox" name="gift_done" value="1" checked><span>Déjà remis</span></label>
       <button type="submit" name="give_item" class="btn btn-primary btn-sm"><?=Theme::icon('check',15)?> Enregistrer</button>
     </form>
     <script>
     (function(){
-      var p = document.querySelector('select[name=gift_product]'), s = document.getElementById('gift-size'), box = document.getElementById('gift-size-box');
-      if (!p || !s) return;
+      var p = document.querySelector('select[name=gift_product]'), box = document.getElementById('gift-size-box');
+      if (!p || !box) return;
+      // Un menu par choix de l'article (ex. taille du haut, taille du pantalon)
       p.addEventListener('change', function(){
-        var o = p.options[p.selectedIndex], list = [];
-        try { list = JSON.parse(o.dataset.sizes || '[]'); } catch(e) {}
-        s.innerHTML = '';
-        box.style.display = list.length ? '' : 'none';
-        document.getElementById('gift-size-lbl').textContent = o.dataset.label || 'Taille';
-        s.required = list.length > 0;
-        if (!list.length) { s.add(new Option('', '')); return; }
-        s.add(new Option('Choisir...', ''));
-        list.forEach(function(x){ var op = new Option(x.l, x.v); op.disabled = !!x.out; s.add(op); });
+        var o = p.options[p.selectedIndex], groups = [];
+        try { groups = JSON.parse(o.dataset.groups || '[]'); } catch(e) {}
+        box.innerHTML = '';
+        groups.forEach(function(g, i){
+          var w = document.createElement('div'), l = document.createElement('label'), s = document.createElement('select');
+          w.className = 'fg'; w.style.margin = '0'; l.textContent = g.label;
+          s.name = 'gift_opt[' + i + ']'; s.required = true; s.add(new Option('Choisir...', ''));
+          g.opts.forEach(function(x){ var op = new Option(x.l, x.v); op.disabled = !!x.out; s.add(op); });
+          w.appendChild(l); w.appendChild(s); box.appendChild(w);
+        });
       });
     })();
     </script>
@@ -1053,105 +1172,82 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
 .sh-img img{height:52px;width:52px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0}
 .sh-img input{position:absolute;top:2px;right:2px;width:15px;height:15px}
 .sh-img:has(input:checked) img{opacity:.35;outline:2px solid #ef4444}
+.vr{background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px;padding:.875rem;display:flex;flex-direction:column;gap:.5rem}
+.vr-head{display:flex;gap:.5rem;align-items:center}
+.vr-head input{flex:1;min-width:0}
+.vr-type{width:auto!important;flex-shrink:0}
+.vr-del{display:grid;place-items:center;background:#fee2e2;border:1.5px solid #fecaca;border-radius:8px;color:#dc2626;cursor:pointer;width:38px;height:38px;flex-shrink:0}
+.vr .vr-req{display:flex!important;align-items:center;justify-content:flex-start;gap:.45rem;font-size:.82rem;font-weight:500;color:#334155;cursor:pointer;text-transform:none!important;letter-spacing:0!important;margin:0}
+.vr .vr-req input{width:auto!important;margin:0;flex:none}
+.vr .vr-req-auto{color:#94a3b8;font-weight:400;font-size:.74rem;display:none}
+.vr.has-stock .vr-req-auto{display:inline}
+.vr-box{background:#fff;border:1px solid #e2e8f0;border-radius:8px}
+.vr-box summary{cursor:pointer;list-style:none;padding:.5rem .7rem;font-size:.8rem;font-weight:600;color:#334155;display:flex;align-items:center;gap:.4rem}
+.vr-box summary::-webkit-details-marker{display:none}
+.vr-box summary small{font-weight:400;color:#94a3b8}
+.vr-stock{display:flex;flex-wrap:wrap;gap:.4rem;padding:0 .7rem .7rem}
+.vr-stock[hidden],.vr-total[hidden]{display:none}
+.vr-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:.4rem;padding:0 .7rem .6rem}
+.vr .vr-modes label{display:flex;gap:.45rem;align-items:flex-start;border:1.5px solid #e2e8f0;border-radius:8px;padding:.5rem .55rem;cursor:pointer;text-transform:none;letter-spacing:0;margin:0;font-weight:400}
+.vr .vr-modes input{width:auto!important;margin:.15rem 0 0;flex:none;accent-color:var(--color-primary,#dc2626)}
+.vr-modes span{display:flex;flex-direction:column;line-height:1.25}
+.vr-modes b{font-size:.78rem;color:#1e293b}
+.vr-modes small{font-size:.7rem;color:#94a3b8}
+.vr .vr-modes label:has(input:checked){border-color:var(--color-primary,#dc2626);background:color-mix(in srgb,var(--color-primary,#dc2626) 6%,#fff)}
+.vr-total{padding:0 .7rem .7rem}
+.vr .vr-total label{display:flex;align-items:center;gap:.6rem;font-size:.8rem;font-weight:600;color:#475569;text-transform:none;letter-spacing:0;margin:0}
+.vr .vr-total input{width:90px!important;text-align:center;padding:.4rem;border:1.5px solid #e2e8f0;border-radius:6px}
+@media(max-width:600px){.vr-modes{grid-template-columns:1fr}}
+.vr-stock label{display:flex;flex-direction:column;align-items:center;gap:.2rem;font-size:.75rem;font-weight:600;color:#475569;text-transform:none}
+.vr-stock input{width:64px;text-align:center;padding:.35rem;border:1.5px solid #e2e8f0;border-radius:6px}
+.vr-guide{padding:0 .7rem .7rem;display:flex;flex-direction:column;gap:.5rem}
+@media(max-width:600px){.vr-head{flex-wrap:wrap}.vr-head input{flex-basis:100%}.vr-type{flex:1}}
 </style>
 <script>
-function toggleVariantOptions(sel) {
-  var row    = sel.closest(".variant-row");
-  var blocks = row.querySelectorAll(".variant-options-block");
-  var isFree = sel.value === "text" || sel.value === "textarea";
-  blocks[0].style.display = isFree ? "none" : "";
-  blocks[1].style.display = isFree ? "" : "none";
+// Choix du produit : un bloc par pièce (options, stock par option, guide des tailles)
+function vrSync(row) {
+  var t = row.querySelector('.vr-type').value, free = (t === 'text' || t === 'textarea');
+  row.querySelector('.vr-opts').hidden = free;
+  row.querySelector('.vr-guide-box').hidden = free;
+  row.querySelector('.vr-stock-box').hidden = (t !== 'select');
+  // une case de stock par option, valeurs conservées
+  var box = row.querySelector('.vr-stock'), k = row.dataset.k, cur = {};
+  try { cur = JSON.parse(box.dataset.stock || '{}'); } catch (e) {}
+  box.querySelectorAll('input').forEach(function (i) { cur[i.dataset.o] = i.value; });
+  box.dataset.stock = JSON.stringify(cur);
+  box.innerHTML = '';
+  row.querySelector('.vr-optin').value.split(',').map(function (o) { return o.trim(); }).filter(Boolean).forEach(function (o) {
+    var l = document.createElement('label'), sp = document.createElement('span'), i = document.createElement('input');
+    sp.textContent = o; i.type = 'number'; i.min = '0'; i.placeholder = '-'; i.dataset.o = o;
+    i.name = 'v[' + k + '][stock][' + o + ']';
+    if (cur[o] !== undefined && cur[o] !== null) i.value = cur[o];
+    l.appendChild(sp); l.appendChild(i); box.appendChild(l);
+  });
+  if (!box.children.length) box.innerHTML = '<small style="color:#94a3b8">Écrivez d\'abord les options ci-dessus.</small>';
+  vrReq(row);
+}
+// Une pièce avec un stock est forcément obligatoire (pas de tenue vendue sans le pantalon)
+function vrReq(row) {
+  var m = row.querySelector('.vr-modes input:checked'), mode = m ? m.value : 'none';
+  row.querySelector('.vr-total').hidden = mode !== 'total';
+  row.querySelector('.vr-stock').hidden = mode !== 'size';
+  row.querySelector('.vr-mode-txt').textContent = {none: '(pas suivi)', total: '(un stock pour la pièce)', size: '(un stock par taille)'}[mode];
+  var has = row.querySelector('.vr-type').value === 'select' && mode !== 'none';
+  var c = row.querySelector('.vr-req input');
+  row.classList.toggle('has-stock', has);
+  if (has) c.checked = true;
+  c.disabled = false; c.onclick = has ? function () { return false; } : null;
 }
 function buildVariantRow(type, label, opts) {
-  var isText = (type === "text" || type === "textarea");
-  var list   = document.getElementById("variants-list");
-  var idx    = list.querySelectorAll(".variant-row").length;
-  var row    = document.createElement("div");
-  row.className = "variant-row";
-  row.style.cssText = "background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px;padding:.875rem;margin-bottom:.5rem";
-
-  // Ligne 1 : input label + select type + bouton suppr
-  var head = document.createElement("div");
-  head.style.cssText = "display:flex;gap:.5rem;align-items:flex-start;margin-bottom:.625rem";
-
-  var inp = document.createElement("input");
-  inp.type = "text";
-  inp.name = "variant_label[]";
-  inp.className = "input-std";
-  inp.placeholder = "Titre (ex: Taille, Couleur, Prénom à graver...)";
-  inp.style.flex = "1";
-  if (label) inp.value = label;
-
-  var typeLabels = {
-    "select":   "Choix unique",
-    "multi":    "Choix multiple",
-    "text":     "Texte libre",
-    "textarea": "Texte long"
-  };
-  var sel = document.createElement("select");
-  sel.name = "variant_type[]";
-  sel.className = "input-std";
-  sel.style.cssText = "width:auto;flex-shrink:0";
-  sel.addEventListener("change", function(){ toggleVariantOptions(this); });
-  Object.keys(typeLabels).forEach(function(v) {
-    var o = document.createElement("option");
-    o.value = v;
-    o.textContent = typeLabels[v];
-    if (v === type) o.selected = true;
-    sel.appendChild(o);
-  });
-
-  var del = document.createElement("button");
-  del.type = "button";
-  del.textContent = "✕";
-  del.style.cssText = "background:#fee2e2;border:1.5px solid #fecaca;border-radius:6px;color:#dc2626;cursor:pointer;padding:.4rem .6rem;flex-shrink:0";
-  del.addEventListener("click", function(){ row.remove(); });
-
-  head.appendChild(inp);
-  head.appendChild(sel);
-  head.appendChild(del);
-
-  // Bloc options (choix unique / multiple)
-  var blockOpts = document.createElement("div");
-  blockOpts.className = "variant-options-block";
-  blockOpts.style.display = isText ? "none" : "";
-  var inpOpts = document.createElement("input");
-  inpOpts.type = "text";
-  inpOpts.name = "variant_options[]";
-  inpOpts.className = "input-std";
-  inpOpts.placeholder = "Options séparées par virgule (ex : XS, S, M, L, XL)";
-  if (opts) inpOpts.value = opts;
-  blockOpts.appendChild(inpOpts);
-
-  // Bloc texte libre (désactivé, juste pour aligner les name[])
-  var blockFree = document.createElement("div");
-  blockFree.className = "variant-options-block";
-  blockFree.style.display = isText ? "" : "none";
-  var inpFree = document.createElement("input");
-  inpFree.type = "text";
-  inpFree.name = "variant_options[]";
-  inpFree.className = "input-std";
-  inpFree.placeholder = "(texte libre — aucune option à définir)";
-  inpFree.disabled = true;
-  blockFree.appendChild(inpFree);
-
-  // Case Obligatoire
-  var lblReq = document.createElement("label");
-  lblReq.style.cssText = "display:flex;align-items:center;gap:.4rem;font-size:.8rem;margin-top:.4rem;cursor:pointer";
-  var chkReq = document.createElement("input");
-  chkReq.type = "checkbox";
-  chkReq.name = "variant_required[" + idx + "]";
-  chkReq.value = "1";
-  var txt = document.createTextNode(" Obligatoire");
-  lblReq.appendChild(chkReq);
-  lblReq.appendChild(txt);
-
-  row.appendChild(head);
-  row.appendChild(blockOpts);
-  row.appendChild(blockFree);
-  row.appendChild(lblReq);
-  list.appendChild(row);
-  inp.focus();
+  var list = document.getElementById('variants-list'), tpl = document.getElementById('vr-tpl');
+  var k = 'n' + Date.now().toString(36) + Math.floor(Math.random() * 1000);
+  var w = document.createElement('div'); w.innerHTML = tpl.innerHTML.split('__K__').join(k);
+  var row = w.firstElementChild;
+  row.querySelector('.vr-type').value = type || 'select';
+  if (label) row.querySelector('input[name$="[label]"]').value = label;
+  if (opts) row.querySelector('.vr-optin').value = opts;
+  list.appendChild(row); vrSync(row);
+  row.querySelector('input[name$="[label]"]').focus();
 }
 function addVariantRow(type)           { buildVariantRow(type, "", ""); }
 function addVariantPreset(label, opts) { buildVariantRow("select", label, opts); }
@@ -1159,7 +1255,10 @@ function addVariant()                  { buildVariantRow("select", "", ""); }
 function addPreset(l, o)               { buildVariantRow("select", l, o); }
 
 document.addEventListener("DOMContentLoaded", function() {
+  document.querySelectorAll('#variants-list .vr').forEach(vrSync);
   document.addEventListener("click", function(e) {
+    var del = e.target.closest(".vr-del");
+    if (del) { del.closest(".vr").remove(); return; }
     var btn = e.target.closest(".vr-add");
     if (!btn) return;
     buildVariantRow(
@@ -1168,6 +1267,8 @@ document.addEventListener("DOMContentLoaded", function() {
       btn.dataset.vopts  || ""
     );
   });
+  document.addEventListener("change", function(e) { var r = e.target.closest(".vr"); if (r && (e.target.matches(".vr-type") || e.target.matches(".vr-optin"))) vrSync(r); if (r && e.target.closest(".vr-modes")) vrReq(r); });
+  document.addEventListener("input", function(e) { var r = e.target.closest(".vr"); if (r && e.target.matches(".vr-optin")) vrSync(r); if (r && e.target.closest(".vr-stock")) vrReq(r); });
 });
 </script>
 <?php

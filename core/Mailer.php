@@ -17,6 +17,7 @@ class Mailer {
         } catch(Exception $e) {}
 
         // Adresse de destination : une seule adresse valide, sans retour à la ligne (pas d'injection d'en-têtes)
+        self::$lastRoute = ''; self::$lastError = '';
         $to = trim((string)$to);
         if (preg_match('/[\r\n,;]/', $to) || !filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
         $toName = preg_replace('/[\r\n]+/', ' ', (string)$toName);
@@ -25,15 +26,17 @@ class Mailer {
         if (!Config::get('mail_host') && class_exists('Mailbox') && ($acc = self::siteAccount())) {
             try {
                 Mailbox::send($acc, [$to], [], $subject, $bodyHtml);
+                self::$lastRoute = 'box';
                 try { Database::run("UPDATE cc_mail_queue SET status='sent', sent_at=NOW() WHERE to_email=? AND status='pending' ORDER BY id DESC LIMIT 1", [$to]); } catch (Throwable $e) {}
                 return true;
-            } catch (Throwable $e) { error_log('Mailer boîte reliée : ' . $e->getMessage()); }
+            } catch (Throwable $e) { self::$lastError = $e->getMessage(); error_log('Mailer boîte reliée : ' . $e->getMessage()); }
         }
 
         // 2) Un autre serveur d'envoi réglé à part (réglage avancé)
         if (Config::get('mail_host')) {
             try {
-                if (self::sendSmtp($to, $toName, $subject, $bodyHtml)) return true;
+                if (self::sendSmtp($to, $toName, $subject, $bodyHtml)) { self::$lastRoute = 'smtp'; return true; }
+                self::$lastError = self::$lastError ?: 'le serveur ' . Config::get('mail_host') . ' a refusé l\'envoi';
             } catch(Throwable $e) {
                 error_log('Mailer SMTP error: ' . $e->getMessage());
             }
@@ -59,12 +62,18 @@ class Mailer {
                 ? @mail($to, $enc($subject), chunk_split(base64_encode($bodyHtml)), $headers, '-f' . $from)
                 : @mail($to, $enc($subject), chunk_split(base64_encode($bodyHtml)), $headers);
             if ($ok) {
+                self::$lastRoute = 'fallback';
                 try { Database::run("UPDATE cc_mail_queue SET status='sent', sent_at=NOW() WHERE to_email=? AND status='pending' ORDER BY id DESC LIMIT 1", [$to]); } catch (Throwable $e) {}
             }
             return (bool)$ok;
         } catch (Throwable $e) {}
         return false;
     }
+
+    /** Par où le dernier email est réellement parti : 'box', 'smtp', 'fallback' ou '' (échec) */
+    public static string $lastRoute = '';
+    /** Raison de l'échec de la boîte / du serveur avant un éventuel envoi de secours */
+    public static string $lastError = '';
 
     /** Boîte mail qui envoie les emails du site : celle choisie, sinon la première reliée */
     public static function siteAccount(): ?array

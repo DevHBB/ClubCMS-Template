@@ -90,8 +90,14 @@ if ($section === 'config') {
         if ($mode === '') adminFlash('error', 'Aucun envoi possible : reliez une boîte mail ou activez l\'envoi de secours.');
         else {
             $ok = Mailer::send($me['email'], (string)$me['firstname'], 'Email de test - ' . Config::get('club_name', 'Club'),
-                Mailer::template('Email de test', '<p>Bonjour ' . htmlspecialchars((string)$me['firstname']) . ',</p><p>Si vous lisez ceci, les emails du site partent bien.</p><p style="color:#64748b">Mode d\'envoi : ' . htmlspecialchars($mode) . '</p>'));
-            adminFlash($ok ? 'success' : 'error', $ok ? 'Email de test envoyé à ' . $me['email'] . ' par ' . $mode . '. Pensez à regarder les spams.' : 'L\'envoi a échoué par ' . $mode . '. Vérifiez les réglages.');
+                Mailer::template('Email de test', '<p>Bonjour ' . htmlspecialchars((string)$me['firstname']) . ',</p><p>Si vous lisez ceci, les emails du site partent bien.</p>'));
+            // On dit par où l'email est VRAIMENT parti (et pas seulement par où il devait partir)
+            $acc = Mailer::siteAccount(); $why = Mailer::$lastError !== '' ? ' Raison : ' . mb_substr(Mailer::$lastError, 0, 200) : '';
+            if (!$ok) adminFlash('error', 'L\'envoi a échoué.' . $why . ' Vérifiez les réglages.');
+            elseif (Mailer::$lastRoute === 'box') adminFlash('success', 'Email de test envoyé à ' . $me['email'] . ' par la boîte ' . ($acc['email'] ?? '') . ' (pas par le secours). Vous le retrouverez aussi dans ses « Envoyés ».');
+            elseif (Mailer::$lastRoute === 'smtp') adminFlash('success', 'Email de test envoyé à ' . $me['email'] . ' par le serveur ' . Config::get('mail_host') . ' (pas par le secours).');
+            elseif ($acc || Config::get('mail_host')) adminFlash('error', 'Attention : la boîte mail n\'a pas pu envoyer, l\'email de test est parti par le SECOURS de l\'hébergeur.' . $why . ' Vérifiez le mot de passe et les serveurs de la boîte.');
+            else adminFlash('success', 'Email de test envoyé à ' . $me['email'] . ' par l\'envoi de secours de l\'hébergeur (aucune boîte reliée). Pensez à regarder les spams.');
         }
         Helpers::redirect(u('/admin/config?tab=email'));
     }

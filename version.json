@@ -1,7 +1,14 @@
 {
-  "version": "3.9.9",
+  "version": "3.9.14",
   "released": "2026-12-15",
   "changelog": [
+    "Emails : « M'envoyer un test » indique par où l'email est réellement parti (boîte du club, serveur, ou envoi de secours) et prévient avec la raison si la boîte a échoué et que le secours a pris le relais",
+    "Boîte mail : si le serveur « mail.domaine.fr » ne répond pas, « domaine.fr » est essayé automatiquement (et inversement), comme chez IGLAO / Plesk ; message clair si le certificat de sécurité de la messagerie n'est pas valide",
+    "Mise à jour : le contrôle des tables lit désormais la liste complète depuis install/schema.sql (69 tables au lieu d'une ancienne liste de 37)",
+    "Boutique : pour chaque pièce d'un article (ex. haut et pantalon d'une tenue), choix du stock : aucun, un stock pour toute la pièce, ou un stock par taille ; une pièce suivie en stock est toujours obligatoire, et l'article devient « Épuisé » partout (fiche, catalogue) dès qu'une pièce manque",
+    "Boutique : nouvel onglet Stock pour voir et corriger d'un coup d'œil toutes les quantités (articles complets, pièces, tailles), avec les stocks bas en orange et les ruptures en rouge",
+    "Boutique : articles en plusieurs pièces (ex. tenue haut + pantalon) avec un stock indépendant par pièce et par taille, relié à l'article (une vente retire une unité de chaque pièce choisie, une annulation les remet), et un guide des tailles (texte et/ou image) propre à chaque pièce ; l'article s'affiche épuisé quand une pièce n'a plus aucune taille ; « Offrir un article » demande la taille de chaque pièce",
+    "Traduction : le sélecteur de langue passe dans l'en-tête, à côté du compte (ou du bouton Connexion), avec un petit drapeau et les deux lettres de la langue choisie ; l'ancien bouton sur le bord droit de la page est retiré",
     "Pied de page : la mention (Paramètres > Général) accepte du HTML simple (liens, gras, italique, retour à la ligne) et {annee} pour l'année en cours ; le code dangereux est retiré automatiquement",
     "Contact : champs prénom et téléphone facultatifs dans le formulaire (le téléphone peut être masqué dans Contact > Page contact) ; prénom, nom et téléphone cliquable dans les messages reçus et dans l'email de notification",
     "Contact : le panel indique quel admin a répondu à un message (« Répondu par … »), sans que ce nom apparaisse dans l'email envoyé",

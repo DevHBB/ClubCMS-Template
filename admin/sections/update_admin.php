@@ -283,6 +283,11 @@ $expectedTables = [
     'cc_benv_folders','cc_benv_docs','cc_benv_profiles',
     'cc_benv_coach_access','cc_benv_reminders_sent','cc_benv_slot_volunteers',
 ];
+// Liste à jour : toutes les tables décrites dans install/schema.sql (la liste ci-dessus sert de secours)
+$schemaSql = @file_get_contents(CC_ROOT . '/install/schema.sql');
+if ($schemaSql && preg_match_all('/CREATE TABLE(?: IF NOT EXISTS)?\s+`?(cc_[a-z0-9_]+)`?/i', $schemaSql, $mt)) {
+    $expectedTables = array_values(array_unique(array_merge($expectedTables, $mt[1])));
+}
 $tableCheck = [];
 try {
     $raw = Database::all("SHOW TABLES");

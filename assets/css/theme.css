@@ -374,7 +374,9 @@ body.th-nightrace .th-foot-mark { font-weight: 400; }
 /* ── divers ───────────────────────────────────────────────────── */
 body.th #cp-bub { background: var(--accent); color: var(--accent-ink); align-items: center; gap: 8px; }
 body.th #cp-go { background: var(--accent); color: var(--accent-ink); }
-body.th #lang-widget { top: calc(var(--hh) + 16px); }
+body.th .th-nav .nav-lang-btn { color: #fff; background: var(--glass); border: 1px solid var(--line); height: 44px; padding: 0 14px; }
+body.th .th-nav .nav-lang-btn:hover { background: rgba(255,255,255,.14); }
+@media (max-width: 768px) { body.th .th-nav .nav-lang-btn { height: 42px; padding: 0 12px; } }
 
 /* apparition au défilement */
 body.th-reveal .th-rv { opacity: 0; transform: translateY(26px); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.9,.2,1); }

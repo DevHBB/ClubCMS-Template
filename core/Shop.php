@@ -26,7 +26,7 @@ class Shop
             if ($pos === false) return ['error' => 'Option invalide'];
             $chosen[mb_substr($part, 0, $pos)] = trim(mb_substr($part, $pos + 2));
         }
-        $out = []; $extra = 0.0; $known = [];
+        $out = []; $extra = 0.0; $known = []; $smap = self::stockMap($product);
         foreach ($groups as $g) {
             $label = (string)($g['label'] ?? '');
             if ($label === '') continue;
@@ -34,7 +34,8 @@ class Shop
             $type  = $g['type'] ?? 'select';
             $val   = $chosen[$label] ?? '';
             if ($val === '') {
-                if (!empty($g['required'])) return ['error' => 'Veuillez choisir : ' . $label];
+                // Une pièce suivie en stock (ex. pantalon d'une tenue) est toujours obligatoire : on ne vend pas le haut sans le pantalon
+                if (!empty($g['required']) || isset($smap[$label])) return ['error' => 'Veuillez choisir : ' . $label];
                 continue;
             }
             if ($type === 'text' || $type === 'textarea') {
@@ -44,10 +45,11 @@ class Shop
             }
             $opts = array_map('strval', $g['options'] ?? []);
             $vals = $type === 'multi' ? array_map('trim', explode(', ', $val)) : [$val];
-            $ssz = ($type === 'select' && ($g === self::sizeGroup($product))) ? self::sizeStock($product) : [];
+            $ssz = $type === 'select' ? ($smap[$label] ?? []) : [];
             foreach ($vals as $v) {
                 if (!in_array($v, $opts, true)) return ['error' => 'Option indisponible : ' . $label];
-                if (array_key_exists($v, $ssz) && $ssz[$v] <= 0) return ['error' => $label . ' ' . $v . ' : épuisé'];
+                $left = self::optLeft($smap, $label, $v);
+                if ($left !== null && $left <= 0) return ['error' => $label . (array_key_exists(self::TOTAL, $ssz) ? '' : ' ' . $v) . ' : épuisé'];
                 $extra += self::supplement($v);
             }
             $out[] = $label . ': ' . implode(', ', $vals);
@@ -72,8 +74,7 @@ class Shop
             $qty  = max(1, min(99, (int)($it['qty'] ?? 1)));
             $unit = round((float)$p['price'] + $chk[1], 2);
             $needs[$pid] = ($needs[$pid] ?? 0) + $qty;
-            $sz = self::sizeOf($p, $chk[0]);
-            if ($sz !== '' && array_key_exists($sz, self::sizeStock($p))) $sizeNeeds[$pid][$sz] = ($sizeNeeds[$pid][$sz] ?? 0) + $qty;
+            foreach (self::picks($p, $chk[0]) as $pl => $pv) $sizeNeeds[$pid][$pl][$pv] = ($sizeNeeds[$pid][$pl][$pv] ?? 0) + $qty;
             $lines[$key] = array_merge($it, ['name' => $p['name'], 'price' => $unit, 'qty' => $qty, 'variant' => $chk[0]]);
             $subtotal += $unit * $qty;
         }
@@ -83,18 +84,55 @@ class Shop
                 ? '« ' . $products[$pid]['name'] . ' » : il n\'en reste que ' . $st . '.'
                 : '« ' . $products[$pid]['name'] . ' » est épuisé.';
         }
-        foreach ($sizeNeeds as $pid => $sizes) {
-            $ss = self::sizeStock($products[$pid]);
-            foreach ($sizes as $sz => $n) if ($n > $ss[$sz]) $errors[] = $ss[$sz] > 0
-                ? '« ' . $products[$pid]['name'] . ' » en ' . $sz . ' : il n\'en reste que ' . $ss[$sz] . '.'
-                : '« ' . $products[$pid]['name'] . ' » en ' . $sz . ' est épuisé.';
+        foreach ($sizeNeeds as $pid => $groupsNeed) {
+            $map = self::stockMap($products[$pid]);
+            foreach ($groupsNeed as $pl => $sizes) foreach ($sizes as $sz => $n) {
+                $left = $map[$pl][$sz] ?? 0; $what = self::pickName($map, $pl, $sz);
+                if ($n > $left) $errors[] = $left > 0
+                    ? '« ' . $products[$pid]['name'] . ' » ' . $what . ' : il n\'en reste que ' . $left . '.'
+                    : '« ' . $products[$pid]['name'] . ' » ' . $what . ' est épuisé.';
+            }
         }
         return ['lines' => $lines, 'subtotal' => round($subtotal, 2), 'errors' => $errors, 'products' => $products];
     }
 
-    /* ── Stock par taille (premier choix « liste » du produit, ex. Taille) ── */
+    /* ── Stock par pièce ──
+       Chaque choix « liste » (ex. Taille haut, Taille pantalon) peut avoir son propre stock par option.
+       Les pièces d'un même article sont reliées : une vente retire 1 dans chaque pièce choisie.
+       size_stock = {"Taille haut": {"S": 3, "M": 5}, "Taille pantalon": {"38": 2}}
+       (ancien format {"S": 3} = stock du premier choix liste, relu automatiquement) */
 
-    /** Nom du choix qui sert de taille (premier choix de type liste) */
+    /** Clé du stock unique d'une pièce (toutes tailles confondues) */
+    public const TOTAL = '__total';
+
+    /** Reste en stock pour une option d'une pièce (null = pas suivi) */
+    public static function optLeft(array $map, string $label, string $opt): ?int
+    {
+        if (!isset($map[$label])) return null;
+        if (array_key_exists(self::TOTAL, $map[$label])) return (int)$map[$label][self::TOTAL];
+        return array_key_exists($opt, $map[$label]) ? (int)$map[$label][$opt] : null;
+    }
+
+    /** Pièce entièrement épuisée (plus aucune taille disponible) ? */
+    public static function pieceOut(array $map, array $g): bool
+    {
+        $l = (string)($g['label'] ?? ''); $opts = $g['options'] ?? [];
+        if (!isset($map[$l]) || !$opts) return false;
+        foreach ($opts as $o) { $left = self::optLeft($map, $l, (string)$o); if ($left === null || $left > 0) return false; }
+        return true;
+    }
+
+    /** Article invendable : stock à 0, ou une de ses pièces n'a plus aucune taille */
+    public static function soldOut(array $p): bool
+    {
+        if ((int)($p['stock'] ?? -1) === 0) return true;
+        $map = self::stockMap($p);
+        if (!$map) return false;
+        foreach (json_decode($p['variants'] ?? '[]', true) ?: [] as $g) if (($g['type'] ?? 'select') === 'select' && self::pieceOut($map, $g)) return true;
+        return false;
+    }
+
+    /** Premier choix « liste » du produit (affiché en pastilles sur la carte) */
     public static function sizeGroup(array $p): ?array
     {
         foreach (json_decode($p['variants'] ?? '[]', true) ?: [] as $g) {
@@ -103,35 +141,75 @@ class Shop
         return null;
     }
 
-    /** Stock par taille : [taille => quantité], seulement les tailles suivies */
-    public static function sizeStock(array $p): array
+    /** Stock suivi par pièce : [libellé du choix => [option => quantité]] */
+    public static function stockMap(array $p): array
     {
         $s = json_decode($p['size_stock'] ?? '', true);
-        return is_array($s) ? array_map('intval', $s) : [];
+        if (!is_array($s) || !$s) return [];
+        if (!is_array(reset($s))) { // ancien format
+            $g = self::sizeGroup($p);
+            return $g ? [(string)$g['label'] => array_map('intval', $s)] : [];
+        }
+        $out = [];
+        foreach ($s as $l => $m) if (is_array($m) && $m) $out[(string)$l] = array_map('intval', $m);
+        return $out;
     }
 
-    /** Taille choisie dans le texte des options (« Taille: M | Flocage: VAL ») */
-    public static function sizeOf(array $p, string $variant): string
+    /** Stock du premier choix liste (pastilles de taille du catalogue) */
+    public static function sizeStock(array $p): array
     {
         $g = self::sizeGroup($p);
-        if (!$g) return '';
-        foreach (explode(' | ', $variant) as $part) {
-            if (str_starts_with($part, $g['label'] . ': ')) return mb_substr($part, mb_strlen($g['label']) + 2);
-        }
-        return '';
+        return $g ? (self::stockMap($p)[(string)$g['label']] ?? []) : [];
     }
 
-    /** Ajoute (ou retire, delta négatif) du stock à une taille suivie */
-    public static function moveSizeStock(int $pid, string $size, int $delta): void
+    /** Options suivies choisies dans le texte des options : [libellé => option] */
+    public static function picks(array $p, string $variant): array
     {
-        if ($size === '' || !$delta) return;
-        $p = Database::one("SELECT size_stock FROM cc_shop_products WHERE id=?", [$pid]);
-        $s = self::sizeStock($p ?: []);
-        if (!array_key_exists($size, $s)) return;
-        $before = $s[$size];
-        $s[$size] = max(0, $s[$size] + $delta);
-        Database::run("UPDATE cc_shop_products SET size_stock=? WHERE id=?", [json_encode($s, JSON_UNESCAPED_UNICODE), $pid]);
-        if ($delta < 0) self::stockAlert($pid, $size, $before, $s[$size]);
+        $map = self::stockMap($p);
+        if (!$map) return [];
+        $out = [];
+        foreach (explode(' | ', $variant) as $part) {
+            $pos = mb_strpos($part, ': ');
+            if ($pos === false) continue;
+            $l = mb_substr($part, 0, $pos); $v = mb_substr($part, $pos + 2);
+            if (!isset($map[$l])) continue;
+            if (array_key_exists(self::TOTAL, $map[$l])) $out[$l] = self::TOTAL; // un seul stock pour toute la pièce
+            elseif (array_key_exists($v, $map[$l])) $out[$l] = $v;
+        }
+        return $out;
+    }
+
+    /** Nom lisible d'une option suivie : « en M », ou « Taille pantalon 38 » si plusieurs pièces */
+    public static function pickName(array $map, string $label, string $opt): string
+    {
+        if ($opt === self::TOTAL) return '(' . $label . ')';
+        return count($map) > 1 ? '(' . $label . ' ' . $opt . ')' : 'en ' . $opt;
+    }
+
+    /** Ajoute (ou retire, delta négatif) une unité de chaque pièce choisie */
+    public static function moveStocks(int $pid, string $variant, int $delta): void
+    {
+        if (!$delta) return;
+        $p = Database::one("SELECT variants, size_stock FROM cc_shop_products WHERE id=?", [$pid]);
+        if (!$p) return;
+        $map = self::stockMap($p); $picks = self::picks($p, $variant);
+        if (!$picks) return;
+        $alerts = [];
+        foreach ($picks as $l => $v) {
+            $before = $map[$l][$v];
+            $map[$l][$v] = max(0, $before + $delta);
+            $alerts[] = [$v === self::TOTAL ? $l : (count($map) > 1 ? $l . ' ' . $v : $v), $before, $map[$l][$v]];
+        }
+        Database::run("UPDATE cc_shop_products SET size_stock=? WHERE id=?", [json_encode($map, JSON_UNESCAPED_UNICODE), $pid]);
+        if ($delta < 0) foreach ($alerts as [$what, $b, $a]) self::stockAlert($pid, $what, $b, $a);
+    }
+
+    /** Guide des tailles d'un choix (texte et/ou image), null si aucun */
+    public static function groupGuide(array $g): ?array
+    {
+        $t = trim((string)($g['guide'] ?? '')); $i = (string)($g['guide_img'] ?? '');
+        if ($i !== '' && !preg_match('~^assets/uploads/shop/[\w.-]+$~', $i)) $i = '';
+        return ($t !== '' || $i !== '') ? ['text' => $t, 'img' => $i] : null;
     }
 
     /* ── Stock bas ── */
@@ -157,9 +235,10 @@ class Shop
         if (!$th) return [];
         $out = [];
         foreach (Database::all("SELECT id, name, stock, variants, size_stock FROM cc_shop_products WHERE published=1 ORDER BY name") as $p) {
-            $ss = self::sizeStock($p);
-            foreach ($ss as $sz => $n) if ($n <= $th) $out[] = ['id' => (int)$p['id'], 'name' => $p['name'], 'size' => (string)$sz, 'left' => $n];
-            if (!$ss && (int)$p['stock'] !== -1 && (int)$p['stock'] <= $th) $out[] = ['id' => (int)$p['id'], 'name' => $p['name'], 'size' => '', 'left' => (int)$p['stock']];
+            $map = self::stockMap($p);
+            foreach ($map as $l => $ss) foreach ($ss as $sz => $n)
+                if ($n <= $th) $out[] = ['id' => (int)$p['id'], 'name' => $p['name'], 'size' => $sz === self::TOTAL ? $l : (count($map) > 1 ? $l . ' ' . $sz : (string)$sz), 'left' => $n];
+            if (!$map && (int)$p['stock'] !== -1 && (int)$p['stock'] <= $th) $out[] = ['id' => (int)$p['id'], 'name' => $p['name'], 'size' => '', 'left' => (int)$p['stock']];
         }
         return $out;
     }
@@ -245,8 +324,9 @@ class Shop
     {
         $g = self::sizeGroup($p);
         if (!$g) return [];
-        $ss = self::sizeStock($p);
-        return array_map(fn($o) => ['t' => trim(preg_replace('/\s*\+\s*\d.*$/u', '', (string)$o)), 'out' => array_key_exists($o, $ss) && $ss[$o] <= 0], $g['options']);
+        $map = self::stockMap($p);
+        return array_map(function ($o) use ($map, $g) { $left = self::optLeft($map, (string)$g['label'], (string)$o);
+            return ['t' => trim(preg_replace('/\s*\+\s*\d.*$/u', '', (string)$o)), 'out' => $left !== null && $left <= 0]; }, $g['options']);
     }
 
     /** Modes de livraison possibles pour ce panier : ['pickup', 'shipping'] */
@@ -302,8 +382,8 @@ class Shop
         $before = (int)Database::scalar("SELECT stock FROM cc_shop_products WHERE id=?", [$pid]);
         if ($before === -1) return;
         Database::run("UPDATE cc_shop_products SET stock = GREATEST(stock - ?, 0) WHERE id=? AND stock <> -1", [$qty, $pid]);
-        $p = Database::one("SELECT size_stock FROM cc_shop_products WHERE id=?", [$pid]);
-        if (!self::sizeStock($p ?: [])) self::stockAlert($pid, '', $before, max(0, $before - $qty)); // tailles suivies : alerte par taille
+        $p = Database::one("SELECT variants, size_stock FROM cc_shop_products WHERE id=?", [$pid]);
+        if (!self::stockMap($p ?: [])) self::stockAlert($pid, '', $before, max(0, $before - $qty)); // tailles suivies : alerte par taille
     }
 
     /** Remet en stock les articles d'une commande (annulation) */
@@ -312,8 +392,7 @@ class Shop
         foreach (json_decode($order['items'] ?? '[]', true) ?: [] as $it) {
             if (!empty($it['product_id']) && (int)($it['qty'] ?? 0) > 0) {
                 Database::run("UPDATE cc_shop_products SET stock = stock + ? WHERE id=? AND stock <> -1", [(int)$it['qty'], (int)$it['product_id']]);
-                $p = Database::one("SELECT variants, size_stock FROM cc_shop_products WHERE id=?", [(int)$it['product_id']]);
-                if ($p) self::moveSizeStock((int)$it['product_id'], self::sizeOf($p, (string)($it['variant'] ?? '')), (int)$it['qty']);
+                self::moveStocks((int)$it['product_id'], (string)($it['variant'] ?? ''), (int)$it['qty']);
             }
         }
     }

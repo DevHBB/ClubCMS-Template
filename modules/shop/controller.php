@@ -26,11 +26,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'panier' && ($_POST['_a
     $key   = $pid . '_' . $variant;
     $inCart = 0;
     foreach ($_SESSION['cart'] as $ci) if ((int)$ci['product_id'] === $pid) $inCart += (int)$ci['qty'];
-    $sz = Shop::sizeOf($product, $variant); $ss = Shop::sizeStock($product);
-    if ($sz !== '' && array_key_exists($sz, $ss)) {
+    // Stock de chaque pièce choisie (ex. haut en M + pantalon en 38)
+    $smap = Shop::stockMap($product);
+    foreach (Shop::picks($product, $variant) as $pl => $pv) {
         $inSize = 0;
-        foreach ($_SESSION['cart'] as $ci) if ((int)$ci['product_id'] === $pid && Shop::sizeOf($product, (string)$ci['variant']) === $sz) $inSize += (int)$ci['qty'];
-        if ($ss[$sz] < $inSize + $qty) Helpers::json(['error' => $ss[$sz] > $inSize ? 'En ' . $sz . ', il n\'en reste que ' . ($ss[$sz] - $inSize) . ' de plus.' : 'Taille ' . $sz . ' épuisée'], 400);
+        foreach ($_SESSION['cart'] as $ci) if ((int)$ci['product_id'] === $pid && (Shop::picks($product, (string)$ci['variant'])[$pl] ?? null) === $pv) $inSize += (int)$ci['qty'];
+        $left = $smap[$pl][$pv];
+        if ($left < $inSize + $qty) Helpers::json(['error' => $left > $inSize ? ucfirst(Shop::pickName($smap, $pl, $pv)) . ', il n\'en reste que ' . ($left - $inSize) . ' de plus.' : ucfirst(trim(Shop::pickName($smap, $pl, $pv), '()')) . ' : épuisé'], 400);
     }
     if ((int)$product['stock'] !== -1 && (int)$product['stock'] < $inCart + $qty) {
         Helpers::json(['error' => (int)$product['stock'] > $inCart ? 'Il n\'en reste que ' . ((int)$product['stock'] - $inCart) . ' de plus.' : 'Stock insuffisant'], 400);
@@ -71,11 +73,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'panier' && ($_POST['_a
         foreach ($_SESSION['cart'] as $k => $ci) if ($k !== $key && (int)$ci['product_id'] === $pid) $others += (int)$ci['qty'];
         if ($st !== -1 && $qty + $others > $st) Helpers::json(['error' => 'Il n\'en reste que ' . max(0, $st - $others) . '.'], 400);
         $pp = Database::one("SELECT variants, size_stock FROM cc_shop_products WHERE id=?", [$pid]) ?: [];
-        $sz = Shop::sizeOf($pp, (string)$_SESSION['cart'][$key]['variant']); $ss = Shop::sizeStock($pp);
-        if ($sz !== '' && array_key_exists($sz, $ss)) {
+        $smap = Shop::stockMap($pp);
+        foreach (Shop::picks($pp, (string)$_SESSION['cart'][$key]['variant']) as $pl => $pv) {
             $os = 0;
-            foreach ($_SESSION['cart'] as $k => $ci) if ($k !== $key && (int)$ci['product_id'] === $pid && Shop::sizeOf($pp, (string)$ci['variant']) === $sz) $os += (int)$ci['qty'];
-            if ($qty + $os > $ss[$sz]) Helpers::json(['error' => 'En ' . $sz . ', il n\'en reste que ' . max(0, $ss[$sz] - $os) . '.'], 400);
+            foreach ($_SESSION['cart'] as $k => $ci) if ($k !== $key && (int)$ci['product_id'] === $pid && (Shop::picks($pp, (string)$ci['variant'])[$pl] ?? null) === $pv) $os += (int)$ci['qty'];
+            if ($qty + $os > $smap[$pl][$pv]) Helpers::json(['error' => ucfirst(Shop::pickName($smap, $pl, $pv)) . ', il n\'en reste que ' . max(0, $smap[$pl][$pv] - $os) . '.'], 400);
         }
         $_SESSION['cart'][$key]['qty'] = min($qty, 99);
     }
@@ -180,7 +182,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
     // Décrémente le stock (et celui de la taille si elle est suivie)
     foreach ($cart as $item) {
         Shop::takeStock((int)$item['product_id'], (int)$item['qty']);
-        if (isset($sc['products'][$item['product_id']])) Shop::moveSizeStock((int)$item['product_id'], Shop::sizeOf($sc['products'][$item['product_id']], (string)$item['variant']), -(int)$item['qty']);
+        Shop::moveStocks((int)$item['product_id'], (string)$item['variant'], -(int)$item['qty']); // une unité de chaque pièce choisie
         // Tickets de tombola : attribués quand la commande est marquée « payée » (Helpers::tombolaFromOrder)
     }
 
@@ -388,7 +390,7 @@ ob_start();?>
   <?php if ($hero):
     $hImgs = json_decode($hero['images'] ?? '[]', true) ?: [];
     $hUrl  = u('/boutique/produit/' . Helpers::e($hero['slug']));
-    $hChips = Shop::sizeChips($hero);
+    $hChips = Shop::sizeChips($hero); if (Shop::soldOut($hero)) $hero['stock'] = 0;
   ?>
   <a class="shop-feat" href="<?= $hUrl ?>">
     <div class="shop-feat-img">
@@ -421,6 +423,7 @@ ob_start();?>
       $img    = $images[0] ?? null;
       $chips  = Shop::sizeChips($p);
       $pUrl   = u('/boutique/produit/'.Helpers::e($p['slug']));
+      if (Shop::soldOut($p)) $p['stock'] = 0; // une pièce manquante = article épuisé
     ?>
     <div class="product-card card">
       <a href="<?= $pUrl ?>" class="product-image-link">
@@ -602,8 +605,10 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
       <?php
         // Guide du produit (texte et/ou image), sinon guide général si le produit a des tailles
         $own = trim((string)($p['size_guide'] ?? '')) !== '' || !empty($p['size_guide_img']);
-        $sizeGuide = $own ? trim((string)($p['size_guide'] ?? '')) : ($variants ? trim((string)Config::get('shop_size_guide', '')) : '');
-        $sizeImg   = $own ? (string)($p['size_guide_img'] ?? '') : ($variants ? (string)Config::get('shop_size_guide_img', '') : '');
+        $pieceGuides = false; foreach ($variants as $vg0) if (Shop::groupGuide($vg0)) $pieceGuides = true;
+        $useGlobal = $variants && !$pieceGuides;
+        $sizeGuide = $own ? trim((string)($p['size_guide'] ?? '')) : ($useGlobal ? trim((string)Config::get('shop_size_guide', '')) : '');
+        $sizeImg   = $own ? (string)($p['size_guide_img'] ?? '') : ($useGlobal ? (string)Config::get('shop_size_guide_img', '') : '');
       ?>
       <?php if ($sizeGuide !== '' || $sizeImg !== ''): ?>
         <details class="pd-guide"><summary><?= Theme::icon('info', 15) ?> Guide des tailles</summary><div>
@@ -614,10 +619,12 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
 
       <?php if ($variants): ?>
       <div class="product-variants" id="product-variants">
-        <?php foreach ($variants as $vi => $variantGroup):
+        <?php $pStock = Shop::stockMap($p);
+        foreach ($variants as $vi => $variantGroup):
           $vtype    = $variantGroup['type'] ?? 'select';
-          $required = !empty($variantGroup['required']);
           $label    = $variantGroup['label'] ?? 'Option';
+          $required = !empty($variantGroup['required']) || isset($pStock[$label]); // pièce suivie en stock = obligatoire
+          $gGuide   = in_array($vtype, ['select', 'multi'], true) ? Shop::groupGuide($variantGroup) : null;
         ?>
         <div class="variant-group" data-label="<?=Helpers::e($label)?>" data-type="<?=$vtype?>" data-required="<?=$required?'1':'0'?>">
           <label style="font-weight:600;font-size:.875rem;display:flex;align-items:center;gap:.35rem;margin-bottom:.4rem">
@@ -625,14 +632,21 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
             <?php if($required): ?><span style="color:#ef4444;font-size:.75rem">*</span><?php endif; ?>
             <span class="variant-selected-val" style="color:var(--color-primary);font-weight:400;font-size:.82rem;margin-left:.2rem"></span>
           </label>
+          <?php if ($gGuide): // guide propre à cette pièce ?>
+          <details class="pd-guide pd-guide-sm"><summary><?= Theme::icon('info', 14) ?> Guide des tailles : <?= Helpers::e(mb_strtolower($label)) ?></summary><div>
+            <?php if ($gGuide['img'] !== ''): ?><a href="<?= asset(Helpers::e($gGuide['img'])) ?>" target="_blank" rel="noopener" class="pd-guide-img"><img src="<?= asset(Helpers::e($gGuide['img'])) ?>" alt="Guide des tailles <?= Helpers::e($label) ?>" loading="lazy"><small>Agrandir</small></a><?php endif; ?>
+            <?php if ($gGuide['text'] !== ''): ?><div><?= nl2br(Helpers::e($gGuide['text'])) ?></div><?php endif; ?>
+          </div></details>
+          <?php endif; ?>
 
           <?php if($vtype === 'select'): ?>
           <div class="variant-options" data-mode="single">
-            <?php $sg = Shop::sizeGroup($p); $ssz = ($sg && $sg['label'] === $label) ? Shop::sizeStock($p) : []; ?>
-            <?php foreach ($variantGroup['options'] as $opt): $out = array_key_exists($opt, $ssz) && $ssz[$opt] <= 0; $few = array_key_exists($opt, $ssz) && $ssz[$opt] > 0 && $ssz[$opt] <= 3; ?>
+            <?php $pieceTotal = isset($pStock[$label][Shop::TOTAL]) ? (int)$pStock[$label][Shop::TOTAL] : null; ?>
+            <?php foreach ($variantGroup['options'] as $opt): $left = Shop::optLeft($pStock, $label, (string)$opt); $out = $left !== null && $left <= 0; $few = $pieceTotal === null && $left !== null && $left > 0 && $left <= 3; ?>
             <button type="button" class="variant-btn<?= $out ? ' is-out' : '' ?>" <?= $out ? 'disabled aria-label="' . Helpers::e($opt) . ' épuisé"' : '' ?>
-              onclick="variantClick(this,'single')" data-v="<?= Helpers::e($opt) ?>"><?= Helpers::e($opt) ?><?php if ($few): ?><small class="vb-few"><?= (int)$ssz[$opt] ?> restant<?= $ssz[$opt] > 1 ? 's' : '' ?></small><?php endif; ?></button>
+              onclick="variantClick(this,'single')" data-v="<?= Helpers::e($opt) ?>"><?= Helpers::e($opt) ?><?php if ($few): ?><small class="vb-few"><?= $left ?> restant<?= $left > 1 ? 's' : '' ?></small><?php endif; ?></button>
             <?php endforeach; ?>
+            <?php if ($pieceTotal !== null && $pieceTotal > 0 && $pieceTotal <= 3): ?><small class="vb-piece-few">Plus que <?= $pieceTotal ?> en stock</small><?php endif; ?>
           </div>
 
           <?php elseif($vtype === 'multi'): ?>
@@ -668,11 +682,18 @@ $pageTitle = Helpers::e($p['name']) . ' — Boutique — ' . Config::get('club_n
         </div>
       </div>
 
+      <?php
+        // Une pièce dont toutes les options sont épuisées rend l'article entier indisponible
+        $pieceOut = '';
+        $pm1 = Shop::stockMap($p);
+        foreach ($variants ?: [] as $vg1) if (($vg1['type'] ?? 'select') === 'select' && Shop::pieceOut($pm1, $vg1)) $pieceOut = (string)$vg1['label'];
+      ?>
       <?php if (empty($p['published'])): ?>
         <button class="btn btn-primary btn-add-cart-full" disabled>Brouillon : pas encore en vente</button>
         <p class="pd-policy">Cet article n'est visible que par vous. Publiez-le dans Admin &gt; Boutique pour le mettre en vente.</p>
-      <?php elseif ($p['stock'] === 0): ?>
+      <?php elseif ($p['stock'] === 0 || $pieceOut !== ''): ?>
         <button class="btn btn-primary btn-add-cart-full" disabled>Épuisé</button>
+        <?php if ($pieceOut !== '' && $p['stock'] !== 0): ?><p class="pd-policy"><?= Helpers::e($pieceOut) ?> : plus en stock, l'article ne peut pas être vendu incomplet.</p><?php endif; ?>
       <?php else: ?>
       <button class="btn btn-primary btn-add-cart-full" id="add-to-cart-btn"
               onclick="addToCartFull(<?= (int)$p['id'] ?>)">
@@ -1210,6 +1231,8 @@ function updateCart(key, qty) {
 .pd-guide summary{cursor:pointer;padding:.65rem .9rem;font-weight:600;font-size:.88rem;display:flex;gap:.4rem;align-items:center;list-style:none}
 .pd-guide summary::-webkit-details-marker{display:none}
 .pd-guide>div{padding:0 .9rem .8rem;font-size:.86rem;line-height:1.6;color:var(--color-muted)}
+.vb-piece-few{display:block;width:100%;margin-top:.35rem;font-size:.75rem;font-weight:600;color:#b45309}
+.pd-guide-sm{margin:.1rem 0 .55rem;border-radius:8px}.pd-guide-sm summary{padding:.45rem .7rem;font-size:.8rem;font-weight:600;color:var(--color-primary)}
 .pd-guide-img{display:block;margin-bottom:.6rem;text-decoration:none}
 .pd-guide-img img{display:block;max-width:100%;height:auto;border-radius:8px;border:1px solid var(--color-border)}
 .pd-guide-img small{display:block;text-align:right;color:var(--color-primary);font-weight:600;margin-top:.2rem}

@@ -40,23 +40,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mbx_account_save'])) 
     ];
     if ($a['user'] === '') $a['user'] = $a['email'];
     if (($pw = (string)($_POST['pass'] ?? '')) !== '') $a['pass'] = Mailbox::seal($pw);
+    // Serveur injoignable : on essaie aussi l'autre forme d'adresse (« mail.domaine.fr » <-> « domaine.fr », ex. Plesk chez IGLAO)
+    $altHost = function (string $h): string { return str_starts_with($h, 'mail.') ? substr($h, 5) : (substr_count($h, '.') === 1 ? 'mail.' . $h : ''); };
+    $unreach = fn(Throwable $e) => (bool)preg_match('/impossible|timed out|refused|getaddrinfo|resolve|No route/i', $e->getMessage());
+    $certMsg = function (Throwable $e, string $h): string {
+        return preg_match('/certificate|SSL operation failed|peer/i', $e->getMessage())
+            ? 'le certificat de sécurité du serveur ' . $h . ' n\'est pas valide. Chez un hébergeur Plesk (IGLAO) : Sites et domaines > Certificats SSL/TLS > cocher « Sécuriser la messagerie », puis réessayez.'
+            : $e->getMessage();
+    };
+    $switched = [];
+    // Nom de serveur introuvable : l'autre forme d'adresse est essayée tout de suite
+    foreach (['imap_host' => false, 'smtp_host' => true] as $hk => $isSmtp) {
+        $pk = $isSmtp ? 'smtp_port' : 'imap_port';
+        if (Mailbox::checkServer($a[$hk], $a[$pk], $isSmtp) === 'Serveur introuvable.' && ($alt = $altHost($a[$hk])) !== '' && !Mailbox::checkServer($alt, $a[$pk], $isSmtp)) { $switched[] = $a[$hk] . ' → ' . $alt; $a[$hk] = $alt; }
+    }
     $err = !filter_var($a['email'], FILTER_VALIDATE_EMAIL) ? 'Adresse email invalide.' : (Mailbox::checkServer($a['imap_host'], $a['imap_port'], false) ?: Mailbox::checkServer($a['smtp_host'], $a['smtp_port'], true));
     if (!$err && $a['pass'] === '') $err = 'Indiquez le mot de passe de la boîte mail.';
     if (!$err) {
         try { $c = Mailbox::imap($a); $c->logout(); }
-        catch (Throwable $e) { $err = 'Réception : ' . $e->getMessage(); }
+        catch (Throwable $e) {
+            $err = 'Réception : ' . $certMsg($e, $a['imap_host']);
+            if ($unreach($e) && ($alt = $altHost($a['imap_host'])) !== '' && !Mailbox::checkServer($alt, $a['imap_port'], false)) {
+                try { $c = Mailbox::imap(array_merge($a, ['imap_host' => $alt])); $c->logout(); $switched[] = $a['imap_host'] . ' → ' . $alt; $a['imap_host'] = $alt; $err = ''; }
+                catch (Throwable $e2) { $err = 'Réception : ' . $certMsg($e2, $alt) . ' (essayé aussi avec ' . $alt . ')'; }
+            }
+        }
     }
     if (!$err) {
         try { (new MailSmtp())->check($a['smtp_host'], $a['smtp_port'], $a['smtp_sec'], $a['user'], Mailbox::open($a['pass'])); }
-        catch (Throwable $e) { $err = 'Envoi : ' . $e->getMessage(); }
+        catch (Throwable $e) {
+            $err = 'Envoi : ' . $certMsg($e, $a['smtp_host']);
+            $alt = $a['imap_host'] !== $a['smtp_host'] && in_array($a['imap_host'], [$altHost($a['smtp_host'])], true) ? $a['imap_host'] : $altHost($a['smtp_host']);
+            if ($unreach($e) && $alt !== '' && !Mailbox::checkServer($alt, $a['smtp_port'], true)) {
+                try { (new MailSmtp())->check($alt, $a['smtp_port'], $a['smtp_sec'], $a['user'], Mailbox::open($a['pass'])); $switched[] = $a['smtp_host'] . ' → ' . $alt; $a['smtp_host'] = $alt; $err = ''; }
+                catch (Throwable $e2) { $err = 'Envoi : ' . $certMsg($e2, $alt) . ' (essayé aussi avec ' . $alt . ')'; }
+            }
+        }
     }
+    unset($_SESSION['mbx_switched']);
+    if (!$err && $switched) $_SESSION['mbx_switched'] = 'Serveur corrigé automatiquement : ' . implode(', ', array_unique($switched)) . '.';
     if ($err) { adminFlash('error', $err); $_SESSION['mbx_form'] = array_diff_key($a, ['pass' => 1]); }
     else {
         $list = array_values(array_filter(Mailbox::accounts(), fn($x) => $x['id'] !== $a['id']));
         if ($old) { $pos = array_search($old['id'], array_column(Mailbox::accounts(), 'id')); array_splice($list, (int)$pos, 0, [$a]); } else $list[] = $a;
         Mailbox::saveAccounts($list);
         Config::set('mailbox_unread', '', 'mailbox');
-        adminFlash('success', 'Boîte mail « ' . $a['email'] . ' » reliée : réception et envoi vérifiés.');
+        adminFlash('success', 'Boîte mail « ' . $a['email'] . ' » reliée : réception et envoi vérifiés.' . (!empty($_SESSION['mbx_switched']) ? ' ' . $_SESSION['mbx_switched'] : '') . ' Les emails du site partent maintenant par cette boîte.');
+        unset($_SESSION['mbx_switched']);
     }
     Helpers::redirect(u('/admin/config?tab=email' . ($err ? '&compte=1' . ($id !== '' ? '&edit=' . $id : '') : '') . '#boite'));
 }
