@@ -64,10 +64,29 @@ class Mailbox
         return $p === false ? '' : $p;
     }
 
+    /**
+     * Messagerie hébergée sur le même serveur que le site (ex. Plesk) : certains serveurs ne peuvent pas
+     * se joindre eux-mêmes par leur adresse publique. On passe alors par l'intérieur (127.0.0.1),
+     * en vérifiant toujours le certificat au nom du vrai serveur. Réservé au domaine du site.
+     */
+    public static function isOwnServer(string $host): bool
+    {
+        $site = preg_replace('/^www\./', '', strtolower((string)parse_url(class_exists('Seo') ? Seo::origin() : '', PHP_URL_HOST)));
+        $host = strtolower($host);
+        if ($site !== '' && ($host === $site || $host === 'mail.' . $site)) return true;
+        $me = (string)($_SERVER['SERVER_ADDR'] ?? '');
+        return $me !== '' && in_array($me, @gethostbynamel($host) ?: [], true);
+    }
+    /** Adresse à composer pour ce compte : '' = normale, '127.0.0.1' = passage par l'intérieur du serveur */
+    public static function via(array $acc, string $kind): string
+    {
+        return !empty($acc[$kind . '_local']) && self::isOwnServer((string)$acc[$kind . '_host']) ? '127.0.0.1' : '';
+    }
+
     public static function imap(array $acc): MailImap
     {
         $c = new MailImap();
-        $c->connect((string)$acc['imap_host'], (int)$acc['imap_port'], (string)$acc['imap_sec']);
+        $c->connect((string)$acc['imap_host'], (int)$acc['imap_port'], (string)$acc['imap_sec'], self::via($acc, 'imap'));
         $c->login((string)$acc['user'], self::open((string)($acc['pass'] ?? '')));
         return $c;
     }
@@ -142,7 +161,7 @@ class Mailbox
         } else $body = $altPart;
         $raw = $h . $body;
         $s = new MailSmtp();
-        $s->send((string)$acc['smtp_host'], (int)$acc['smtp_port'], (string)$acc['smtp_sec'], (string)$acc['user'], self::open((string)($acc['pass'] ?? '')), $from, array_merge($to, $cc), $raw);
+        $s->send((string)$acc['smtp_host'], (int)$acc['smtp_port'], (string)$acc['smtp_sec'], (string)$acc['user'], self::open((string)($acc['pass'] ?? '')), $from, array_merge($to, $cc), $raw, self::via($acc, 'smtp'));
         return $raw;
     }
 
@@ -310,11 +329,11 @@ class MailImap
     private int $tag = 0;
     public array $caps = [];
 
-    public function connect(string $host, int $port, string $sec): void
+    public function connect(string $host, int $port, string $sec, string $via = ''): void
     {
         $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'SNI_enabled' => true, 'peer_name' => $host]]);
         $err = 0; $msg = '';
-        $this->s = @stream_socket_client(($sec === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port, $err, $msg, 12, STREAM_CLIENT_CONNECT, $ctx);
+        $this->s = @stream_socket_client(($sec === 'ssl' ? 'ssl://' : 'tcp://') . ($via !== '' ? $via : $host) . ':' . $port, $err, $msg, 12, STREAM_CLIENT_CONNECT, $ctx);
         if (!$this->s) throw new RuntimeException('Connexion au serveur de réception impossible (' . $host . ':' . $port . ') ' . $msg);
         stream_set_timeout($this->s, 30);
         $this->line();
@@ -524,18 +543,18 @@ class MailSmtp
     }
 
     /** Vérifie la connexion et l'identification, sans rien envoyer */
-    public function check(string $host, int $port, string $sec, string $user, string $pass): void
+    public function check(string $host, int $port, string $sec, string $user, string $pass, string $via = ''): void
     {
-        $this->open($host, $port, $sec, $user, $pass);
+        $this->open($host, $port, $sec, $user, $pass, $via);
         try { $this->cmd('QUIT', [221], 'QUIT'); } catch (Throwable $e) {}
         fclose($this->s);
     }
 
-    private function open(string $host, int $port, string $sec, string $user, string $pass): void
+    private function open(string $host, int $port, string $sec, string $user, string $pass, string $via = ''): void
     {
         $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'SNI_enabled' => true, 'peer_name' => $host]]);
         $err = 0; $msg = '';
-        $this->s = @stream_socket_client(($sec === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port, $err, $msg, 15, STREAM_CLIENT_CONNECT, $ctx);
+        $this->s = @stream_socket_client(($sec === 'ssl' ? 'ssl://' : 'tcp://') . ($via !== '' ? $via : $host) . ':' . $port, $err, $msg, 15, STREAM_CLIENT_CONNECT, $ctx);
         if (!$this->s) throw new RuntimeException('Connexion au serveur d\'envoi impossible (' . $host . ':' . $port . ').');
         stream_set_timeout($this->s, 60);
         [$c] = $this->read(); if ($c !== 220) throw new RuntimeException('Serveur d\'envoi indisponible.');
@@ -552,9 +571,9 @@ class MailSmtp
         }
     }
 
-    public function send(string $host, int $port, string $sec, string $user, string $pass, string $from, array $rcpts, string $raw): void
+    public function send(string $host, int $port, string $sec, string $user, string $pass, string $from, array $rcpts, string $raw, string $via = ''): void
     {
-        $this->open($host, $port, $sec, $user, $pass);
+        $this->open($host, $port, $sec, $user, $pass, $via);
         $this->cmd('MAIL FROM:<' . $from . '>', [250], 'expéditeur');
         foreach ($rcpts as $r) $this->cmd('RCPT TO:<' . $r . '>', [250, 251], 'destinataire ' . $r);
         $this->cmd('DATA', [354], 'DATA');

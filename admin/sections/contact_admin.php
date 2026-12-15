@@ -40,6 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mbx_account_save'])) 
     ];
     if ($a['user'] === '') $a['user'] = $a['email'];
     if (($pw = (string)($_POST['pass'] ?? '')) !== '') $a['pass'] = Mailbox::seal($pw);
+    @set_time_limit(150); // plusieurs chemins peuvent être essayés
     // Serveur injoignable : on essaie aussi l'autre forme d'adresse (« mail.domaine.fr » <-> « domaine.fr », ex. Plesk chez IGLAO)
     $altHost = function (string $h): string { return str_starts_with($h, 'mail.') ? substr($h, 5) : (substr_count($h, '.') === 1 ? 'mail.' . $h : ''); };
     $unreach = fn(Throwable $e) => (bool)preg_match('/impossible|timed out|refused|getaddrinfo|resolve|No route/i', $e->getMessage());
@@ -56,28 +57,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mbx_account_save'])) 
     }
     $err = !filter_var($a['email'], FILTER_VALIDATE_EMAIL) ? 'Adresse email invalide.' : (Mailbox::checkServer($a['imap_host'], $a['imap_port'], false) ?: Mailbox::checkServer($a['smtp_host'], $a['smtp_port'], true));
     if (!$err && $a['pass'] === '') $err = 'Indiquez le mot de passe de la boîte mail.';
-    if (!$err) {
-        try { $c = Mailbox::imap($a); $c->logout(); }
-        catch (Throwable $e) {
-            $err = 'Réception : ' . $certMsg($e, $a['imap_host']);
-            if ($unreach($e) && ($alt = $altHost($a['imap_host'])) !== '' && !Mailbox::checkServer($alt, $a['imap_port'], false)) {
-                try { $c = Mailbox::imap(array_merge($a, ['imap_host' => $alt])); $c->logout(); $switched[] = $a['imap_host'] . ' → ' . $alt; $a['imap_host'] = $alt; $err = ''; }
-                catch (Throwable $e2) { $err = 'Réception : ' . $certMsg($e2, $alt) . ' (essayé aussi avec ' . $alt . ')'; }
+    // Chaque serveur est essayé par plusieurs chemins : l'adresse saisie, l'autre forme d'adresse,
+    // puis (si la messagerie est sur le même serveur que le site) par l'intérieur du serveur.
+    $tryRoutes = function (string $kind) use (&$a, &$err, &$switched, $altHost, $unreach, $certMsg) {
+        $hk = $kind . '_host'; $pk = $kind . '_port'; $sk = $kind . '_sec';
+        $routes = [[$a[$hk], false]];
+        if (($alt = $altHost($a[$hk])) !== '' && !Mailbox::checkServer($alt, $a[$pk], $kind === 'smtp')) $routes[] = [$alt, false];
+        foreach ([$a[$hk], $alt] as $h) if ($h !== '' && Mailbox::isOwnServer($h)) { $routes[] = [$h, true]; break; }
+        $label = $kind === 'imap' ? 'Réception' : 'Envoi'; $tried = [];
+        foreach ($routes as [$h, $local]) {
+            try {
+                if ($kind === 'imap') { $c = new MailImap(); $c->connect($h, $a[$pk], $a[$sk], $local ? '127.0.0.1' : ''); $c->login($a['user'], Mailbox::open($a['pass'])); $c->logout(); }
+                else (new MailSmtp())->check($h, $a[$pk], $a[$sk], $a['user'], Mailbox::open($a['pass']), $local ? '127.0.0.1' : '');
+                if ($h !== $a[$hk] || $local) $switched[] = $label . ' : ' . $h . ($local ? ' (par l\'intérieur du serveur, car il ne peut pas se joindre par Internet)' : '');
+                $a[$hk] = $h; $a[$kind . '_local'] = $local; $err = '';
+                return;
+            } catch (Throwable $e) {
+                $tried[] = $h . ($local ? ' (intérieur)' : '');
+                $err = $label . ' : ' . $certMsg($e, $h);
+                if (!$unreach($e)) return; // mot de passe refusé, certificat… : inutile d'essayer ailleurs
             }
         }
-    }
-    if (!$err) {
-        try { (new MailSmtp())->check($a['smtp_host'], $a['smtp_port'], $a['smtp_sec'], $a['user'], Mailbox::open($a['pass'])); }
-        catch (Throwable $e) {
-            $err = 'Envoi : ' . $certMsg($e, $a['smtp_host']);
-            $alt = $a['imap_host'] !== $a['smtp_host'] && in_array($a['imap_host'], [$altHost($a['smtp_host'])], true) ? $a['imap_host'] : $altHost($a['smtp_host']);
-            if ($unreach($e) && $alt !== '' && !Mailbox::checkServer($alt, $a['smtp_port'], true)) {
-                try { (new MailSmtp())->check($alt, $a['smtp_port'], $a['smtp_sec'], $a['user'], Mailbox::open($a['pass'])); $switched[] = $a['smtp_host'] . ' → ' . $alt; $a['smtp_host'] = $alt; $err = ''; }
-                catch (Throwable $e2) { $err = 'Envoi : ' . $certMsg($e2, $alt) . ' (essayé aussi avec ' . $alt . ')'; }
-            }
-        }
-    }
-    unset($_SESSION['mbx_switched']);
+        if (count($tried) > 1) $err .= ' (essayé : ' . implode(', ', $tried) . '). Si rien ne répond, l\'hébergeur bloque peut-être ces connexions : demandez-lui d\'autoriser le port ' . $a[$pk] . ' depuis le site. En attendant, l\'envoi de secours continue de fonctionner.';
+    };
+    if (!$err) $tryRoutes('imap');
+    if (!$err) $tryRoutes('smtp');
     if (!$err && $switched) $_SESSION['mbx_switched'] = 'Serveur corrigé automatiquement : ' . implode(', ', array_unique($switched)) . '.';
     if ($err) { adminFlash('error', $err); $_SESSION['mbx_form'] = array_diff_key($a, ['pass' => 1]); }
     else {
