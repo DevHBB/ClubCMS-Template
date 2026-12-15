@@ -251,10 +251,40 @@ class Mailbox
         Config::set('mailbox_unread', json_encode(['n' => self::unread(), 't' => time()]), 'mailbox'); // une seule actualisation à la fois
         $n = 0;
         foreach (self::accounts() as $a) {
-            try { $c = self::imap($a); $n += $c->unseen('INBOX'); $c->logout(); } catch (Throwable $e) { error_log('Boîte mail ' . ($a['email'] ?? '') . ' : ' . $e->getMessage()); }
+            try { $c = self::imap($a); $n += $c->unseen('INBOX'); self::pushNew($c, $a); $c->logout(); } catch (Throwable $e) { error_log('Boîte mail ' . ($a['email'] ?? '') . ' : ' . $e->getMessage()); }
         }
         Config::set('mailbox_unread', json_encode(['n' => $n, 't' => time()]), 'mailbox');
         return $n;
+    }
+
+    /**
+     * Notification sur les appareils des responsables pour chaque nouvel email reçu (non lu, arrivé depuis le dernier passage).
+     * Appelé à l'actualisation du compteur (toutes les 5 min quand l'administration est ouverte) et par les tâches automatiques.
+     */
+    public static function pushNew(MailImap $c, array $acc): int
+    {
+        if (!class_exists('Push') || !Push::available() || (class_exists('Notify') && !Notify::on('admin_mailbox'))) return 0;
+        $id = (string)($acc['id'] ?? $acc['email']);
+        $last = json_decode((string)Config::get('mailbox_push_last', ''), true) ?: [];
+        $c->select('INBOX', true);
+        $uids = [];
+        foreach ($c->cmd('UID SEARCH UNSEEN') as $l) if (stripos($l, '* SEARCH') === 0) foreach (preg_split('/\s+/', trim(substr($l, 8))) as $u) if (ctype_digit($u)) $uids[] = (int)$u;
+        $max = $uids ? max($uids) : 0;
+        if (!isset($last[$id])) { $last[$id] = $max; Config::set('mailbox_push_last', json_encode($last), 'mailbox'); return 0; } // premier passage : on part d'ici
+        $new = array_values(array_filter($uids, fn($u) => $u > (int)$last[$id]));
+        if (!$new) return 0;
+        $last[$id] = max($max, (int)$last[$id]);
+        Config::set('mailbox_push_last', json_encode($last), 'mailbox');
+        rsort($new);
+        // Les messages du formulaire de contact (envoyés par le site lui-même) ont déjà leur alerte
+        $heads = array_values(array_filter($c->headers(array_slice($new, 0, 6)), fn($h) => strtolower((string)($h['from']['email'] ?? '')) !== strtolower((string)$acc['email'])));
+        if (!$heads) return 0;
+        if (count($new) > 3) {
+            Push::toStaff('contact', count($new) . ' nouveaux emails', 'Dernier : ' . ($heads[0]['from']['name'] ?: $heads[0]['from']['email']) . ' — ' . ($heads[0]['subject'] ?: '(sans objet)'), '/admin/contact?tab=mail', 'mailbox');
+        } else {
+            foreach ($heads as $h) Push::toStaff('contact', 'Email de ' . ($h['from']['name'] ?: $h['from']['email']), $h['subject'] ?: '(sans objet)', '/admin/contact?tab=mail', 'mail-' . $h['uid']);
+        }
+        return count($heads);
     }
 
     // ── Envoi (SMTP) ────────────────────────────────────────────

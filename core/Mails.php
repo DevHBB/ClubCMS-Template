@@ -206,6 +206,10 @@ final class Mails
                 'Galerie : nouvelle proposition de photos',
                 $p('<strong>{member}</strong> propose {count} photo(s) {album}.'),
                 ['member' => 'Membre', 'count' => 'Nombre de photos', 'album' => 'Pour quel album'], [], ['member' => 'Paul Durand', 'count' => '6', 'album' => 'pour un album existant']],
+            'admin_whatsapp' => ['alertes', 'Nouveau message WhatsApp', 'Quand quelqu\'un écrit au numéro WhatsApp du club (si les messages arrivent dans l\'administration).',
+                'WhatsApp : message de {name}',
+                $p('<strong>{name}</strong> ({phone}) vous a écrit sur WhatsApp :') . "\n<div style=\"background:#f0fdf4;padding:16px;border-radius:8px;white-space:pre-wrap\">{message}</div>\n" . $p('<span style="color:#64748b;font-size:13px">Vous pouvez répondre depuis l\'administration pendant 24 h.</span>'),
+                ['name' => 'Nom WhatsApp', 'phone' => 'Numéro', 'message' => 'Message'], [], ['name' => 'Paul', 'phone' => '+33 6 12 34 56 78', 'message' => 'Bonjour, la piste est ouverte samedi ?']],
             'volunteer_joined' => ['alertes', 'Nouveau bénévole inscrit', 'Quand un bénévole s\'inscrit à un événement.',
                 'Bénévole inscrit - {event_title}',
                 "<h2>Nouveau bénévole</h2>\n" . $p('<strong>{member}</strong> participe à <strong>{event_title}</strong>.'),
@@ -300,7 +304,47 @@ final class Mails
     {
         if (!self::has($key) || $to === '') return false;
         [$subject, $body] = self::build($key, $vars + ['firstname' => $toName]);
-        return Mailer::send($to, $toName, $subject, Mailer::template($subject, $body), (string)($opt['reply_to'] ?? ''), (string)($opt['reply_name'] ?? ''), (array)($opt['files'] ?? []));
+        $ok = Mailer::send($to, $toName, $subject, Mailer::template($subject, $body), (string)($opt['reply_to'] ?? ''), (string)($opt['reply_name'] ?? ''), (array)($opt['files'] ?? []));
+        self::notifyMember($key, $to, $vars);
+        return $ok;
+    }
+
+    /** Ces emails donnent aussi une notification au membre (espace membre + son téléphone s'il l'a activée) : [type, texte, lien] */
+    private const MEMBER_NOTIF = [
+        'booking_ok'         => ['booking', 'Réservation confirmée : {slot_title}, {slot_date}', '/membre/reservations'],
+        'booking_pending'    => ['booking', 'Demande de réservation reçue, le club va la valider : {slot_title}, {slot_date}', '/membre/reservations'],
+        'booking_wait'       => ['booking', "Vous êtes en liste d'attente : {slot_title}, {slot_date}", '/membre/reservations'],
+        'booking_validated'  => ['booking', 'Réservation validée par le club : {slot_title}, {slot_date}', '/membre/reservations'],
+        'booking_cancelled'  => ['booking', 'Réservation annulée : {slot_title}, {slot_date}', '/membre/reservations'],
+        'booking_promoted'   => ['booking', "Une place s'est libérée, vous êtes inscrit : {slot_title}, {slot_date}", '/membre/reservations'],
+        'slot_reminder'      => ['booking', 'Rappel : {slot_title}, {slot_date}', '/membre/reservations'],
+        'gallery_published'  => ['info', 'Vos photos sont en ligne dans l\'album « {folder_name} »', '{folder_url}'],
+        'gallery_rejected'   => ['info', "Votre proposition de photos n'a pas été retenue.", '/galerie'],
+        'forum_reply'        => ['message', 'Nouvelle réponse sur le forum : {topic_title}', '{topic_url}'],
+        'tombola_win'        => ['info', 'Vous avez gagné la tombola « {tombola_name} » !', '/tombola'],
+        'license_expiring'   => ['licence', 'Votre licence expire le {expiry_date}.', '/membre/licence'],
+        'license_expired'    => ['licence', 'Votre licence a expiré le {expiry_date}.', '/membre/licence'],
+        'volunteer_reminder' => ['info', 'Rappel bénévole : {event_title}, {event_date}', '/benevole'],
+    ];
+
+    private static function notifyMember(string $key, string $to, array $vars): void
+    {
+        if (!isset(self::MEMBER_NOTIF[$key]) || !class_exists('Community')) return;
+        try {
+            $uid = (int)Database::scalar("SELECT id FROM cc_users WHERE email=? LIMIT 1", [$to]);
+            if (!$uid) return;
+            [$type, $text, $url] = self::MEMBER_NOTIF[$key];
+            $map = [];
+            foreach ($vars as $k => $v) if (is_scalar($v)) $map['{' . $k . '}'] = trim(html_entity_decode(strip_tags((string)$v), ENT_QUOTES, 'UTF-8'));
+            $text = trim(preg_replace('/\s+/', ' ', strtr($text, $map)), ' ,');
+            // Lien du site : on garde seulement le chemin
+            $url = strtr($url, $map);
+            $origin = class_exists('Seo') ? Seo::origin() : '';
+            if ($origin !== '' && str_starts_with($url, $origin)) $url = substr($url, strlen($origin));
+            if (preg_match('~[?&]route=([^&]+)(.*)$~', $url, $m)) $url = '/' . ltrim(urldecode($m[1]), '/') . ($m[2] !== '' ? '?' . ltrim($m[2], '&') : '');
+            if (!preg_match('~^/[a-zA-Z0-9/_\-?=&.%]*$~', $url)) $url = '/membre/notifications';
+            Community::notify($uid, $type, $text, $url);
+        } catch (Throwable $e) {}
     }
 
     /** Valeurs d'exemple (aperçu et email de test) */

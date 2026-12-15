@@ -879,6 +879,22 @@ CREATE TABLE IF NOT EXISTS `cc_member_chat` (
   KEY `idx_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS `cc_push_subs` (
+  `id`         int(11) NOT NULL AUTO_INCREMENT,
+  `user_id`    int(11) NOT NULL,
+  `endpoint`   text NOT NULL,
+  `ep_hash`    char(64) NOT NULL,
+  `p256dh`     varchar(200) NOT NULL,
+  `auth`       varchar(100) NOT NULL,
+  `ua`         varchar(200) DEFAULT NULL,
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  `last_ok`    datetime DEFAULT NULL,
+  `fails`      int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `ep_hash` (`ep_hash`),
+  KEY `user_id` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS `cc_notifications` (
   `id`         int NOT NULL AUTO_INCREMENT,
   `user_id`    int NOT NULL,

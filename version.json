@@ -1,7 +1,11 @@
 {
-  "version": "3.9.27",
+  "version": "3.9.28",
   "released": "2026-12-15",
   "changelog": [
+    "Notifications sur le téléphone (application installée) ou l'ordinateur : bouton « Activer » dans Mon espace › Notifications et dans L'essentiel ; sans service payant, contenu chiffré",
+    "Membres : notification quand une réservation est confirmée, validée, annulée, mise en liste d'attente ou qu'une place se libère, rappel la veille, suivi de commande, photos publiées, réponse sur le forum, tombola gagnée, licence qui expire",
+    "Responsables : notification pour une réservation à valider (nouveau réglage, activé), commande, paiement, stock bas, inscription, message de contact, photos proposées, message WhatsApp et nouvel email de la boîte du club",
+    "WhatsApp : email « Me prévenir » à chaque nouveau message (une alerte par conversation toutes les 5 minutes au plus)",
     "Newsletter : chaque envoi porte l'en-tête de désabonnement (List-Unsubscribe, désabonnement en un clic) attendu par Gmail, iCloud et Outlook pour les envois en nombre",
     "Boîte mail : avertissement si un message part sans objet (cause fréquente d'arrivée dans les indésirables)",
     "Planning : places limitées par choix d'un critère (ex. 60 Pro et 60 Confirmé sur le même créneau) ; places restantes affichées dans le formulaire, « complet » par choix, liste d'attente respectée (un Pro remplace un Pro), compteurs dans les inscriptions et le PDF",

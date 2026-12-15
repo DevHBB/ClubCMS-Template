@@ -16,6 +16,9 @@ class Notify
         'admin_stock'    => '1',
         'admin_gallery'  => '1',
         'admin_contact'  => '1',
+        'admin_booking_pending' => '1', // réservation qui attend une validation
+        'admin_whatsapp' => '1',        // message WhatsApp reçu
+        'admin_mailbox'  => '1',        // nouvel email dans la boîte du club (notification sur l'appareil seulement)
         'member_welcome' => '1',
         'member_booking' => '1',
         'member_order'   => '1',
@@ -39,18 +42,27 @@ class Notify
         return array_values($out);
     }
 
-    /** Prévient les responsables si ce réglage est activé. $html est déjà échappé par l'appelant. */
-    /** Alerte du catalogue (texte modifiable dans Modèles d'emails) */
+    /** Partie de l'administration concernée (qui reçoit la notification sur son appareil) */
+    private const SECTIONS = ['admin_booking' => 'planning', 'admin_order' => 'shop', 'admin_paid' => 'shop', 'admin_stock' => 'shop',
+        'admin_register' => 'users', 'admin_contact' => 'contact', 'admin_gallery' => 'gallery', 'admin_whatsapp' => 'whatsapp'];
+
+    /** Alerte du catalogue (texte modifiable dans Modèles d'emails) : email aux adresses « Me prévenir » + notification sur les appareils des responsables */
     public static function mail(string $key, array $vars, ?string $link = null, array $skip = []): void
     {
-        if (!self::on($key) || !class_exists('Mails') || !Mails::has($key)) return;
+        if (!class_exists('Mails') || !Mails::has($key)) return;
+        // Réservation à valider : prévenue même si « à chaque réservation » est coupé
+        $pending = $key === 'admin_booking' && str_starts_with((string)($vars['state'] ?? ''), 'à valider');
+        if (!self::on($key) && !($pending && self::on('admin_booking_pending'))) return;
         [$subject, $html] = Mails::build($key, $vars);
-        self::admins($key, $subject, $html, $link, $skip);
+        if (class_exists('Push')) Push::toStaff(self::SECTIONS[$key] ?? 'dashboard', $pending ? 'À valider : ' . (string)($vars['slot_title'] ?? $subject) : $subject,
+            html_entity_decode(strip_tags(str_replace(['</p>', '<br>'], ' ', $html)), ENT_QUOTES, 'UTF-8'), $link ?: '/admin', $key);
+        self::admins($key, $subject, $html, $link, $skip, true);
     }
 
-    public static function admins(string $key, string $subject, string $html, ?string $link = null, array $skip = []): void
+    /** Prévient les responsables si ce réglage est activé. $html est déjà échappé par l'appelant. */
+    public static function admins(string $key, string $subject, string $html, ?string $link = null, array $skip = [], bool $checked = false): void
     {
-        if (!self::on($key)) return;
+        if (!$checked && !self::on($key)) return;
         $skip = array_map('strtolower', $skip);
         $to = array_values(array_filter(self::recipients(), fn($e) => !in_array($e, $skip, true)));
         if (!$to) return;

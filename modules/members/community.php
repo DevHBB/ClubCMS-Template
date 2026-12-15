@@ -8,10 +8,25 @@ $cfg404 = function () { http_response_code(404); include CC_ROOT . '/templates/4
 
 // ── Notifications ────────────────────────────────────────────
 if ($action === 'notifications') {
+    // Notifications sur l'appareil : abonnement / désabonnement (appelé par le bouton)
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['push_sub']) || isset($_POST['push_unsub']))) {
+        $r = ['ok' => false];
+        try {
+            if (isset($_POST['push_unsub'])) { Push::unsubscribe($me, (string)$_POST['push_unsub']); $r['ok'] = true; }
+            else {
+                $s = json_decode((string)$_POST['push_sub'], true) ?: [];
+                $r['ok'] = Push::subscribe($me, (string)($s['endpoint'] ?? ''), (string)($s['keys']['p256dh'] ?? ''), (string)($s['keys']['auth'] ?? ''), (string)($_SERVER['HTTP_USER_AGENT'] ?? ''));
+                if ($r['ok'] && !empty($_POST['push_test'])) Push::toUser($me, (string)Config::get('club_name', 'Le club'), 'Les notifications sont activées sur cet appareil.', '/membre/notifications', 'test');
+                if (!$r['ok']) $r['error'] = "Ce service de notification n'est pas accepté.";
+            }
+        } catch (Throwable $e) { $r['error'] = 'Erreur, réessayez.'; }
+        Helpers::json($r);
+    }
     $notifs = Community::notifications($me);
     Community::markNotificationsRead($me);
     ob_start(); ?>
 <h2 class="page-heading">Notifications</h2>
+<?=Push::widget(Perm::anyAccess() ? 'admin' : 'member')?>
 <?php if (!$notifs): ?>
 <div class="cm-empty"><span><?=Theme::icon('bell', 30)?></span><p>Rien de nouveau pour l'instant.</p><small>Vous verrez ici le suivi de vos commandes et les nouvelles du club.</small></div>
 <?php else: ?>

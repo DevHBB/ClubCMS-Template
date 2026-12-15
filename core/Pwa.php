@@ -82,6 +82,23 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('cc-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
+// Notifications (envoyées par le site : réservation validée, commande, message…)
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { d = { title: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Nouvelle notification', {
+    body: d.body || '', icon: d.icon || PRECACHE[1], badge: d.icon || PRECACHE[1], tag: d.tag || undefined, renotify: !!d.tag, data: { url: d.url || './' }
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || './', self.location.href).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) if (c.url === url && 'focus' in c) return c.focus();
+    for (const c of list) if ('navigate' in c && 'focus' in c) return c.navigate(url).then(w => (w || c).focus());
+    return self.clients.openWindow(url);
+  }));
+});
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;

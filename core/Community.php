@@ -370,6 +370,8 @@ class Community
         if ($uid <= 0) return;
         try { Database::run("INSERT INTO cc_notifications (user_id, type, title, url) VALUES (?,?,?,?)", [$uid, mb_substr($type, 0, 30), mb_substr($title, 0, 255), mb_substr($url, 0, 255) ?: null]); }
         catch (Throwable $e) {}
+        // Même chose en notification sur ses appareils (s'il l'a activée)
+        if (class_exists('Push')) Push::toUser($uid, (string)Config::get('club_name', ''), $title, $url ?: '/membre/notifications', $type);
     }
 
     /** Suivi d'une commande (appelé à chaque changement d'état) */

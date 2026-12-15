@@ -41,8 +41,13 @@ class WhatsApp
                 $media = in_array($type, ['image', 'video', 'document', 'audio', 'sticker'], true) ? (string)($m[$type]['id'] ?? '') : '';
                 $mime = $media ? (string)($m[$type]['mime_type'] ?? '') : '';
                 try {
-                    Database::run("INSERT IGNORE INTO cc_wa_messages (wamid, wa_id, name, direction, type, text, media_id, media_mime, created_at) VALUES (?,?,?,'in',?,?,?,?,FROM_UNIXTIME(?))",
+                    $new = Database::run("INSERT IGNORE INTO cc_wa_messages (wamid, wa_id, name, direction, type, text, media_id, media_mime, created_at) VALUES (?,?,?,'in',?,?,?,?,FROM_UNIXTIME(?))",
                         [mb_substr((string)($m['id'] ?? ''), 0, 120), $from, $names[$from] ?? '', $type, mb_substr($text, 0, 4000), $media ?: null, mb_substr($mime, 0, 80) ?: null, (int)($m['timestamp'] ?? time())]);
+                    // Prévenir les responsables (email « Me prévenir » + notification sur leurs appareils) ; pas deux fois si Meta renvoie le même message
+                    // (une alerte par conversation toutes les 5 minutes au plus : pas une par message d'une même discussion)
+                    $recent = $new ? (int)Database::scalar("SELECT COUNT(*) FROM cc_wa_messages WHERE wa_id=? AND direction='in' AND created_at > NOW() - INTERVAL 5 MINUTE", [$from]) : 0;
+                    if ($new && $recent <= 1 && class_exists('Notify')) Notify::mail('admin_whatsapp', ['name' => (string)($names[$from] ?? '') ?: '+' . $from, 'phone' => '+' . $from,
+                        'message' => $text !== '' ? $text : ['image' => 'Photo', 'video' => 'Vidéo', 'audio' => 'Message vocal', 'document' => 'Document', 'sticker' => 'Autocollant'][$type] ?? 'Message'], '/admin/whatsapp');
                 } catch (Throwable $e) { error_log('WhatsApp : ' . $e->getMessage()); }
             }
             foreach ($v['statuses'] ?? [] as $s) {

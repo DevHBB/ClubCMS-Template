@@ -58,6 +58,8 @@ class Scheduler
         try { if (class_exists('News') && News::importOn()) { $n = News::sync(); if ($n) $log[] = 'News importées : ' . $n; } } catch (Throwable $e) { error_log('News auto : ' . $e->getMessage()); }
         // Boutique : paiements en ligne abandonnés -> commande annulée, articles remis en vente
         try { if (class_exists('Shop')) { $x = Shop::expirePending(); if ($x) $log[] = 'Commandes non payées annulées : ' . $x; } } catch (Throwable $e) { error_log('Boutique auto : ' . $e->getMessage()); }
+        // Boîte mail du club : compteur des non lus + notification des nouveaux emails
+        try { if (class_exists('Mailbox') && Mailbox::accounts()) Mailbox::refreshUnread(); } catch (Throwable $e) { error_log('Boîte mail auto : ' . $e->getMessage()); }
         try { Config::set('sched_last_run', date('Y-m-d H:i:s'), 'system'); } catch (Throwable $e) {}
         return $log;
     }
