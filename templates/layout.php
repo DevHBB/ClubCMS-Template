@@ -376,10 +376,12 @@ $gf = urlencode($fh).':wght@400;700&family='.urlencode($fb).':wght@400;500;600;7
         <?php endif; endforeach; ?>
       </div>
       <div>
+      <style>.footer-mention a{color:inherit;text-decoration:underline;text-underline-offset:2px}.footer-mention a:hover{opacity:.8}</style>
       <?php
       $footerMention = Config::get('footer_mention','');
       if($footerMention) {
-          echo Helpers::e($footerMention);
+          // HTML simple autorisé (liens, gras, italique, retour à la ligne), nettoyé contre le code malveillant
+          echo '<span class="footer-mention">' . Security::cleanHtml(strip_tags(str_replace('{annee}', date('Y'), $footerMention), '<a><strong><b><em><i><br><span><u>')) . '</span>';
       } else {
           echo '© '.date('Y').' '.Helpers::e(Config::get('club_name','ClubCMS')).' — Propulsé par <strong>ClubCMS</strong>';
       }

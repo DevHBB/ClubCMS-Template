@@ -229,8 +229,9 @@ if ($section === 'config') {
       </div>
       <div class="fg">
         <label>Mention pied de page</label>
-        <input type="text" name="footer_mention" class="input-std" value="<?=Helpers::e(Config::get('footer_mention',''))?>" placeholder="© 2025 Mon Club — Tous droits réservés">
-        <small style="color:#64748b;font-size:.78rem">Laissez vide pour le texte automatique. Exemples : "© 2025 MonClub — Site propulsé par Valentin" ou "Tous droits réservés — MonClub"</small>
+        <textarea name="footer_mention" class="input-std" rows="3" style="font-family:ui-monospace,Menlo,monospace;font-size:.85rem" placeholder="© {annee} Mon Club — Site réalisé par &lt;a href=&quot;https://exemple.fr&quot;&gt;Valentin&lt;/a&gt;"><?=Helpers::e(Config::get('footer_mention',''))?></textarea>
+        <small style="color:#64748b;font-size:.78rem;line-height:1.5;display:block">Laissez vide pour le texte automatique (« © <?=date('Y')?> <?=Helpers::e(Config::get('club_name','ClubCMS'))?> — Propulsé par ClubCMS »).<br>
+        HTML accepté : liens <code>&lt;a href="https://..."&gt;texte&lt;/a&gt;</code>, gras <code>&lt;strong&gt;</code>, italique <code>&lt;em&gt;</code>, retour à la ligne <code>&lt;br&gt;</code>. <code>{annee}</code> affiche l'année en cours.</small>
       </div>
       <div class="fg"><label style="display:flex;align-items:center;gap:.5rem;text-transform:none"><input type="checkbox" name="translation_enabled" value="1" <?=Config::get('translation_enabled')?'checked':''?>> Activer le bouton de traduction sur le site (Google Translate, gratuit)</label></div>
       <div class="fg"><label style="display:flex;align-items:center;gap:.5rem;text-transform:none"><input type="checkbox" name="pwa_enabled" value="1" <?=Config::get('pwa_enabled','1')==='1'?'checked':''?>> Application installable : les visiteurs peuvent ajouter le site sur l'écran d'accueil de leur téléphone, comme une appli</label></div>

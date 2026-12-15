@@ -1,7 +1,8 @@
 {
-  "version": "3.9.8",
-  "released": "2026-12-14",
+  "version": "3.9.9",
+  "released": "2026-12-15",
   "changelog": [
+    "Pied de page : la mention (Paramètres > Général) accepte du HTML simple (liens, gras, italique, retour à la ligne) et {annee} pour l'année en cours ; le code dangereux est retiré automatiquement",
     "Contact : champs prénom et téléphone facultatifs dans le formulaire (le téléphone peut être masqué dans Contact > Page contact) ; prénom, nom et téléphone cliquable dans les messages reçus et dans l'email de notification",
     "Contact : le panel indique quel admin a répondu à un message (« Répondu par … »), sans que ce nom apparaisse dans l'email envoyé",
     "Contact : sur téléphone, formulaire et coordonnées l'un sous l'autre en pleine largeur (le formulaire était écrasé)",
