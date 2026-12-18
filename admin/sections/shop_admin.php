@@ -225,6 +225,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['give_item'])) {
              mb_substr(Helpers::sanitize($_POST['gift_note'] ?? ''), 0, 300) ?: 'Offert par le club']);
         Shop::takeStock((int)$gp['id'], $gq);
         Shop::moveStocks((int)$gp['id'], $gv, -$gq);
+        Shop::logStatus((int)$gid, null, $done ? 'shipped' : 'paid', 'Article offert');
         if (class_exists('Community')) Community::notify((int)$gu['id'], 'order', 'Le club vous offre : ' . $gp['name'] . ($gv !== '' ? ' (' . str_replace(' | ', ', ', $gv) . ')' : '') . '.', '/membre/commandes');
         adminFlash('success', $gp['name'] . ' offert à ' . trim($gu['firstname'] . ' ' . $gu['lastname']) . ' (commande #' . $gid . ').');
     }
@@ -265,6 +266,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_tracking'])) {
         Database::run("UPDATE cc_shop_orders SET shipping_address=? WHERE id=?", [json_encode($ad, JSON_UNESCAPED_UNICODE), $oid]);
         if (!empty($_POST['mark_shipped']) && $ad['tracking'] !== '' && in_array($oo['status'], ['pending','paid'], true)) {
             Database::run("UPDATE cc_shop_orders SET status='shipped' WHERE id=?", [$oid]);
+            Shop::logStatus($oid, (string)$oo['status'], 'shipped', 'Colis : ' . Shop::CARRIERS[$ad['carrier']] . ' ' . $ad['tracking']);
             if (class_exists('Community')) Community::orderStatus($oid, 'shipped');
             if ($oo['email'] && (!class_exists('Notify') || Notify::on('member_order'))) {
                 $url = Shop::trackingUrl($ad['carrier'], $ad['tracking']);
@@ -313,6 +315,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_order_status']
     if ($oid && $s) {
         $prevS = (string)Database::scalar("SELECT status FROM cc_shop_orders WHERE id=?", [$oid]);
         Database::run("UPDATE cc_shop_orders SET status=? WHERE id=?",[$s,$oid]);
+        if ($prevS !== $s) Shop::logStatus($oid, $prevS, $s);
         $live = ['pending','paid','shipped'];
         if (in_array($prevS, $live, true) && !in_array($s, $live, true)) {
             Shop::restock(Database::one("SELECT * FROM cc_shop_orders WHERE id=?", [$oid]) ?: []);
@@ -451,6 +454,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['refund_order']) && Au
     // ── Mettre à jour le statut ───────────────────────────────
     $newStatus = $refundResult['status'] === 'paypal_ok' ? 'refunded' : 'cancelled';
     Database::run("UPDATE cc_shop_orders SET status=? WHERE id=?", [$newStatus, $oid]);
+    Shop::logStatus($oid, (string)$order['status'], $newStatus, $refundResult['status'] === 'paypal_ok' ? 'Remboursement ' . ($refundResult['provider'] ?? 'PayPal') . ' automatique' : ($wasPaid ? 'Remboursement à faire à la main' : ''));
     if (class_exists('Community')) Community::orderStatus($oid, $newStatus);
 
     // ── Envoyer l'email au client ─────────────────────────────
@@ -849,6 +853,7 @@ $cnt = []; foreach (Database::all("SELECT status, COUNT(*) n FROM cc_shop_orders
 $ordWhere = match ($stF) { 'all' => '', 'todo' => " WHERE o.status IN ('pending','paid')", default => " WHERE o.status=?" };
 $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders o LEFT JOIN cc_users u ON o.user_id=u.id"
     . $ordWhere . " ORDER BY o.created_at DESC LIMIT 200", in_array($stF, ['all','todo'], true) ? [] : [$stF]);
+$hist = Shop::history(array_column($orders, 'id')); // qui a changé quoi, et quand
 ?>
 <div class="ac">
   <div class="ac-header" style="flex-wrap:wrap;gap:.6rem">
@@ -949,6 +954,7 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
           <?php endif; ?></td>
         <td>
           <span class="sh-st sh-st-<?=$o['status']?>"><?=Shop::statusLabel($o['status'], $dlv)?></span>
+          <?php if (!empty($hist[(int)$o['id']])): $lh = $hist[(int)$o['id']][0]; ?><div class="sh-who"><?=Helpers::e(Shop::logLine($lh))?></div><?php endif; ?>
           <?php $next = $o['status'] === 'pending' ? ['paid', 'Paiement reçu'] : ($o['status'] === 'paid' ? ['shipped', $dlv === 'shipping' ? 'Expédiée' : 'Remise au client'] : null); ?>
           <?php if ($next): ?>
           <form method="post" class="sh-next"><?=Auth::csrfField()?><input type="hidden" name="order_id" value="<?=(int)$o['id']?>"><input type="hidden" name="back_status" value="<?=$stF?>"><input type="hidden" name="new_status" value="<?=$next[0]?>">
@@ -981,6 +987,13 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
               <?php if (!empty($o['notes'])): ?><div><strong>Message :</strong> <?=nl2br(Helpers::e($o['notes']))?></div><?php endif; ?>
               <?php if (!empty($addr['promo'])): ?><div><strong>Code promo :</strong> <?=Helpers::e($addr['promo'])?> (-<?=Helpers::price((float)($addr['discount'] ?? 0))?>)</div><?php endif; ?>
             </div>
+            <?php if (!empty($hist[(int)$o['id']])): ?>
+            <div class="sh-hist"><strong>Historique</strong>
+              <?php foreach ($hist[(int)$o['id']] as $h): ?>
+              <div><b><?=Helpers::e(Shop::statusLabel((string)$h['to_status'], $dlv))?></b> <?=Helpers::e(Shop::logLine($h))?><?php if ($h['detail']): ?><small><?=Helpers::e($h['detail'])?></small><?php endif; ?></div>
+              <?php endforeach; ?>
+            </div>
+            <?php endif; ?>
             <?php if ($dlv === 'shipping' && !in_array($o['status'], ['cancelled','refunded'], true)): ?>
             <form method="post" class="sh-track">
               <?=Auth::csrfField()?><input type="hidden" name="order_id" value="<?=(int)$o['id']?>">
@@ -1150,6 +1163,9 @@ $orders = Database::all("SELECT o.*, u.firstname, u.lastname FROM cc_shop_orders
 .sh-li{display:flex;justify-content:space-between;gap:.75rem;padding:.2rem 0}
 .sh-li small{display:block;color:#64748b}
 .sh-meta{border-top:1px solid #e2e8f0;margin-top:.35rem;padding-top:.35rem;display:grid;gap:.2rem;color:#334155}
+.sh-who{font-size:.7rem;color:#64748b;margin-top:.2rem;line-height:1.35;max-width:190px}
+.sh-hist{border-top:1px solid #e2e8f0;margin-top:.45rem;padding-top:.45rem;display:grid;gap:.3rem;font-size:.78rem;color:#334155}
+.sh-hist>div{padding-left:.6rem;border-left:2px solid #e2e8f0}.sh-hist small{display:block;color:#94a3b8}
 .sh-img{position:relative;display:inline-flex;flex-direction:column;align-items:center;gap:.15rem;font-size:.68rem;color:#64748b;cursor:pointer;text-transform:none}
 .sh-img img{height:52px;width:52px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0}
 .sh-img input{position:absolute;top:2px;right:2px;width:15px;height:15px}

@@ -256,6 +256,7 @@ class Shop
             try { if (class_exists('Payments') && Payments::verify((int)$o['id'])) continue; } catch (Throwable $e) { continue; } // payé finalement
             if (!Database::run("UPDATE cc_shop_orders SET status='cancelled' WHERE id=? AND status='pending'", [(int)$o['id']])) continue;
             self::restock($o);
+            self::logStatus((int)$o['id'], 'pending', 'cancelled', 'Paiement en ligne non finalisé dans le délai', 0);
             $n++;
             if (class_exists('Community')) Community::orderStatus((int)$o['id'], 'cancelled');
             $ad = json_decode($o['shipping_address'] ?? '{}', true) ?: [];
@@ -392,6 +393,53 @@ class Shop
                 self::moveStocks((int)$it['product_id'], (string)($it['variant'] ?? ''), (int)$it['qty']);
             }
         }
+    }
+
+    // ── Historique d'une commande : qui a changé quoi, et quand ──
+    public static function ensureLog(): void
+    {
+        static $done = false;
+        if ($done) return;
+        $done = true;
+        try { Database::run("CREATE TABLE IF NOT EXISTS cc_shop_order_log (
+            id INT AUTO_INCREMENT PRIMARY KEY, order_id INT NOT NULL, user_id INT DEFAULT NULL,
+            from_status VARCHAR(20) DEFAULT NULL, to_status VARCHAR(20) NOT NULL, detail VARCHAR(255) DEFAULT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP, KEY order_id (order_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"); } catch (Throwable $e) {}
+    }
+
+    /**
+     * Note un changement de statut (la personne connectée, ou « automatique » : paiement en ligne, délai dépassé)
+     * et met la facture à jour (payée, annulée).
+     */
+    public static function logStatus(int $oid, ?string $from, string $to, string $detail = '', ?int $by = null): void
+    {
+        self::ensureLog();
+        if ($by === null) $by = class_exists('Auth') && Auth::check() ? (int)Auth::id() : 0;
+        try { Database::run("INSERT INTO cc_shop_order_log (order_id, user_id, from_status, to_status, detail, created_at) VALUES (?,?,?,?,?,NOW())", [$oid, $by ?: null, $from, $to, mb_substr($detail, 0, 255) ?: null]); } catch (Throwable $e) {}
+        if (class_exists('Invoice')) Invoice::syncStatus($oid, $to);
+    }
+
+    /** Historique : [order_id => [lignes du plus récent au plus ancien]] */
+    public static function history(array $oids): array
+    {
+        $oids = array_values(array_filter(array_map('intval', $oids)));
+        if (!$oids) return [];
+        self::ensureLog();
+        $out = [];
+        try {
+            foreach (Database::all("SELECT l.*, u.firstname, u.lastname FROM cc_shop_order_log l LEFT JOIN cc_users u ON u.id=l.user_id
+                                    WHERE l.order_id IN (" . implode(',', $oids) . ") ORDER BY l.created_at DESC, l.id DESC") as $r) $out[(int)$r['order_id']][] = $r;
+        } catch (Throwable $e) {}
+        return $out;
+    }
+
+    /** « par Valentin Aguilera, le 15/12/2026 à 20h31 » */
+    public static function logLine(array $r): string
+    {
+        $who = trim(($r['firstname'] ?? '') . ' ' . ($r['lastname'] ?? ''));
+        $t = strtotime($r['created_at']);
+        return ($who !== '' ? 'par ' . $who : ($r['user_id'] ? 'par un compte supprimé' : 'automatiquement')) . ', le ' . date('d/m/Y', $t) . ' à ' . date('H\hi', $t);
     }
 
     public static function statusLabel(string $s, string $delivery = ''): string

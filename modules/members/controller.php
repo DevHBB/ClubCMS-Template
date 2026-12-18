@@ -16,9 +16,24 @@ if (!$user) {
 // ── Facture d'une de mes commandes (PDF) ──────────────────────
 if (isset($_GET['facture'])) {
     $invId = (int)Database::scalar("SELECT i.id FROM cc_invoices i JOIN cc_shop_orders o ON o.id=i.order_id WHERE i.order_id=? AND o.user_id=?", [(int)$_GET['facture'], Auth::id()]);
+    if (!$invId) {
+        // Commande sans facture (ancienne commande, ou facture pas encore créée) : on la crée
+        $own = (int)Database::scalar("SELECT id FROM cc_shop_orders WHERE id=? AND user_id=?", [(int)$_GET['facture'], Auth::id()]);
+        $invId = $own ? (int)Invoice::createForOrder($own) : 0;
+    }
     if (!$invId) { http_response_code(404); exit('Facture introuvable'); }
-    while (ob_get_level()) ob_end_clean();
-    Invoice::generatePdf($invId, 'D');
+    try {
+        Invoice::generatePdf($invId, 'D');
+    } catch (Throwable $e) {
+        error_log('Facture ' . $invId . ' : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+        while (ob_get_level()) ob_end_clean();
+        http_response_code(500);
+        header('Content-Type: text/html; charset=UTF-8');
+        echo '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div style="font-family:system-ui,sans-serif;max-width:520px;margin:12vh auto;padding:0 20px;color:#0f172a">'
+            . '<h1 style="font-size:1.3rem">La facture n\'a pas pu être créée</h1><p style="color:#475569">Réessayez dans un instant. Si le problème continue, contactez le club.</p>'
+            . (Perm::anyAccess() ? '<p style="background:#fef2f2;color:#991b1b;padding:10px 12px;border-radius:8px;font-size:.85rem">Détail pour les responsables : ' . htmlspecialchars($e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')') . '</p>' : '')
+            . '<p><a href="' . htmlspecialchars(u('/membre/commandes')) . '">Retour à mes commandes</a></p></div>';
+    }
     exit;
 }
 // ── Export RGPD ───────────────────────────────────────────────

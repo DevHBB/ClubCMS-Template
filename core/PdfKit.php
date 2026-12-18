@@ -118,7 +118,7 @@ final class PdfKit
     }
 
     /** Envoie le PDF au navigateur (téléchargement) et s'arrête */
-    public static function download(FPDF $pdf, string $name): never
+    public static function download(FPDF $pdf, string $name): void
     {
         while (ob_get_level()) ob_end_clean();
         $name = preg_replace('/[^\w.\-]+/', '-', $name);

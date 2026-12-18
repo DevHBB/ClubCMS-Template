@@ -96,6 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($subact === 'save' || isset($_POST
     if (!filter_var($fields['email'], FILTER_VALIDATE_EMAIL)) { adminFlash('error', 'Adresse email invalide.'); Helpers::redirect(u('/admin/users/edit/'.$uid)); }
     if (Database::scalar("SELECT COUNT(*) FROM cc_users WHERE email=? AND id<>?", [$fields['email'], $uid])) { adminFlash('error', 'Cette adresse email est déjà utilisée.'); Helpers::redirect(u('/admin/users/edit/'.$uid)); }
     if (isset($fields['password']) || isset($fields['twofa_enabled'])) Auth::forgetDevices($uid);
+    if (isset($fields['password'])) Auth::forgetRemembered($uid);
     $sets = implode(', ', array_map(fn($k) => "`$k`=?", array_keys($fields)));
     Database::run("UPDATE cc_users SET $sets, updated_at=NOW() WHERE id=?", [...array_values($fields), $uid]);
     Auth::onStatusChange($uid, (string)$oldUser['status'], (string)$fields['status']);

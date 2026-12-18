@@ -31,6 +31,7 @@ class Perm
             'videos'    => ['Vidéos', 'Vidéos du site'],
             'gallery'   => ['Galerie', 'Albums, photos, photos proposées par les membres'],
             'tombola'   => ['Tombola', 'Tombolas et tirages'],
+            'polls'     => ['Sondages', 'Créer des sondages et voir les résultats'],
         ],
         'Communication' => [
             'social'    => ['Réseaux sociaux', 'Publier, commentaires, messages Facebook / Instagram'],
@@ -76,6 +77,11 @@ class Perm
     public static function matrix(): array
     {
         $saved = json_decode((string)Config::get('role_perms', ''), true);
+        // Nouvelle partie (sondages) : donnée une fois aux administrateurs quand les accès ont déjà été réglés
+        if (is_array($saved) && isset($saved['admin']) && is_array($saved['admin']) && Config::get('perm_polls_init', '') !== '1') {
+            if (!in_array('polls', $saved['admin'], true)) { $saved['admin'][] = 'polls'; Config::set('role_perms', json_encode($saved), 'security'); }
+            Config::set('perm_polls_init', '1', 'security');
+        }
         $out = self::defaults();
         if (is_array($saved)) foreach (self::ROLES as $r => $_) if (isset($saved[$r]) && is_array($saved[$r])) $out[$r] = array_values(array_intersect($saved[$r], self::keys()));
         return $out;
@@ -121,7 +127,7 @@ class Perm
         $section = self::ALIAS[$section] ?? $section;
         if (in_array($section, self::SUPER_ONLY, true)) return false;
         $mine = self::mine();
-        if ($section === 'dashboard' || $section === 'rteupload') return (bool)$mine; // tableau de bord / envoi d'images de l'éditeur : dès qu'on a un accès
+        if ($section === 'dashboard' || $section === 'rteupload' || $section === 'notifications') return (bool)$mine; // tableau de bord / envoi d'images de l'éditeur : dès qu'on a un accès
         if ($section === 'benevole' && Auth::role() === 'coach' && Auth::canAccessBenevole()) return true; // accès donné dans la page Bénévoles
         return in_array($section, $mine, true);
     }

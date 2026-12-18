@@ -228,6 +228,7 @@ document.addEventListener('change', function (e) {
     }).catch(function () { msg.textContent = 'Envoi impossible'; f.value = ''; });
 });
 
+window.beOptsPolls = <?php try { Poll::ensure(); echo json_encode(Database::all("SELECT id, title, status FROM cc_polls ORDER BY id DESC LIMIT 200"), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); } catch (Throwable $e) { echo '[]'; } ?>;
 var beTemplates = {
 
   paragraph: function(p) {
@@ -354,6 +355,13 @@ var beTemplates = {
   team: function(p) {
     return '<div class="be-field"><label class="be-label">Titre</label><input type="text" name="' + p + '[title]" class="be-input" value="Notre equipe"></div>'
       + '<div class="be-field"><label class="be-label">Introduction</label><textarea name="' + p + '[content]" class="be-textarea" style="min-height:80px"></textarea></div>';
+  },
+
+  poll: function(p) {
+    var o='<option value="">— Choisir —</option>';
+    (window.beOptsPolls||[]).forEach(function(x){ o+='<option value="'+x.id+'">'+String(x.title).replace(/&/g,'&amp;').replace(/</g,'&lt;')+(x.status!=='published'?' (brouillon)':'')+'</option>'; });
+    return '<div class="be-field"><label class="be-label">Sondage</label><select name="' + p + '[poll_id]" class="be-select">'+o+'</select>'
+      + '<small style="color:#64748b;font-size:.75rem">Les sondages se créent dans Modules › Sondages. Un brouillon ne s\'affiche pas sur le site.</small></div>';
   },
 
   newsletter_form: function(p) {

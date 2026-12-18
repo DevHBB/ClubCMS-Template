@@ -583,7 +583,9 @@ class Meta
         // nouveau message ou commentaire : le compteur de l'admin sera actualisé à la prochaine page
         $c = json_decode((string)Config::get('meta_unread_cache', ''), true) ?: [];
         $c['t'] = 0; Config::set('meta_unread_cache', json_encode($c), 'social');
+        $net = ($j['object'] ?? '') === 'instagram' ? 'Instagram' : 'Messenger';
         foreach ($j['entry'] ?? [] as $entry) {
+            if (class_exists('Push')) self::pushEntry($entry, $net);
             if (!empty($entry['changes']) && class_exists('News') && News::importOn()) { try { News::sync(); } catch (Throwable $e) {} }
             foreach ($autoOn ? ($entry['messaging'] ?? []) : [] as $ev) {
                 $from = (string)($ev['sender']['id'] ?? '');
@@ -594,6 +596,33 @@ class Meta
             }
         }
         exit;
+    }
+
+    /** Notifications aux responsables : message reçu (une alerte par personne toutes les 5 minutes au plus), nouveau commentaire */
+    private static function pushEntry(array $entry, string $net): void
+    {
+        try {
+            $seen = json_decode((string)Config::get('meta_push_seen', '{}'), true) ?: [];
+            foreach ($entry['messaging'] ?? [] as $ev) {
+                $from = (string)($ev['sender']['id'] ?? '');
+                if ($from === '' || empty($ev['message']) || !empty($ev['message']['is_echo']) || $from === self::pageId() || $from === self::igId()) continue;
+                $k = substr(hash('sha256', $net . $from), 0, 16);
+                if (($seen[$k] ?? 0) > time() - 300) continue;
+                $seen[$k] = time();
+                $text = (string)($ev['message']['text'] ?? '');
+                Push::toStaff('social', 'Nouveau message ' . $net, $text !== '' ? $text : 'Photo ou pièce jointe', '/admin/social?tab=messages', 'social-' . $k);
+            }
+            foreach ($entry['changes'] ?? [] as $ch) {
+                $v = $ch['value'] ?? [];
+                $isComment = ($v['item'] ?? '') === 'comment' && ($v['verb'] ?? '') === 'add' || ($ch['field'] ?? '') === 'comments';
+                if (!$isComment) continue;
+                $who = (string)($v['from']['name'] ?? $v['from']['username'] ?? '');
+                if (($v['from']['id'] ?? '') === self::pageId() || ($v['from']['id'] ?? '') === self::igId()) continue;
+                Push::toStaff('comments', 'Commentaire ' . ($ch['field'] === 'comments' ? 'Instagram' : 'Facebook') . ($who !== '' ? ' de ' . $who : ''), (string)($v['message'] ?? $v['text'] ?? ''), '/admin/social?tab=publications', 'comments');
+            }
+            $seen = array_filter($seen, fn($t) => $t > time() - 3600);
+            Config::set('meta_push_seen', json_encode($seen), 'social');
+        } catch (Throwable $e) {}
     }
 
     /** Règles : mots-clés d'abord, sinon message d'accueil (une fois par jour et par personne) */

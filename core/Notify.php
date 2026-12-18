@@ -18,7 +18,6 @@ class Notify
         'admin_contact'  => '1',
         'admin_booking_pending' => '1', // réservation qui attend une validation
         'admin_whatsapp' => '1',        // message WhatsApp reçu
-        'admin_mailbox'  => '1',        // nouvel email dans la boîte du club (notification sur l'appareil seulement)
         'member_welcome' => '1',
         'member_booking' => '1',
         'member_order'   => '1',
@@ -42,9 +41,9 @@ class Notify
         return array_values($out);
     }
 
-    /** Partie de l'administration concernée (qui reçoit la notification sur son appareil) */
-    private const SECTIONS = ['admin_booking' => 'planning', 'admin_order' => 'shop', 'admin_paid' => 'shop', 'admin_stock' => 'shop',
-        'admin_register' => 'users', 'admin_contact' => 'contact', 'admin_gallery' => 'gallery', 'admin_whatsapp' => 'whatsapp'];
+    /** Type de notification sur l'appareil (chaque responsable choisit les siens : Administration › Mes notifications) */
+    private const PUSH = ['admin_booking' => 'booking', 'admin_order' => 'order', 'admin_paid' => 'paid', 'admin_stock' => 'stock',
+        'admin_register' => 'register', 'admin_contact' => 'contact', 'admin_gallery' => 'gallery', 'admin_whatsapp' => 'whatsapp'];
 
     /** Alerte du catalogue (texte modifiable dans Modèles d'emails) : email aux adresses « Me prévenir » + notification sur les appareils des responsables */
     public static function mail(string $key, array $vars, ?string $link = null, array $skip = []): void
@@ -52,11 +51,15 @@ class Notify
         if (!class_exists('Mails') || !Mails::has($key)) return;
         // Réservation à valider : prévenue même si « à chaque réservation » est coupé
         $pending = $key === 'admin_booking' && str_starts_with((string)($vars['state'] ?? ''), 'à valider');
-        if (!self::on($key) && !($pending && self::on('admin_booking_pending'))) return;
+        $email = self::on($key) || ($pending && self::on('admin_booking_pending'));
         [$subject, $html] = Mails::build($key, $vars);
-        if (class_exists('Push')) Push::toStaff(self::SECTIONS[$key] ?? 'dashboard', $pending ? 'À valider : ' . (string)($vars['slot_title'] ?? $subject) : $subject,
-            html_entity_decode(strip_tags(str_replace(['</p>', '<br>'], ' ', $html)), ENT_QUOTES, 'UTF-8'), $link ?: '/admin', $key);
-        self::admins($key, $subject, $html, $link, $skip, true);
+        // Notification sur l'appareil : selon les choix personnels de chaque responsable (indépendant des emails)
+        if (class_exists('Push')) {
+            $text = html_entity_decode(strip_tags(str_replace(['</p>', '<br>'], ' ', $html)), ENT_QUOTES, 'UTF-8');
+            if ($pending) Push::toStaff('booking_pending', 'À valider : ' . (string)($vars['slot_title'] ?? $subject), $text, $link ?: '/admin/planning', 'booking_pending');
+            if (isset(self::PUSH[$key])) Push::toStaff(self::PUSH[$key], $subject, $text, $link ?: '/admin');
+        }
+        if ($email) self::admins($key, $subject, $html, $link, $skip, true);
     }
 
     /** Prévient les responsables si ce réglage est activé. $html est déjà échappé par l'appelant. */

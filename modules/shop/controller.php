@@ -175,6 +175,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'commande') {
         [Auth::id(), 'pending', $method, $total,
          json_encode($items, JSON_UNESCAPED_UNICODE), json_encode($address, JSON_UNESCAPED_UNICODE), $note !== '' ? $note : null]
     );
+    Shop::logStatus((int)$orderId, null, 'pending', 'Commande passée sur le site');
 
     if ($promo) Database::run("UPDATE cc_shop_promos SET used = used + 1 WHERE code=?", [$promo['code']]);
     unset($_SESSION['shop_promo']);

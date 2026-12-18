@@ -265,11 +265,12 @@ $admMenu = [
     ['benevole', '/admin/benevole', 'hands', 'Bénévoles', Auth::isAdmin() || Auth::canAccessBenevole()],
     ['forum', '/admin/forum', 'chat', 'Forum', Auth::isAdmin()],
     ['shop', '/admin/shop', 'cart', 'Boutique', Auth::isAdmin()],
-    ['invoices', '/admin/invoices', 'receipt', 'Factures', Auth::isAdmin()],
+    ['invoices', '/admin/invoices', 'receipt', 'Facturation', Auth::isAdmin()],
     ['results', '/admin/results', 'trophy', 'Résultats', Auth::isAdmin()],
     ['videos', '/admin/videos', 'video', 'Vidéos', Auth::isAdmin()],
     ['gallery', '/admin/gallery', 'image', 'Galerie', Auth::isAdmin()],
     ['tombola', '/admin/tombola', 'ticket', 'Tombola', Auth::isAdmin()],
+    ['polls', '/admin/polls', 'chart', 'Sondages', Auth::isAdmin()],
   ]],
   ['Communication', Auth::isAdmin(), [
     ['social', '/admin/social', 'share', 'Réseaux sociaux', true],
@@ -345,6 +346,7 @@ $admLogo = Theme::navLogoUrl();
     </button>
     <span class="admin-topbar-left"><?=Helpers::e(Theme::removeEmoji($pageTitle ?? 'Admin'))?></span>
     <div class="admin-topbar-right">
+      <a class="adm-top-btn adm-top-bell<?=($section ?? '') === 'notifications' ? ' on' : ''?>" href="<?=u('/admin/notifications')?>" aria-label="Mes notifications"><?=Theme::icon('bell', 16)?><span>Notifications</span></a>
       <a class="adm-top-btn" href="<?=u('/')?>" target="_blank" rel="noopener"><?=Theme::icon('eye', 16)?><span>Voir le site</span></a>
       <span class="adm-av adm-av-sm"><?=Helpers::avatar($au)?></span>
     </div>
@@ -452,4 +454,6 @@ fetch(<?=json_encode(u('/admin/social?unread=1'))?>,{credentials:'same-origin'})
   });
 })();
 </script>
+<?=class_exists('Push') ? Push::boot(($section ?? '') !== 'notifications') : ''?>
+<style>.adm-top-bell.on{border-color:var(--accent,var(--color-primary));color:var(--accent,var(--color-primary))!important}@media (max-width:700px){.adm-top-btn span{display:none}.adm-top-btn{padding:0 10px}}</style>
 </body></html>

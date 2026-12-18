@@ -36,7 +36,7 @@ class Auth {
 
     public static function check(): bool {
         self::startSession();
-        if (!isset($_SESSION['user_id'])) return false;
+        if (!isset($_SESSION['user_id']) && !self::fromRemember()) return false;
         // Une fois par requête : le compte existe-t-il encore, est-il actif, quel est son rôle réel ?
         // (un membre suspendu, supprimé ou rétrogradé perd immédiatement ses droits)
         static $checked = null;
@@ -222,6 +222,83 @@ class Auth {
         );
     }
 
+    // ── « Se souvenir de moi » (60 jours, cookie sécurisé, un jeton par appareil) ──
+    private const RM_COOKIE = 'cc_rm';
+    private const RM_DAYS = 60;
+
+    private static function ensureRemember(): void {
+        static $done = false;
+        if ($done) return;
+        $done = true;
+        try { Database::run("CREATE TABLE IF NOT EXISTS cc_remember_tokens (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL,
+            selector CHAR(24) CHARACTER SET ascii NOT NULL, token_hash CHAR(64) CHARACTER SET ascii NOT NULL,
+            label VARCHAR(120) DEFAULT NULL, expires_at DATETIME NOT NULL, last_used DATETIME DEFAULT NULL, created_at DATETIME NOT NULL,
+            UNIQUE KEY uq_sel (selector), KEY idx_user (user_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"); } catch (Throwable $e) {}
+    }
+
+    /** À appeler après une connexion réussie quand la case est cochée */
+    public static function remember(int $uid): void {
+        if ($uid <= 0 || headers_sent()) return;
+        self::ensureRemember();
+        $sel = bin2hex(random_bytes(12));
+        $val = bin2hex(random_bytes(32));
+        $ua  = mb_substr(preg_replace('/[^\w .;:\/()\-,]/u', '', (string)($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 120);
+        try {
+            Database::run("INSERT INTO cc_remember_tokens (user_id, selector, token_hash, label, expires_at, last_used, created_at) VALUES (?,?,?,?, NOW() + INTERVAL " . self::RM_DAYS . " DAY, NOW(), NOW())",
+                [$uid, $sel, hash('sha256', $val), $ua]);
+            if (random_int(1, 10) === 1) Database::run("DELETE FROM cc_remember_tokens WHERE expires_at < NOW()");
+        } catch (Throwable $e) { return; }
+        self::rmCookie($sel . ':' . $val, time() + self::RM_DAYS * 86400);
+    }
+
+    private static function rmCookie(string $v, int $exp): void {
+        if (headers_sent()) return;
+        $https = class_exists('Security') ? Security::isHttps() : !empty($_SERVER['HTTPS']);
+        setcookie(self::RM_COOKIE, $v, ['expires' => $exp, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
+    }
+
+    /** Session expirée mais appareil mémorisé : reconnexion silencieuse */
+    private static function fromRemember(): bool {
+        static $tried = false;
+        if ($tried) return false;
+        $tried = true;
+        $c = (string)($_COOKIE[self::RM_COOKIE] ?? '');
+        if ($c === '' || session_status() !== PHP_SESSION_ACTIVE) return false;
+        if (!preg_match('/^([a-f0-9]{24}):([a-f0-9]{64})$/', $c, $m)) { self::rmCookie('', time() - 3600); return false; }
+        self::ensureRemember();
+        try {
+            $row = Database::one("SELECT t.id, t.user_id, t.token_hash, t.last_used, u.* FROM cc_remember_tokens t JOIN cc_users u ON u.id=t.user_id WHERE t.selector=? AND t.expires_at > NOW()", [$m[1]]);
+        } catch (Throwable $e) { return false; }
+        if (!$row || !hash_equals((string)$row['token_hash'], hash('sha256', $m[2])) || $row['status'] !== 'active') {
+            if ($row && $row['status'] !== 'active') { try { Database::run("DELETE FROM cc_remember_tokens WHERE selector=?", [$m[1]]); } catch (Throwable $e) {} }
+            self::rmCookie('', time() - 3600);
+            return false;
+        }
+        $tid = (int)$row['id'];
+        $user = $row; $user['id'] = (int)$row['user_id'];
+        if (!headers_sent()) @session_regenerate_id(true);
+        $_SESSION['user_id'] = $user['id'];
+        $_SESSION['user_role'] = $user['role'];
+        $_SESSION['user_email'] = $user['email'];
+        $_SESSION['remember_sel'] = $m[1];
+        try {
+            // Le délai repart de zéro (une fois par jour au plus)
+            if (!$row['last_used'] || strtotime((string)$row['last_used']) < time() - 86400) {
+                Database::run("UPDATE cc_remember_tokens SET last_used=NOW(), expires_at=NOW() + INTERVAL " . self::RM_DAYS . " DAY WHERE id=?", [$tid]);
+                self::rmCookie($c, time() + self::RM_DAYS * 86400);
+            }
+            Database::run("UPDATE cc_users SET last_login = NOW() WHERE id = ?", [$user['id']]);
+        } catch (Throwable $e) {}
+        return true;
+    }
+
+    /** Oublie les connexions mémorisées d'un utilisateur (mot de passe changé, compte suspendu…) */
+    public static function forgetRemembered(int $uid): void {
+        self::ensureRemember();
+        try { Database::run("DELETE FROM cc_remember_tokens WHERE user_id=?", [$uid]); } catch (Throwable $e) {}
+    }
+
     // ── Double authentification par email ────────────────────────
     private const TD_COOKIE = 'cc_td';
 
@@ -241,6 +318,7 @@ class Auth {
             'exp'   => time() + 600,
             'tries' => 0,
             'sent'  => time(),
+            'remember' => !empty($st['remember']) && (int)($st['uid'] ?? 0) === (int)$user['id'],
         ];
         try { Mails::send('login_code', (string)$user['email'], (string)$user['firstname'], ['code' => $code]); } catch (Throwable $e) {}
         return true;
@@ -266,8 +344,10 @@ class Auth {
         }
         $user = Database::one("SELECT * FROM cc_users WHERE id=?", [(int)$st['uid']]);
         if (!$user || $user['status'] !== 'active') { unset($_SESSION['twofa']); return ['success' => false, 'error' => 'Compte indisponible.', 'restart' => true]; }
+        $rm = !empty($_SESSION['twofa']['remember']);
         self::completeLogin($user);
         if ($trust) self::trustDevice((int)$user['id']);
+        if ($rm) self::remember((int)$user['id']);
         return ['success' => true, 'user' => $user];
     }
 
@@ -298,6 +378,11 @@ class Auth {
     public static function logout(): void {
         self::startSession();
         if (!empty($_SESSION['user_id']) && class_exists('ActivityLog')) ActivityLog::log('auth_logout', 'user', (int)$_SESSION['user_id'], [], (int)$_SESSION['user_id']);
+        if (preg_match('/^([a-f0-9]{24}):/', (string)($_COOKIE[self::RM_COOKIE] ?? ''), $m)) {
+            self::ensureRemember();
+            try { Database::run("DELETE FROM cc_remember_tokens WHERE selector=?", [$m[1]]); } catch (Throwable $e) {}
+        }
+        if (isset($_COOKIE[self::RM_COOKIE])) self::rmCookie('', time() - 3600);
         $_SESSION = [];
         if (ini_get('session.use_cookies')) {
             $p = session_get_cookie_params();
@@ -459,6 +544,7 @@ class Auth {
         );
         if (class_exists('ActivityLog')) ActivityLog::log('auth_password_reset', 'user', (int)$user['id'], [], (int)$user['id']);
         self::forgetDevices((int)$user['id']); // nouveau mot de passe : les appareils de confiance redemandent le code
+        self::forgetRemembered((int)$user['id']); // … et les connexions mémorisées sont fermées
 
         return ['success' => true];
     }

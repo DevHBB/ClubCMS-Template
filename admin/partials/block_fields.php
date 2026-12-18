@@ -404,6 +404,16 @@ $b = $block; // alias court
     <textarea name="<?=$p?>[content]" class="be-textarea" style="min-height:80px" placeholder="Présentez votre équipe en quelques mots…"><?=Helpers::e($b['content']??'')?></textarea>
   </div>
 
+<?php elseif ($type === 'poll'): Poll::ensure(); $pls = Database::all("SELECT id, title, status FROM cc_polls ORDER BY id DESC LIMIT 200"); ?>
+  <div class="be-field">
+    <label class="be-label">Sondage</label>
+    <select name="<?=$p?>[poll_id]" class="be-select">
+      <option value="">— Choisir —</option>
+      <?php foreach ($pls as $pl): ?><option value="<?=(int)$pl['id']?>" <?=(int)($b['poll_id'] ?? 0) === (int)$pl['id'] ? 'selected' : ''?>><?=Helpers::e($pl['title'])?><?=$pl['status'] !== 'published' ? ' (brouillon)' : ''?></option><?php endforeach; ?>
+    </select>
+    <small style="color:#64748b;font-size:.75rem">Les sondages se créent dans Modules › Sondages. Un brouillon ne s'affiche pas sur le site.</small>
+  </div>
+
 <?php elseif ($type === 'newsletter_form'): ?>
   <div class="be-row">
     <div class="be-field">

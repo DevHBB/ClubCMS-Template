@@ -72,7 +72,7 @@ ob_start(); ?>
   </div>
   <span class="ess-saved" id="ess-saved" aria-live="polite"><?=Theme::icon('check', 15)?><span>Enregistré</span></span>
 </div>
-<?=class_exists('Push') ? Push::widget('admin') : ''?>
+<a class="ess-note" href="<?=u('/admin/notifications')?>" style="display:flex;align-items:center;gap:.5rem;margin-bottom:1.1rem;text-decoration:none"><?=Theme::icon('bell', 16)?> <span>Notifications sur votre téléphone : chaque responsable choisit les siennes dans <b>Mes notifications</b>.</span></a>
 
 <div class="ess-card">
   <div class="ess-h"><span class="ess-ic"><?=Theme::icon('users', 22)?></span><div><h2>Inscriptions</h2><p>Qui peut créer un compte, et comment il est activé.</p></div></div>
@@ -141,7 +141,7 @@ ob_start(); ?>
     <div class="ess-h"><span class="ess-ic"><?=Theme::icon('calendar', 22)?></span><div><h2>Réservations</h2><p>Roulages et entraînements.</p></div></div>
     <?php $tog('booking_auto', 'Accepter les réservations automatiquement', 'Sur « Non », un responsable valide chaque demande dans Planning.'); ?>
     <?php $tog('notif_member_booking', 'Email de confirmation au pilote', 'Confirmation, liste d\'attente, validation ou annulation.'); ?>
-    <?php $tog('notif_admin_booking_pending', 'Me prévenir quand une réservation attend ma validation', 'Email + notification sur votre téléphone (si activée en haut de cette page).'); ?>
+    <?php $tog('notif_admin_booking_pending', 'Me prévenir par email quand une réservation attend ma validation'); ?>
     <?php $tog('notif_admin_booking', 'Me prévenir à chaque réservation'); ?>
   </div>
   <div class="ess-card">
@@ -161,7 +161,6 @@ ob_start(); ?>
     <?php $tog('notif_admin_gallery', 'Me prévenir d\'une nouvelle proposition de photos'); ?>
     <?php $tog('notif_admin_contact', 'Me prévenir d\'un nouveau message de contact'); ?>
     <?php $tog('notif_admin_whatsapp', 'Me prévenir d\'un nouveau message WhatsApp', 'Si les messages WhatsApp arrivent dans l\'administration. Une alerte par conversation toutes les 5 minutes au plus.'); ?>
-    <?php $tog('notif_admin_mailbox', 'Notification à chaque nouvel email de la boîte du club', 'Sur votre téléphone seulement (les emails sont déjà dans la boîte). Vérifié toutes les 5 minutes quand l\'administration est ouverte, et à chaque passage des tâches automatiques.'); ?>
     <?php $tog('home_news_on', 'Afficher les news sur l\'accueil', 'Les petites nouvelles publiées depuis « Réseaux sociaux ».'); ?>
   </div>
   <div class="ess-card">

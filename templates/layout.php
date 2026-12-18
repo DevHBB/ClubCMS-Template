@@ -773,5 +773,6 @@ window.Toast = window.Toast || {
 </script>
 <?=Theme::loaderHtml()?>
 <?=class_exists('Pwa') ? Pwa::footer() : ''?>
+<?=class_exists('Push') && Auth::check() ? Push::boot(!in_array($module ?? '', ['login', 'register', 'paiement'], true)) : ''?>
 </body>
 </html>

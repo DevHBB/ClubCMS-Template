@@ -195,6 +195,9 @@ class Invoice {
         $pdf->subtitle = $club . '  ·  émise le ' . date('d/m/Y', strtotime($inv['issued_at']));
         $pdf->right = $eur($inv['total_ttc']) . "\n" . $state[0];
         $pdf->SetAuthor($club, true);
+        // Signature cachée dans le document (comme la carte de membre) : retrouvée par « Vérifier une facture »
+        $pdf->SetKeywords('clubcms-invoice:' . self::sign($inv) . ':inv:' . (int)$inv['id']);
+        $pdf->SetSubject('Facture ' . $inv['invoice_number'], true);
         $pdf->AddPage();
 
         // Émetteur / client
@@ -258,6 +261,7 @@ class Invoice {
 
         // Totaux
         if ($pdf->GetY() > 235) $pdf->AddPage();
+        $yTot = $pdf->GetY();
         $tx = 120; $tw = 80;
         $line = function (string $k, string $v, bool $big = false) use ($pdf, $tx) {
             $pdf->SetX($tx);
@@ -279,6 +283,20 @@ class Invoice {
         $pdf->SetX($tx); $pdf->SetFont('Arial', 'B', 9); $pdf->SetTextColor(...$state[1]);
         $pdf->Cell($tw, 6, PdfKit::t($inv['status'] === 'cancelled' ? 'Facture annulée' : ($paid ? 'Payée' . (!empty($inv['paid_at']) ? ' le ' . date('d/m/Y', strtotime($inv['paid_at'])) : '') : 'Reste à régler : ' . $eur($inv['total_ttc']))), 0, 1, 'R');
 
+        // Tampon « PAYÉE » / « ANNULÉE » à gauche des totaux
+        $stamp = $inv['status'] === 'cancelled' ? ['ANNULÉE', [185, 28, 28], ''] : ($paid ? ['PAYÉE', [21, 128, 61],
+            (!empty($inv['paid_at']) ? 'le ' . date('d/m/Y', strtotime($inv['paid_at'])) : '') . (isset($methods[$order['payment_method'] ?? '']) ? ' · ' . $methods[$order['payment_method']] : '')] : null);
+        if ($stamp) {
+            $yAfter = $pdf->GetY();
+            $pdf->SetDrawColor(...$stamp[1]); $pdf->SetLineWidth(0.8); $pdf->SetTextColor(...$stamp[1]);
+            $pdf->Rect(12, $yTot + 1, 72, $stamp[2] !== '' ? 22 : 16);
+            $pdf->SetXY(12, $yTot + 3); $pdf->SetFont('Arial', 'B', 20);
+            $pdf->Cell(72, 10, PdfKit::t($stamp[0]), 0, 2, 'C');
+            if ($stamp[2] !== '') { $pdf->SetFont('Arial', 'B', 8.5); $pdf->Cell(72, 6, PdfKit::t(trim($stamp[2], ' ·')), 0, 2, 'C'); }
+            $pdf->SetLineWidth(0.2);
+            $pdf->SetY(max($yAfter, $yTot + 25));
+        }
+
         // Mentions
         $pdf->Ln(6);
         $pdf->SetFont('Arial', '', 7.5); $pdf->SetTextColor(100, 116, 139);
@@ -288,12 +306,90 @@ class Invoice {
         if (!$paid && $inv['status'] !== 'cancelled') $notes[] = 'Paiement à réception.';
         $notes[] = 'Document à conserver. Merci pour votre soutien à ' . $club . ' !';
         foreach ($notes as $n) $pdf->MultiCell(0, 4, PdfKit::t($n));
+        $pdf->Ln(2);
+        $pdf->SetFont('Arial', '', 7); $pdf->SetTextColor(148, 163, 184);
+        $pdf->MultiCell(0, 4, PdfKit::t('Authenticité : référence ' . self::ref($inv) . '. Le club peut vérifier que ce document est original et non modifié.'));
 
         $name = 'facture-' . $inv['invoice_number'] . '.pdf';
-        if ($dest === 'S') return $pdf->Output('S');
+        $data = $pdf->Output('S');
+        self::remember((int)$inv['id'], $data);
+        if ($dest === 'S') return $data;
         while (ob_get_level()) ob_end_clean();
-        if ($dest === 'D') PdfKit::download($pdf, $name);
-        $pdf->Output('I', $name);
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: ' . ($dest === 'D' ? 'attachment' : 'inline') . '; filename="' . preg_replace('/[^\w.\-]+/', '-', $name) . '"');
+        header('Cache-Control: private, no-cache');
+        header('Content-Length: ' . strlen($data));
+        echo $data;
         return null;
+    }
+
+    // ── Authenticité ────────────────────────────────────────────
+    /** Signature d'une facture : seuls le site (clé secrète) peut la calculer ; elle change si le numéro, le montant ou la date changent */
+    public static function sign(array $inv): string
+    {
+        return hash_hmac('sha256', 'invoice|' . (int)$inv['id'] . '|' . $inv['invoice_number'] . '|' . number_format((float)$inv['total_ttc'], 2, '.', '') . '|' . $inv['issued_at'], CC_SECRET);
+    }
+
+    /** Référence courte imprimée (8 caractères de la signature) */
+    public static function ref(array $inv): string
+    {
+        return rtrim(chunk_split(strtoupper(substr(self::sign($inv), 0, 8)), 4, '-'), '-');
+    }
+
+    private static function ensurePrints(): void
+    {
+        static $done = false;
+        if ($done) return;
+        $done = true;
+        try { Database::run("CREATE TABLE IF NOT EXISTS cc_invoice_prints (id INT AUTO_INCREMENT PRIMARY KEY, invoice_id INT NOT NULL, sha256 CHAR(64) NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY sha256 (sha256), KEY invoice_id (invoice_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"); } catch (Throwable $e) {}
+    }
+
+    /** Empreinte de chaque PDF remis : un fichier modifié (même d'un seul caractère) n'a plus la même empreinte */
+    private static function remember(int $invId, string $data): void
+    {
+        self::ensurePrints();
+        try { Database::run("INSERT IGNORE INTO cc_invoice_prints (invoice_id, sha256, created_at) VALUES (?,?,NOW())", [$invId, hash('sha256', $data)]); } catch (Throwable $e) {}
+    }
+
+    /**
+     * Vérifie un PDF de facture.
+     * Retourne ['state' => 'original'|'modified'|'fake'|'unknown', 'invoice' => ligne ou null, 'message' => texte]
+     */
+    public static function verify(string $data): array
+    {
+        self::ensurePrints();
+        $sha = hash('sha256', $data);
+        $hit = Database::one("SELECT i.*, p.created_at AS printed_at, u.firstname, u.lastname FROM cc_invoice_prints p JOIN cc_invoices i ON i.id=p.invoice_id LEFT JOIN cc_users u ON u.id=i.user_id WHERE p.sha256=?", [$sha]);
+        if ($hit) return ['state' => 'original', 'invoice' => $hit, 'message' => 'Facture authentique : ce fichier est exactement celui remis par le site.'];
+        // Signature cachée (les métadonnées peuvent être compressées : on cherche aussi dans le texte brut)
+        if (!preg_match('/clubcms-invoice:([a-f0-9]{64}):inv:(\d+)/i', $data, $m)) {
+            return ['state' => 'unknown', 'invoice' => null, 'message' => "Ce PDF ne vient pas du site (aucune signature) : ce n'est pas une facture du club, ou elle a été refaite."];
+        }
+        $inv = Database::one("SELECT i.*, u.firstname, u.lastname FROM cc_invoices i LEFT JOIN cc_users u ON u.id=i.user_id WHERE i.id=?", [(int)$m[2]]);
+        if (!$inv || !hash_equals(self::sign($inv), strtolower($m[1]))) {
+            return ['state' => 'fake', 'invoice' => $inv ?: null, 'message' => 'Signature fausse : ce document a été fabriqué ou modifié (numéro, montant ou date différents de la vraie facture).'];
+        }
+        return ['state' => 'modified', 'invoice' => $inv, 'message' => "Signature correcte, mais le fichier n'est pas identique à ceux remis par le site : il a pu être modifié (ou ré-enregistré par un logiciel). Comparez avec la vraie facture ci-dessous."];
+    }
+
+    /** Une fois : les factures créées avant 3.9.29 prennent le statut de leur commande (payée, annulée) */
+    public static function syncAll(): void
+    {
+        if (Config::get('invoice_sync_v1', '') === '1') return;
+        try {
+            Database::run("UPDATE cc_invoices i JOIN cc_shop_orders o ON o.id=i.order_id SET i.status='paid', i.paid_at=COALESCE(i.paid_at, o.updated_at, i.issued_at) WHERE o.status IN ('paid','shipped') AND i.status<>'paid'");
+            Database::run("UPDATE cc_invoices i JOIN cc_shop_orders o ON o.id=i.order_id SET i.status='cancelled' WHERE o.status IN ('cancelled','refunded')");
+            Config::set('invoice_sync_v1', '1', 'shop');
+        } catch (Throwable $e) {}
+    }
+
+    /** Statut de la facture suivant celui de la commande */
+    public static function syncStatus(int $orderId, string $orderStatus): void
+    {
+        try {
+            if (in_array($orderStatus, ['paid', 'shipped'], true)) Database::run("UPDATE cc_invoices SET status='paid', paid_at=COALESCE(paid_at, NOW()) WHERE order_id=? AND status<>'paid'", [$orderId]);
+            elseif (in_array($orderStatus, ['cancelled', 'refunded'], true)) Database::run("UPDATE cc_invoices SET status='cancelled' WHERE order_id=?", [$orderId]);
+            elseif ($orderStatus === 'pending') Database::run("UPDATE cc_invoices SET status='issued', paid_at=NULL WHERE order_id=?", [$orderId]);
+        } catch (Throwable $e) {}
     }
 }

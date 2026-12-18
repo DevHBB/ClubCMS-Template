@@ -9,10 +9,25 @@ $cfg404 = function () { http_response_code(404); include CC_ROOT . '/templates/4
 // ── Notifications ────────────────────────────────────────────
 if ($action === 'notifications') {
     // Notifications sur l'appareil : abonnement / désabonnement (appelé par le bouton)
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['push_sub']) || isset($_POST['push_unsub']))) {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['push_sub']) || isset($_POST['push_unsub']) || isset($_POST['push_prefs']) || isset($_POST['push_test_now']) || isset($_POST['push_remove']))) {
         $r = ['ok' => false];
         try {
-            if (isset($_POST['push_unsub'])) { Push::unsubscribe($me, (string)$_POST['push_unsub']); $r['ok'] = true; }
+            if (isset($_POST['push_test_now'])) {
+                // Test immédiat sur ses appareils (2 par minute au plus)
+                if (Security::tooManyAttempts('push_test', (string)$me, 6, 5)) Helpers::json(['ok' => false, 'error' => 'Patientez un peu avant un nouveau test.']);
+                Security::recordAttempt('push_test', (string)$me);
+                $r = ['ok' => true, 'results' => Push::testNow($me)];
+            }
+            elseif (isset($_POST['push_remove'])) { Push::ensureTable(); Database::run("DELETE FROM cc_push_subs WHERE id=? AND user_id=?", [(int)$_POST['push_remove'], $me]); $r['ok'] = true; }
+            elseif (isset($_POST['push_prefs'])) {
+                // Ses propres choix ; le super administrateur peut régler ceux d'un responsable (Administration › Notifications)
+                $who = (int)($_POST['push_uid'] ?? $me);
+                if ($who !== $me && !Auth::isSuperAdmin()) Helpers::json(['ok' => false, 'error' => 'Accès refusé'], 403);
+                $in = json_decode((string)$_POST['push_prefs'], true) ?: [];
+                if (isset($in['staff']) && $who === $me && !Perm::anyAccess()) unset($in['staff']);
+                Push::setPrefs($who, $in); $r['ok'] = true;
+            }
+            elseif (isset($_POST['push_unsub'])) { Push::unsubscribe($me, (string)$_POST['push_unsub']); $r['ok'] = true; }
             else {
                 $s = json_decode((string)$_POST['push_sub'], true) ?: [];
                 $r['ok'] = Push::subscribe($me, (string)($s['endpoint'] ?? ''), (string)($s['keys']['p256dh'] ?? ''), (string)($s['keys']['auth'] ?? ''), (string)($_SERVER['HTTP_USER_AGENT'] ?? ''));
@@ -26,7 +41,9 @@ if ($action === 'notifications') {
     Community::markNotificationsRead($me);
     ob_start(); ?>
 <h2 class="page-heading">Notifications</h2>
-<?=Push::widget(Perm::anyAccess() ? 'admin' : 'member')?>
+<?=Push::widget('member')?>
+<?php if (Push::available()): ?><details class="cm-pf"><summary>Mes appareils et test</summary><?=Push::devices($me, u('/membre/notifications'))?></details><details class="cm-pf"><summary>Choisir les notifications reçues</summary><?=Push::prefsForm($me, 'member', u('/membre/notifications'))?></details>
+<style>.cm-pf{margin:-.5rem 0 1.25rem;border:1.5px solid #e2e8f0;border-radius:14px;padding:.8rem 1rem;background:#fff}.cm-pf summary{cursor:pointer;font-weight:700;font-size:.9rem;color:#0f172a}.cm-pf[open] summary{margin-bottom:.75rem}</style><?php endif; ?>
 <?php if (!$notifs): ?>
 <div class="cm-empty"><span><?=Theme::icon('bell', 30)?></span><p>Rien de nouveau pour l'instant.</p><small>Vous verrez ici le suivi de vos commandes et les nouvelles du club.</small></div>
 <?php else: ?>

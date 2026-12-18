@@ -27,8 +27,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $result = Auth::login($_POST['email'] ?? '', $_POST['password'] ?? '');
         if ($result['success']) {
+            if (!empty($_POST['remember'])) Auth::remember((int)$result['user']['id']);
             Helpers::redirect(Helpers::safeReturn($return));
         } elseif (!empty($result['twofa'])) {
+            if (!empty($_POST['remember'])) $_SESSION['twofa']['remember'] = true; // la case suit jusqu'au code
             $twofa = true;
         } else {
             $error = $result['error'];
@@ -121,7 +123,7 @@ ob_start();
 
       <div class="form-group checkbox-group">
         <label class="checkbox-label">
-          <input type="checkbox" name="remember">
+          <input type="checkbox" name="remember" value="1">
           <span>Se souvenir de moi</span>
         </label>
       </div>

@@ -43,6 +43,7 @@ $blockCatalog = [
   'contact_info'   => ['label'=>'Infos de contact',        'icon'=>'TEL', 'color'=>'#dc2626','desc'=>'Téléphone, email, adresse, réseaux sociaux',          'cat'=>'Interactif'],
   'social_feed'    => ['label'=>'Publications Facebook / Instagram', 'icon'=>'FIG', 'color'=>'#c13584','desc'=>'Les dernières publications de la page et du compte Instagram du club', 'cat'=>'Interactif'],
   'social_links'   => ['label'=>'Réseaux sociaux',         'icon'=>'SOC', 'color'=>'#1d4ed8','desc'=>'Boutons vers les réseaux du club',                    'cat'=>'Interactif'],
+  'poll'           => ['label'=>'Sondage',                 'icon'=>'SDG', 'color'=>'#0d9488','desc'=>"Un sondage créé dans Modules › Sondages",           'cat'=>'Interactif'],
   'newsletter_form'=> ['label'=>'Formulaire newsletter',   'icon'=>'NWS', 'color'=>'#22c55e','desc'=>"Inscription à la newsletter du club",                'cat'=>'Interactif'],
   'weather'        => ['label'=>'Widget météo',            'icon'=>'MTO', 'color'=>'#0369a1','desc'=>'Météo en temps réel pour une ville (wttr.in, RGPD friendly)', 'cat'=>'Widgets'],
   'html'           => ['label'=>'Code HTML libre',         'icon'=>'&lt;/&gt;','color'=>'#1e293b', 'desc'=>'Insérer du HTML personnalisé',                       'cat'=>'Avancé'],

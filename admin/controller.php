@@ -68,6 +68,7 @@ $map = [
     'pages'      => 'pages_admin',
     'contact'    => 'contact_admin',
     'tombola'    => 'tombola_admin',
+    'polls'      => 'polls_admin',
     'invoices'   => 'invoices_admin',
     'logs'       => 'logs_admin',
     'pageheaders'=> 'pageheaders_admin',
@@ -85,6 +86,7 @@ $map = [
     'essentiel'  => 'essentiel_admin',
     'social'     => 'social_admin',
     'whatsapp'   => 'whatsapp_admin',
+    'notifications' => 'notifications_admin',
     'roles'      => 'roles_admin',
 ];
 

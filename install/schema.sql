@@ -745,6 +745,20 @@ CREATE TABLE IF NOT EXISTS `cc_reminders_sent` (
   KEY `idx_sent` (`sent_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `cc_remember_tokens` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` INT NOT NULL,
+  `selector` CHAR(24) CHARACTER SET ascii NOT NULL,
+  `token_hash` CHAR(64) CHARACTER SET ascii NOT NULL,
+  `label` VARCHAR(120) DEFAULT NULL,
+  `expires_at` DATETIME NOT NULL,
+  `last_used` DATETIME DEFAULT NULL,
+  `created_at` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_sel` (`selector`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS `cc_trusted_devices` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id` INT NOT NULL,
@@ -879,6 +893,13 @@ CREATE TABLE IF NOT EXISTS `cc_member_chat` (
   KEY `idx_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS `cc_push_prefs` (
+  `user_id`    int(11) NOT NULL,
+  `prefs`      text DEFAULT NULL,
+  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS `cc_push_subs` (
   `id`         int(11) NOT NULL AUTO_INCREMENT,
   `user_id`    int(11) NOT NULL,
@@ -890,6 +911,9 @@ CREATE TABLE IF NOT EXISTS `cc_push_subs` (
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   `last_ok`    datetime DEFAULT NULL,
   `fails`      int(11) NOT NULL DEFAULT 0,
+  `last_try`   datetime DEFAULT NULL,
+  `last_code`  int(11) DEFAULT NULL,
+  `last_error` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `ep_hash` (`ep_hash`),
   KEY `user_id` (`user_id`)
@@ -964,6 +988,28 @@ CREATE TABLE IF NOT EXISTS `cc_tombola_acks` (
   PRIMARY KEY (`tombola_id`,`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS `cc_shop_order_log` (
+  `id`          int(11) NOT NULL AUTO_INCREMENT,
+  `order_id`    int(11) NOT NULL,
+  `user_id`     int(11) DEFAULT NULL,
+  `from_status` varchar(20) DEFAULT NULL,
+  `to_status`   varchar(20) NOT NULL,
+  `detail`      varchar(255) DEFAULT NULL,
+  `created_at`  datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `order_id` (`order_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_invoice_prints` (
+  `id`         int(11) NOT NULL AUTO_INCREMENT,
+  `invoice_id` int(11) NOT NULL,
+  `sha256`     char(64) NOT NULL,
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `sha256` (`sha256`),
+  KEY `invoice_id` (`invoice_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS `cc_shop_promos` (
   `id`         int(11) NOT NULL AUTO_INCREMENT,
   `code`       varchar(40) NOT NULL,
@@ -977,4 +1023,72 @@ CREATE TABLE IF NOT EXISTS `cc_shop_promos` (
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `code` (`code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Sondages
+CREATE TABLE IF NOT EXISTS `cc_polls` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `slug` varchar(120) NOT NULL,
+  `title` varchar(200) NOT NULL,
+  `description` text DEFAULT NULL,
+  `audience` enum('all','members','guests') NOT NULL DEFAULT 'all',
+  `results_mode` enum('after_vote','always','after_end','never') NOT NULL DEFAULT 'after_vote',
+  `anonymous` tinyint(1) NOT NULL DEFAULT 0,
+  `listed` tinyint(1) NOT NULL DEFAULT 1,
+  `status` enum('draft','published') NOT NULL DEFAULT 'draft',
+  `starts_at` datetime DEFAULT NULL,
+  `ends_at` datetime DEFAULT NULL,
+  `closed_at` datetime DEFAULT NULL,
+  `thanks` varchar(300) DEFAULT NULL,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `slug` (`slug`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_poll_questions` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `poll_id` int(11) NOT NULL,
+  `position` int(11) NOT NULL DEFAULT 0,
+  `label` varchar(300) NOT NULL,
+  `help` varchar(300) DEFAULT NULL,
+  `type` enum('single','multiple','text') NOT NULL DEFAULT 'single',
+  `required` tinyint(1) NOT NULL DEFAULT 1,
+  `max_choices` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `poll_id` (`poll_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_poll_options` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `question_id` int(11) NOT NULL,
+  `position` int(11) NOT NULL DEFAULT 0,
+  `label` varchar(200) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `question_id` (`question_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_poll_votes` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `poll_id` int(11) NOT NULL,
+  `user_id` int(11) DEFAULT NULL,
+  `voter` char(64) NOT NULL,
+  `ip_hash` char(64) DEFAULT NULL,
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `poll_voter` (`poll_id`,`voter`),
+  KEY `poll_id` (`poll_id`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_poll_answers` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `vote_id` int(11) NOT NULL,
+  `question_id` int(11) NOT NULL,
+  `option_id` int(11) DEFAULT NULL,
+  `text` text DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `vote_id` (`vote_id`),
+  KEY `question_id` (`question_id`),
+  KEY `option_id` (`option_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

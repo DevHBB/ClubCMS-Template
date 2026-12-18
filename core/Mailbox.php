@@ -263,7 +263,7 @@ class Mailbox
      */
     public static function pushNew(MailImap $c, array $acc): int
     {
-        if (!class_exists('Push') || !Push::available() || (class_exists('Notify') && !Notify::on('admin_mailbox'))) return 0;
+        if (!class_exists('Push') || !Push::available()) return 0;
         $id = (string)($acc['id'] ?? $acc['email']);
         $last = json_decode((string)Config::get('mailbox_push_last', ''), true) ?: [];
         $c->select('INBOX', true);
@@ -280,9 +280,9 @@ class Mailbox
         $heads = array_values(array_filter($c->headers(array_slice($new, 0, 6)), fn($h) => strtolower((string)($h['from']['email'] ?? '')) !== strtolower((string)$acc['email'])));
         if (!$heads) return 0;
         if (count($new) > 3) {
-            Push::toStaff('contact', count($new) . ' nouveaux emails', 'Dernier : ' . ($heads[0]['from']['name'] ?: $heads[0]['from']['email']) . ' — ' . ($heads[0]['subject'] ?: '(sans objet)'), '/admin/contact?tab=mail', 'mailbox');
+            Push::toStaff('mailbox', count($new) . ' nouveaux emails', 'Dernier : ' . ($heads[0]['from']['name'] ?: $heads[0]['from']['email']) . ' — ' . ($heads[0]['subject'] ?: '(sans objet)'), '/admin/contact?tab=mail', 'mailbox');
         } else {
-            foreach ($heads as $h) Push::toStaff('contact', 'Email de ' . ($h['from']['name'] ?: $h['from']['email']), $h['subject'] ?: '(sans objet)', '/admin/contact?tab=mail', 'mail-' . $h['uid']);
+            foreach ($heads as $h) Push::toStaff('mailbox', 'Email de ' . ($h['from']['name'] ?: $h['from']['email']), $h['subject'] ?: '(sans objet)', '/admin/contact?tab=mail', 'mail-' . $h['uid']);
         }
         return count($heads);
     }

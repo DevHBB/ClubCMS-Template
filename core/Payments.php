@@ -186,7 +186,8 @@ class Payments
     {
         // Mise à jour conditionnelle : si deux vérifications arrivent en même temps, une seule passe
         if (!Database::run("UPDATE cc_shop_orders SET status='paid' WHERE id=? AND status='pending'", [$orderId])) return;
-        try { Database::run("UPDATE cc_invoices SET status='paid' WHERE order_id=?", [$orderId]); } catch (Throwable $e) {}
+        if (class_exists('Shop')) Shop::logStatus($orderId, 'pending', 'paid', 'Paiement en ligne confirmé par ' . ucfirst((string)Database::scalar("SELECT payment_method FROM cc_shop_orders WHERE id=?", [$orderId])), 0);
+        try { Database::run("UPDATE cc_invoices SET status='paid', paid_at=COALESCE(paid_at, NOW()) WHERE order_id=?", [$orderId]); } catch (Throwable $e) {}
         Helpers::tombolaFromOrder($orderId);
         if (class_exists('Community')) Community::orderStatus($orderId, 'paid');
         try {

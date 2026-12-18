@@ -27,6 +27,8 @@ class BlockRenderer {
             $type = $block['type'] ?? 'paragraph';
             $html .= self::renderBlock($type, $block, $context);
         }
+        // Sondages écrits dans un texte : [sondage:adresse]
+        if (class_exists('Poll')) $html = Poll::shortcodes($html);
         // Images : chargement différé (pages plus rapides = meilleur référencement)
         return preg_replace('/<img(?![^>]*\sloading=)/i', '<img loading="lazy" decoding="async"', $html);
     }
@@ -59,6 +61,7 @@ class BlockRenderer {
             'schedule'         => self::p_schedule($b, $wrap),
             'team'             => self::p_team($b, $wrap),
             'newsletter_form'  => self::p_newsletter($b, $wrap),
+            'poll'             => self::p_poll($b),
 
             // ── HTML libre & embed ────────────────────────────────
             'html'  => '<div '.$wrap.'>' . ($b['html'] ?? '') . '</div>',
@@ -371,6 +374,14 @@ class BlockRenderer {
         return $html;
     }
 
+    // ── SONDAGE ──────────────────────────────────────────────────
+    private static function p_poll(array $b): string {
+        if (!class_exists('Poll')) return '';
+        $p = Poll::find((int)($b['poll_id'] ?? 0));
+        if (!$p || $p['status'] !== 'published') return (class_exists('Perm') && Perm::can('polls')) ? '<p style="color:#b91c1c;margin-bottom:1.75rem">[Bloc sondage : choisissez un sondage publié]</p>' : '';
+        return Poll::render($p, 'block');
+    }
+
     // ── NEWSLETTER ───────────────────────────────────────────────
     private static function p_newsletter(array $b, string $wrap): string {
         $title    = htmlspecialchars($b['title'] ?? 'Restez informé');
@@ -594,6 +605,7 @@ class BlockRenderer {
             $parts[] = $v;
         });
         $t = html_entity_decode(strip_tags(implode(' ', preg_replace('/<(br|\/p|\/h\d|\/li)[^>]*>/i', ' ', $parts))), ENT_QUOTES, 'UTF-8');
+        $t = preg_replace('~\[sondage[:\s][^\]]*\]~i', '', $t); // code d'intégration d'un sondage
         return trim(preg_replace('/\s+/u', ' ', $t));
     }
 

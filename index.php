@@ -4,7 +4,7 @@
  * Compatible XAMPP : toutes les URLs = index.php?route=xxx
  */
 if (!defined('CC_ROOT'))    define('CC_ROOT', __DIR__);
-if (!defined('CC_VERSION')) define('CC_VERSION', '3.9.28');
+if (!defined('CC_VERSION')) define('CC_VERSION', '3.9.30');
 
 // ── Vérification config + BDD ────────────────────────────────
 if (!file_exists(__DIR__ . '/config/config.php')) {
@@ -42,6 +42,7 @@ require_once __DIR__ . '/core/Mails.php';
 require_once __DIR__ . '/core/BookingBlock.php';
 require_once __DIR__ . '/core/SlotQuota.php';
 require_once __DIR__ . '/core/Push.php';
+require_once __DIR__ . '/core/Poll.php';
 require_once __DIR__ . '/core/WhatsApp.php';
 require_once __DIR__ . '/core/Popup.php';
 require_once __DIR__ . '/core/Community.php';
@@ -96,6 +97,19 @@ if ($route === 'paiement-notification' && ($_SERVER['REQUEST_METHOD'] ?? '') ===
 if ($route === 'meta-webhook') Meta::webhook();
 // Tâches automatiques déclenchées par un cron de l'hébergeur (facultatif)
 if ($route === 'taches-auto') Scheduler::cronEndpoint();
+// Réponse à un sondage : jeton signé dans le formulaire (marche aussi dans une iframe sur un autre site, sans session)
+if ($route === 'sondage-vote' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $pl = Poll::find((int)($_POST['poll'] ?? 0));
+    $plCtx = in_array($_POST['ctx'] ?? '', ['page', 'block', 'embed'], true) ? $_POST['ctx'] : 'block';
+    if (!$pl || $pl['status'] !== 'published') Helpers::json(['ok' => false, 'error' => 'Sondage introuvable.'], 404);
+    $plR = Poll::vote($pl, $_POST);
+    if (Helpers::isAjax()) {
+        if (!$plR['ok']) Helpers::json(['ok' => false, 'error' => $plR['error'], 'q' => $plR['q'] ?? null]);
+        Helpers::json(['ok' => true, 'html' => Poll::render($pl, $plCtx, $pl['thanks'] ?: 'Merci, votre réponse est enregistrée.', true)]);
+    }
+    $plUrl = u('/sondage/' . $pl['slug'] . ($plCtx === 'embed' ? '?embed=1&' : '?') . ($plR['ok'] ? 'merci=1' : 'err=' . rawurlencode((string)$plR['error'])));
+    header('Location: ' . $plUrl); exit;
+}
 if (preg_match('/\.(css|js|png|jpg|jpeg|gif|ico|woff|woff2|svg|map|txt)$/i', $route)) {
     http_response_code(404); exit;
 }
@@ -193,6 +207,8 @@ switch ($module) {
     case 'results':            include CC_ROOT.'/modules/results/controller.php'; break;
     case 'contact':            include CC_ROOT.'/modules/contact/controller.php'; break;
     case 'tombola':            include CC_ROOT.'/modules/tombola/controller.php'; break;
+    case 'sondage':
+    case 'sondages':           moduleEnabled('polls'); include CC_ROOT.'/modules/polls/controller.php'; break;
     case 'planning':
     case 'agenda':             moduleEnabled('planning');include CC_ROOT.'/modules/planning/controller.php'; break;
     case 'benevole':           include CC_ROOT.'/modules/benevole/controller.php'; break;
