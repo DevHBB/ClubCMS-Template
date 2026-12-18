@@ -417,7 +417,7 @@ class Shop
         self::ensureLog();
         if ($by === null) $by = class_exists('Auth') && Auth::check() ? (int)Auth::id() : 0;
         try { Database::run("INSERT INTO cc_shop_order_log (order_id, user_id, from_status, to_status, detail, created_at) VALUES (?,?,?,?,?,NOW())", [$oid, $by ?: null, $from, $to, mb_substr($detail, 0, 255) ?: null]); } catch (Throwable $e) {}
-        if (class_exists('Invoice')) Invoice::syncStatus($oid, $to);
+        if (class_exists('Invoice')) Invoice::syncStatus($oid, $to, $by, $detail);
     }
 
     /** Historique : [order_id => [lignes du plus récent au plus ancien]] */

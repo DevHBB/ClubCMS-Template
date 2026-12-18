@@ -173,6 +173,7 @@ CREATE TABLE IF NOT EXISTS `cc_shop_products` (
   `preorder_note`  varchar(255) DEFAULT NULL,
   `size_stock`     json DEFAULT NULL,
   `created_at`     datetime DEFAULT CURRENT_TIMESTAMP,
+  `ref` varchar(60) DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -654,7 +655,7 @@ CREATE TABLE IF NOT EXISTS `cc_invoices` (
   `invoice_number` varchar(30) NOT NULL UNIQUE COMMENT 'Format: YYYY-NNNN',
   `order_id`       int(11) NOT NULL,
   `user_id`        int(11) DEFAULT NULL,
-  `status`         enum('draft','issued','paid','cancelled') DEFAULT 'issued',
+  `status`         enum('draft','issued','paid','cancelled','refunded') DEFAULT 'issued',
   `subtotal_ht`    decimal(10,2) NOT NULL DEFAULT 0.00,
   `tva_rate`       decimal(5,2)  NOT NULL DEFAULT 0.00,
   `tva_amount`     decimal(10,2) NOT NULL DEFAULT 0.00,
@@ -665,6 +666,8 @@ CREATE TABLE IF NOT EXISTS `cc_invoices` (
   `issued_at`      datetime DEFAULT CURRENT_TIMESTAMP,
   `due_at`         datetime DEFAULT NULL,
   `paid_at`        datetime DEFAULT NULL,
+  `cancelled_at`   datetime DEFAULT NULL,
+  `refunded_at`    datetime DEFAULT NULL,
   `created_at`     datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Conservation légale 10 ans';
@@ -1056,6 +1059,7 @@ CREATE TABLE IF NOT EXISTS `cc_poll_questions` (
   `type` enum('single','multiple','text') NOT NULL DEFAULT 'single',
   `required` tinyint(1) NOT NULL DEFAULT 1,
   `max_choices` int(11) NOT NULL DEFAULT 0,
+  `image` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `poll_id` (`poll_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -1065,6 +1069,7 @@ CREATE TABLE IF NOT EXISTS `cc_poll_options` (
   `question_id` int(11) NOT NULL,
   `position` int(11) NOT NULL DEFAULT 0,
   `label` varchar(200) NOT NULL,
+  `image` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `question_id` (`question_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -1091,4 +1096,19 @@ CREATE TABLE IF NOT EXISTS `cc_poll_answers` (
   KEY `vote_id` (`vote_id`),
   KEY `question_id` (`question_id`),
   KEY `option_id` (`option_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `cc_invoice_versions` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `invoice_id` int(11) NOT NULL,
+  `version` int(11) NOT NULL DEFAULT 1,
+  `status` varchar(20) NOT NULL,
+  `label` varchar(255) DEFAULT NULL,
+  `file` varchar(120) NOT NULL,
+  `sha256` char(64) DEFAULT NULL,
+  `size` int(11) DEFAULT 0,
+  `user_id` int(11) DEFAULT NULL,
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `invoice_id` (`invoice_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

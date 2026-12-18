@@ -99,8 +99,11 @@ final class Push
     {
         $k = json_decode((string)Config::get('push_vapid', ''), true);
         if (is_array($k) && !empty($k['public']) && !empty($k['pem'])) {
-            $pem = class_exists('Mailbox') ? Mailbox::open((string)$k['pem']) : (string)$k['pem'];
+            $pem = str_starts_with((string)$k['pem'], 'v1:') ? (class_exists('Mailbox') ? Mailbox::open((string)$k['pem']) : '') : (string)$k['pem'];
             if ($pem !== '') return ['public' => $k['public'], 'pem' => $pem];
+            // Clé enregistrée illisible : surtout ne pas en créer une autre (tous les appareils abonnés seraient perdus)
+            error_log('Notifications : clé du site illisible (push_vapid)');
+            return null;
         }
         if (!function_exists('openssl_pkey_new')) return null;
         $key = @openssl_pkey_new(['curve_name' => 'prime256v1', 'private_key_type' => OPENSSL_KEYTYPE_EC]);

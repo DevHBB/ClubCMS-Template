@@ -39,6 +39,9 @@ class Poll
             Database::run("CREATE TABLE IF NOT EXISTS cc_poll_answers (
                 id INT AUTO_INCREMENT PRIMARY KEY, vote_id INT NOT NULL, question_id INT NOT NULL, option_id INT DEFAULT NULL, text TEXT DEFAULT NULL,
                 KEY vote_id (vote_id), KEY question_id (question_id), KEY option_id (option_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            // Images (question et choix)
+            Database::run("ALTER TABLE cc_poll_questions ADD COLUMN IF NOT EXISTS image VARCHAR(255) DEFAULT NULL");
+            Database::run("ALTER TABLE cc_poll_options ADD COLUMN IF NOT EXISTS image VARCHAR(255) DEFAULT NULL");
         } catch (Throwable $e) {}
     }
 
@@ -81,6 +84,15 @@ class Poll
     public static function voters(int $pollId): int
     {
         return (int)Database::scalar("SELECT COUNT(*) FROM cc_poll_votes WHERE poll_id=?", [$pollId]);
+    }
+
+    /** Adresse d'une image du sondage (complète dans une iframe, pour un autre site) */
+    public static function img(?string $path, string $ctx = 'block'): string
+    {
+        $path = (string)$path;
+        if (!preg_match('~^assets/uploads/polls/[\w.-]+\.(jpe?g|png|gif|webp)$~i', $path)) return '';
+        $u = Helpers::asset($path);
+        return $ctx === 'embed' && class_exists('Seo') ? rtrim(Seo::origin(), '/') . $u : $u;
     }
 
     public static function url(array $p, bool $embed = false): string
@@ -241,7 +253,7 @@ class Poll
             foreach ($q['options'] as $o) {
                 $c = $counts[$qid][(int)$o['id']] ?? 0;
                 $max = max($max, $c);
-                $opts[] = ['id' => (int)$o['id'], 'label' => $o['label'], 'count' => $c, 'pct' => $n ? round($c * 100 / $n, 1) : 0];
+                $opts[] = ['id' => (int)$o['id'], 'label' => $o['label'], 'image' => (string)($o['image'] ?? ''), 'count' => $c, 'pct' => $n ? round($c * 100 / $n, 1) : 0];
             }
             foreach ($opts as &$o) $o['top'] = $max > 0 && $o['count'] === $max;
             unset($o);
@@ -323,7 +335,7 @@ class Poll
                 $ret = urlencode((string)($_SERVER['REQUEST_URI'] ?? '/'));
                 $h .= '<div class="cc-poll-done">Ce sondage est réservé aux membres du club. <a href="' . $e(u('/login?return=' . $ret)) . '"' . ($ctx === 'embed' ? ' target="_blank" rel="noopener"' : '') . '>Se connecter</a></div>';
             } elseif ($why !== null && $st !== 'closed') $h .= '<div class="cc-poll-done">' . $e($why) . '</div>';
-            if (self::resultsVisible($p, $voted)) $h .= self::resultsHtml($p, $qs);
+            if (self::resultsVisible($p, $voted)) $h .= self::resultsHtml($p, $qs, $ctx);
             elseif ($voted || $st === 'closed') $h .= '<p class="cc-poll-later">' . ($p['results_mode'] === 'after_end' && $st !== 'closed' ? 'Les résultats seront visibles à la fin du sondage' . ($p['ends_at'] ? ', le ' . $e(self::when((string)$p['ends_at'])) : '') . '.' : 'Les résultats ne sont pas publiés.') . '</p>';
             return $h . '</div>' . self::assets();
         }
@@ -340,12 +352,16 @@ class Poll
             $h .= '<fieldset class="cc-poll-q" data-q="' . $qid . '" data-type="' . $e($q['type']) . '" data-max="' . (int)$q['max_choices'] . '">'
                 . '<legend>' . ($num ? '<span class="cc-poll-n">' . ($i + 1) . '</span>' : '') . '<span>' . $e($q['label']) . ($q['required'] ? '' : ' <em>(facultatif)</em>') . '</span></legend>';
             if (trim((string)$q['help']) !== '' || $hint !== '') $h .= '<p class="cc-poll-help">' . $e(trim($q['help'] . ($q['help'] && $hint ? ' · ' : '') . $hint)) . '</p>';
+            if ($qi = self::img($q['image'] ?? '', $ctx)) $h .= '<button type="button" class="cc-poll-qimg" data-zoom="' . $e($qi) . '" aria-label="Agrandir l\'image"><img src="' . $e($qi) . '" alt="" loading="lazy"></button>';
             if ($q['type'] === 'text') {
                 $h .= '<textarea name="q[' . $qid . ']" rows="3" maxlength="2000" placeholder="Votre réponse"' . ($q['required'] ? ' required' : '') . '></textarea>';
             } else {
-                $h .= '<div class="cc-poll-opts">';
+                $withImg = (bool)array_filter($q['options'], fn($o) => self::img($o['image'] ?? '') !== '');
+                $h .= '<div class="cc-poll-opts' . ($withImg ? ' cc-poll-grid' . (count($q['options']) === 2 || count($q['options']) === 4 ? ' g2' : '') : '') . '">';
                 foreach ($q['options'] as $o) {
-                    $h .= '<label class="cc-poll-opt"><input type="' . ($q['type'] === 'multiple' ? 'checkbox' : 'radio') . '" name="q[' . $qid . ']' . ($q['type'] === 'multiple' ? '[]' : '') . '" value="' . (int)$o['id'] . '">'
+                    $oi = self::img($o['image'] ?? '', $ctx);
+                    $h .= '<label class="cc-poll-opt' . ($withImg ? ' has-img' : '') . '"><input type="' . ($q['type'] === 'multiple' ? 'checkbox' : 'radio') . '" name="q[' . $qid . ']' . ($q['type'] === 'multiple' ? '[]' : '') . '" value="' . (int)$o['id'] . '">'
+                        . ($withImg ? '<span class="cc-poll-pic">' . ($oi ? '<img src="' . $e($oi) . '" alt="" loading="lazy"><span class="cc-poll-zoom" role="button" tabindex="0" data-zoom="' . $e($oi) . '" aria-label="Agrandir"></span>' : '') . '</span>' : '')
                         . '<span class="cc-poll-mk"></span><span class="cc-poll-ol">' . $e($o['label']) . '</span></label>';
                 }
                 $h .= '</div>';
@@ -355,12 +371,12 @@ class Poll
         $h .= '<div class="cc-poll-err" role="alert" hidden></div><button type="submit" class="cc-poll-go">Envoyer ma réponse</button>';
         if ($p['results_mode'] === 'after_vote') $h .= '<p class="cc-poll-foot">Les résultats s\'affichent après votre réponse.</p>';
         $h .= '</form>';
-        if ($p['results_mode'] === 'always' && $n > 0) $h .= '<details class="cc-poll-peek"><summary>Voir les résultats actuels</summary>' . self::resultsHtml($p, $qs) . '</details>';
+        if ($p['results_mode'] === 'always' && $n > 0) $h .= '<details class="cc-poll-peek"><summary>Voir les résultats actuels</summary>' . self::resultsHtml($p, $qs, $ctx) . '</details>';
         return $h . '</div>' . self::assets();
     }
 
     /** Résultats publics (barres) — les réponses écrites restent dans l'administration */
-    public static function resultsHtml(array $p, ?array $qs = null): string
+    public static function resultsHtml(array $p, ?array $qs = null, string $ctx = 'block'): string
     {
         $s = self::stats($p);
         $e = fn($x) => Helpers::e((string)$x);
@@ -370,7 +386,8 @@ class Poll
             if ($q['type'] === 'text') { $h .= '<p class="cc-poll-help">' . (int)$q['answered'] . ' réponse' . ((int)$q['answered'] > 1 ? 's' : '') . ' écrite' . ((int)$q['answered'] > 1 ? 's' : '') . '</p></div>'; continue; }
             foreach ($q['stats'] as $o) {
                 $pct = $o['pct'];
-                $h .= '<div class="cc-poll-bar' . ($o['top'] ? ' top' : '') . '"><div class="cc-poll-bt"><span>' . $e($o['label']) . '</span><b>' . str_replace('.', ',', (string)round($pct)) . ' %</b></div>'
+                $oi = self::img($o['image'] ?? '', $ctx);
+                $h .= '<div class="cc-poll-bar' . ($o['top'] ? ' top' : '') . '"><div class="cc-poll-bt"><span>' . ($oi ? '<img class="cc-poll-th" src="' . $e($oi) . '" alt="" loading="lazy" data-zoom="' . $e($oi) . '">' : '') . $e($o['label']) . '</span><b>' . str_replace('.', ',', (string)round($pct)) . ' %</b></div>'
                     . '<div class="cc-poll-bg"><i style="width:' . max(0, min(100, $pct)) . '%"></i></div><small>' . $o['count'] . ' vote' . ($o['count'] > 1 ? 's' : '') . '</small></div>';
             }
             $h .= '</div>';
@@ -403,11 +420,11 @@ class Poll
 .cc-poll-opt:hover{border-color:#cbd5e1}.cc-poll-opt:active{transform:scale(.99)}
 .cc-poll-opt input{position:absolute;opacity:0;pointer-events:none}
 .cc-poll-mk{flex:none;width:20px;height:20px;border:2px solid #cbd5e1;border-radius:50%;display:grid;place-items:center;transition:.15s}
-.cc-poll-opt input[type=checkbox]+.cc-poll-mk{border-radius:6px}
-.cc-poll-opt input:checked+.cc-poll-mk{border-color:var(--pc);background:var(--pc);box-shadow:inset 0 0 0 3px #fff}
-.cc-poll-opt input[type=checkbox]:checked+.cc-poll-mk{box-shadow:none;background:var(--pc) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E") center/14px no-repeat}
+.cc-poll-opt input[type=checkbox]~.cc-poll-mk{border-radius:6px}
+.cc-poll-opt input:checked~.cc-poll-mk{border-color:var(--pc);background:var(--pc);box-shadow:inset 0 0 0 3px #fff}
+.cc-poll-opt input[type=checkbox]:checked~.cc-poll-mk{box-shadow:none;background:var(--pc) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E") center/14px no-repeat}
 .cc-poll-opt:has(input:checked){border-color:var(--pc);background:color-mix(in srgb,var(--pc) 6%,#fff)}
-.cc-poll-opt input:focus-visible+.cc-poll-mk{outline:2px solid var(--pc);outline-offset:3px}
+.cc-poll-opt input:focus-visible~.cc-poll-mk{outline:2px solid var(--pc);outline-offset:3px}
 .cc-poll-ol{line-height:1.35}
 .cc-poll textarea{width:100%;box-sizing:border-box;border:1.5px solid #e2e8f0;border-radius:13px;padding:.75rem .9rem;font:inherit;font-size:.95rem;min-height:90px;resize:vertical;background:#fff;color:#0f172a}
 .cc-poll textarea:focus{outline:none;border-color:var(--pc)}
@@ -432,10 +449,27 @@ class Poll
 .cc-poll-bar small{font-size:.74rem;color:#94a3b8}
 .cc-poll-total{margin:0;font-size:.82rem;color:#64748b;text-align:right}
 .cc-poll-peek{margin-top:1rem;border-top:1px solid #f1f5f9;padding-top:.8rem}.cc-poll-peek summary{cursor:pointer;font-weight:600;font-size:.88rem;color:#475569;margin-bottom:.8rem}
+.cc-poll-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem}.cc-poll-grid.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cc-poll-opt.has-img{flex-direction:column;align-items:stretch;padding:.45rem .45rem .7rem;gap:.55rem;position:relative}
+.cc-poll-opt.has-img .cc-poll-mk{position:absolute;top:.8rem;left:.8rem;z-index:2;background:#fff;box-shadow:0 1px 4px rgba(15,23,42,.3)}
+.cc-poll-opt.has-img .cc-poll-ol{text-align:center;font-weight:600;padding:0 .3rem}
+.cc-poll-pic{position:relative;display:block;aspect-ratio:1/1;border-radius:10px;overflow:hidden;background:#f1f5f9}
+.cc-poll-pic img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s}
+.cc-poll-opt.has-img:hover .cc-poll-pic img{transform:scale(1.04)}
+.cc-poll-opt.has-img:has(input:checked){box-shadow:0 0 0 2px var(--pc)}
+.cc-poll-opt.has-img input:checked~.cc-poll-mk{background:var(--pc);border-color:#fff;box-shadow:0 0 0 2px var(--pc),0 1px 4px rgba(15,23,42,.3)}
+.cc-poll-opt.has-img input[type=checkbox]:checked~.cc-poll-mk{background:var(--pc) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E") center/14px no-repeat}
+.cc-poll-zoom{position:absolute;right:.4rem;bottom:.4rem;width:32px;height:32px;border-radius:50%;background:rgba(15,23,42,.6) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='M20 20l-4.5-4.5M11 8.5v5M8.5 11h5'/%3E%3C/svg%3E") center/18px no-repeat;cursor:zoom-in}
+.cc-poll-qimg{display:block;width:100%;max-width:520px;margin:0 0 .7rem;padding:0;border:0;border-radius:12px;overflow:hidden;cursor:zoom-in;background:#f1f5f9}
+.cc-poll-qimg img{display:block;width:100%;max-height:340px;object-fit:contain}
+.cc-poll-th{width:30px;height:30px;border-radius:7px;object-fit:cover;vertical-align:middle;margin-right:.5rem;cursor:zoom-in}
+.cc-poll-bt>span{display:flex;align-items:center}
+.cc-poll-lb{position:fixed;inset:0;z-index:99999;background:rgba(2,6,23,.88);display:flex;align-items:center;justify-content:center;padding:1rem;cursor:zoom-out;animation:ccPollIn .2s ease}
+.cc-poll-lb img{max-width:100%;max-height:100%;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 .cc-poll-embed{border:0;box-shadow:none;margin:0;max-width:none;padding:1.1rem}
 @keyframes ccPollBar{from{transform:scaleX(0)}}
 @keyframes ccPollIn{from{opacity:0;transform:translateY(-6px)}}
-@media (max-width:560px){.cc-poll{padding:1.05rem;border-radius:14px}.cc-poll-embed{padding:.8rem}}
+@media (max-width:560px){.cc-poll-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cc-poll{padding:1.05rem;border-radius:14px}.cc-poll-embed{padding:.8rem}}
 @media (prefers-reduced-motion:reduce){.cc-poll *{animation:none!important;transition:none!important}}
 </style>
 <script>
@@ -470,6 +504,13 @@ class Poll
         .catch(function(){ btn.disabled=false; btn.textContent='Envoyer ma réponse'; err.hidden=false; err.textContent='Connexion impossible, réessayez.'; size(); });
     });
   }
+  document.addEventListener('click',function(e){
+    var z=e.target.closest('[data-zoom]'); if(!z||!z.closest('.cc-poll')) return;
+    e.preventDefault(); e.stopPropagation();
+    var lb=document.createElement('div'); lb.className='cc-poll-lb'; lb.innerHTML='<img alt="">'; lb.firstChild.src=z.dataset.zoom;
+    lb.onclick=function(){ lb.remove(); }; document.body.appendChild(lb);
+    document.addEventListener('keydown',function k(ev){ if(ev.key==='Escape'){ lb.remove(); document.removeEventListener('keydown',k); } });
+  },true);
   function init(){ document.querySelectorAll('.cc-poll-form').forEach(bind); size(); }
   if(document.readyState!=='loading') init(); else document.addEventListener('DOMContentLoaded',init);
   window.addEventListener('load',size); window.addEventListener('resize',size);

@@ -1,5 +1,6 @@
 <?php defined('CC_ROOT') || exit; // accès direct interdit
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Auth::verifyCsrf()) { adminFlash('error','CSRF'); Helpers::redirect(u('/admin/shop')); }
+Invoice::ensureVersions(); // colonne « référence » des produits
 
 // Ouvrir / fermer la boutique au public (l'admin la voit toujours en aperçu)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['shop_open']) || isset($_POST['shop_close']))) {
@@ -51,6 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_product'])) {
     $id = (int)($_POST['product_id'] ?? 0);
     $data = [
         'name'        => Helpers::sanitize($_POST['name'] ?? ''),
+        'ref'         => mb_substr(trim(strip_tags((string)($_POST['ref'] ?? ''))), 0, 60) ?: null,
         'description' => Helpers::sanitize($_POST['description'] ?? ''),
         'price'       => (float)($_POST['price'] ?? 0),
         'stock'       => isset($_POST['unlimited']) ? -1 : (int)($_POST['stock'] ?? 0),
@@ -573,7 +575,10 @@ ob_start();
       <form method="post" enctype="multipart/form-data">
         <?=Auth::csrfField()?>
         <?php if($editProd): ?><input type="hidden" name="product_id" value="<?=$editProd['id']?>"><?php endif; ?>
-        <div class="fg"><label>Nom *</label><input type="text" name="name" value="<?=Helpers::e($editProd['name']??'')?>" required></div>
+        <div class="form-row">
+          <div class="fg"><label>Nom *</label><input type="text" name="name" value="<?=Helpers::e($editProd['name']??'')?>" required></div>
+          <div class="fg"><label>Référence <span style="text-transform:none;font-weight:400;color:#94a3b8">(facultatif, sur la facture)</span></label><input type="text" name="ref" maxlength="60" value="<?=Helpers::e($editProd['ref']??'')?>" placeholder="Ex. MAI-2027"></div>
+        </div>
         <div class="fg"><label>Description</label><textarea name="description"><?=Helpers::e($editProd['description']??'')?></textarea></div>
         <div class="form-row">
           <div class="fg"><label>Prix (€)</label><input type="number" step="0.01" name="price" value="<?=Helpers::e($editProd['price']??'0')?>"></div>

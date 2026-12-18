@@ -26,10 +26,22 @@
   }
   function reg() { return navigator.serviceWorker.register(C.sw, { scope: C.scope }).then(function () { return navigator.serviceWorker.ready; }); }
   function current() { return reg().then(function (r) { return r.pushManager.getSubscription(); }); }
+  /* Abonnement fait avec une ancienne clé du site : il ne recevrait plus rien, on le refait */
+  function sameKey(s) {
+    var k = s && s.options && s.options.applicationServerKey; if (!k) return true;
+    var a = new Uint8Array(k), b = key(); if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true;
+  }
+  function fresh(r) {
+    return r.pushManager.getSubscription().then(function (s) {
+      if (s && sameKey(s)) return s;
+      return (s ? s.unsubscribe() : Promise.resolve()).then(function () { return r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key() }); });
+    });
+  }
   function enable(test) {
     return Notification.requestPermission().then(function (p) {
       if (p !== 'granted') throw new Error(p);
-      return reg().then(function (r) { return r.pushManager.getSubscription().then(function (s) { return s || r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key() }); }); });
+      return reg().then(fresh);
     }).then(function (s) {
       ls.del('cc_push_off'); ls.set('cc_push_sync', Date.now());
       return post({ push_sub: JSON.stringify(s), push_test: test ? 1 : '' }).then(function (j) { return { sub: s, res: j }; });
@@ -45,8 +57,9 @@
   // Déjà autorisé sur cet appareil : activé d'office (et resynchronisé une fois par jour)
   if (Notification.permission === 'granted') {
     current().then(function (s) {
-      if (!s) return enable(false);
-      if (+(ls.get('cc_push_sync') || 0) < Date.now() - 864e5) { ls.set('cc_push_sync', Date.now()); post({ push_sub: JSON.stringify(s) }); }
+      if (!s || !sameKey(s)) return enable(false);
+      // Le site reçoit l'abonnement à jour (au plus une fois par heure)
+      if (+(ls.get('cc_push_sync') || 0) < Date.now() - 36e5) { ls.set('cc_push_sync', Date.now()); post({ push_sub: JSON.stringify(s) }); }
     }).catch(function () {});
     return;
   }

@@ -28,7 +28,16 @@ $dt = function (string $v): ?string {
 
 // ── Actions ──────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // Image d'une question ou d'un choix (envoyée tout de suite depuis l'éditeur)
+    if (isset($_POST['upload_image'])) {
+        if (empty($_FILES['image'])) Helpers::json(['ok' => false, 'error' => 'Aucune image reçue.']);
+        $up = Helpers::uploadImage($_FILES['image'], CC_ROOT . '/assets/uploads/polls', 10);
+        if (!$up['success']) Helpers::json(['ok' => false, 'error' => $up['error']]);
+        $path = 'assets/uploads/polls/' . $up['filename'];
+        Helpers::json(['ok' => true, 'path' => $path, 'url' => Poll::img($path)]);
+    }
     $pid = (int)($_POST['poll_id'] ?? 0);
+    $imgOk = fn($v) => preg_match('~^assets/uploads/polls/[\w.-]+\.(jpe?g|png|gif|webp)$~i', (string)$v) ? (string)$v : null;
 
     if (isset($_POST['save_poll'])) {
         $title = trim(mb_substr((string)($_POST['title'] ?? ''), 0, 200));
@@ -42,10 +51,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $opts = [];
             foreach ((array)($q['options'] ?? []) as $o) {
                 $l = trim(mb_substr((string)($o['label'] ?? ''), 0, 200));
-                if ($l !== '') $opts[] = ['id' => (int)($o['id'] ?? 0), 'label' => $l];
+                if ($l !== '') $opts[] = ['id' => (int)($o['id'] ?? 0), 'label' => $l, 'image' => $imgOk($o['image'] ?? '')];
             }
             if ($type !== 'text' && count($opts) < 2) { adminFlash('error', 'La question « ' . $label . ' » doit avoir au moins 2 choix.'); Helpers::redirect(u('/admin/polls?' . ($pid ? 'edit=' . $pid : 'new=1'))); }
-            $clean[] = ['id' => (int)($q['id'] ?? 0), 'label' => $label, 'help' => trim(mb_substr((string)($q['help'] ?? ''), 0, 300)), 'type' => $type,
+            $clean[] = ['id' => (int)($q['id'] ?? 0), 'label' => $label, 'help' => trim(mb_substr((string)($q['help'] ?? ''), 0, 300)), 'type' => $type, 'image' => $imgOk($q['image'] ?? ''),
                 'required' => !empty($q['required']) ? 1 : 0, 'max_choices' => $type === 'multiple' ? max(0, min(50, (int)($q['max_choices'] ?? 0))) : 0, 'options' => $type === 'text' ? [] : $opts];
         }
         if ($title === '' || !$clean) { adminFlash('error', $title === '' ? 'Donnez un titre au sondage.' : 'Ajoutez au moins une question.'); Helpers::redirect(u('/admin/polls?' . ($pid ? 'edit=' . $pid : 'new=1'))); }
@@ -81,14 +90,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $keepQ = [];
             foreach ($clean as $pos => $q) {
                 $qid = $q['id'] && Database::scalar("SELECT 1 FROM cc_poll_questions WHERE id=? AND poll_id=?", [$q['id'], $pid]) ? $q['id'] : 0;
-                if ($qid) Database::run("UPDATE cc_poll_questions SET position=?, label=?, help=?, type=?, required=?, max_choices=? WHERE id=?", [$pos, $q['label'], $q['help'] ?: null, $q['type'], $q['required'], $q['max_choices'], $qid]);
-                else $qid = (int)Database::insert("INSERT INTO cc_poll_questions (poll_id, position, label, help, type, required, max_choices) VALUES (?,?,?,?,?,?,?)", [$pid, $pos, $q['label'], $q['help'] ?: null, $q['type'], $q['required'], $q['max_choices']]);
+                if ($qid) Database::run("UPDATE cc_poll_questions SET position=?, label=?, help=?, type=?, required=?, max_choices=?, image=? WHERE id=?", [$pos, $q['label'], $q['help'] ?: null, $q['type'], $q['required'], $q['max_choices'], $q['image'], $qid]);
+                else $qid = (int)Database::insert("INSERT INTO cc_poll_questions (poll_id, position, label, help, type, required, max_choices, image) VALUES (?,?,?,?,?,?,?,?)", [$pid, $pos, $q['label'], $q['help'] ?: null, $q['type'], $q['required'], $q['max_choices'], $q['image']]);
                 $keepQ[] = $qid;
                 $keepO = [];
                 foreach ($q['options'] as $opos => $o) {
                     $oid = $o['id'] && Database::scalar("SELECT 1 FROM cc_poll_options WHERE id=? AND question_id=?", [$o['id'], $qid]) ? $o['id'] : 0;
-                    if ($oid) Database::run("UPDATE cc_poll_options SET position=?, label=? WHERE id=?", [$opos, $o['label'], $oid]);
-                    else $oid = (int)Database::insert("INSERT INTO cc_poll_options (question_id, position, label) VALUES (?,?,?)", [$qid, $opos, $o['label']]);
+                    if ($oid) Database::run("UPDATE cc_poll_options SET position=?, label=?, image=? WHERE id=?", [$opos, $o['label'], $o['image'], $oid]);
+                    else $oid = (int)Database::insert("INSERT INTO cc_poll_options (question_id, position, label, image) VALUES (?,?,?,?)", [$qid, $opos, $o['label'], $o['image']]);
                     $keepO[] = $oid;
                 }
                 $gone = Database::all("SELECT id FROM cc_poll_options WHERE question_id=?" . ($keepO ? " AND id NOT IN (" . implode(',', $keepO) . ")" : ''), [$qid]);
@@ -139,8 +148,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $d['title'] = mb_substr('Copie de ' . $p['title'], 0, 200); $d['slug'] = $uniqueSlug($d['title'], 0); $d['status'] = 'draft'; $d['closed_at'] = null; $d['created_by'] = Auth::id();
         $nid = (int)Database::insert("INSERT INTO cc_polls (" . implode(',', array_keys($d)) . ") VALUES (" . implode(',', array_fill(0, count($d), '?')) . ")", array_values($d));
         foreach (Poll::questions($pid) as $q) {
-            $nq = (int)Database::insert("INSERT INTO cc_poll_questions (poll_id, position, label, help, type, required, max_choices) VALUES (?,?,?,?,?,?,?)", [$nid, $q['position'], $q['label'], $q['help'], $q['type'], $q['required'], $q['max_choices']]);
-            foreach ($q['options'] as $o) Database::run("INSERT INTO cc_poll_options (question_id, position, label) VALUES (?,?,?)", [$nq, $o['position'], $o['label']]);
+            $nq = (int)Database::insert("INSERT INTO cc_poll_questions (poll_id, position, label, help, type, required, max_choices, image) VALUES (?,?,?,?,?,?,?,?)", [$nid, $q['position'], $q['label'], $q['help'], $q['type'], $q['required'], $q['max_choices'], $q['image'] ?? null]);
+            foreach ($q['options'] as $o) Database::run("INSERT INTO cc_poll_options (question_id, position, label, image) VALUES (?,?,?,?)", [$nq, $o['position'], $o['label'], $o['image'] ?? null]);
         }
         adminFlash('success', 'Copie créée (brouillon, sans les réponses).');
         Helpers::redirect(u('/admin/polls?edit=' . $nid));
@@ -192,7 +201,8 @@ if ($editId >= 0):
     $qs = $p['id'] ? Poll::questions((int)$p['id']) : [['id' => 0, 'label' => '', 'help' => '', 'type' => 'single', 'required' => 1, 'max_choices' => 0, 'options' => [['id' => 0, 'label' => ''], ['id' => 0, 'label' => '']]]];
     $nVotes = $p['id'] ? Poll::voters((int)$p['id']) : 0;
     $qJson = json_encode(array_map(fn($q) => ['id' => (int)$q['id'], 'label' => $q['label'], 'help' => (string)$q['help'], 'type' => $q['type'], 'required' => (int)$q['required'], 'max_choices' => (int)$q['max_choices'],
-        'options' => array_map(fn($o) => ['id' => (int)$o['id'], 'label' => $o['label']], $q['options'])], $qs), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+        'image' => (string)($q['image'] ?? ''), 'image_url' => Poll::img($q['image'] ?? ''),
+        'options' => array_map(fn($o) => ['id' => (int)$o['id'], 'label' => $o['label'], 'image' => (string)($o['image'] ?? ''), 'image_url' => Poll::img($o['image'] ?? '')], $q['options'])], $qs), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
     $fmt = fn($v) => $v ? date('Y-m-d\TH:i', strtotime((string)$v)) : '';
 ?>
 <div class="page-head"><div><a href="<?=u('/admin/polls' . ($p['id'] ? '?view=' . (int)$p['id'] : ''))?>" class="pa-back"><?=Theme::icon('left', 14)?> <?=$p['id'] ? 'Résultats' : 'Sondages'?></a><h1><?=$p['id'] ? 'Modifier le sondage' : 'Nouveau sondage'?></h1></div></div>
@@ -240,6 +250,7 @@ if ($editId >= 0):
       <span class="pa-qact"><button type="button" class="pa-ib" data-a="up" aria-label="Monter"><?=Theme::icon('left', 14)?></button><button type="button" class="pa-ib" data-a="down" aria-label="Descendre"><?=Theme::icon('right', 14)?></button><button type="button" class="pa-ib del" data-a="del" aria-label="Supprimer la question"><?=Theme::icon('trash', 14)?></button></span></div>
     <input type="text" class="pa-ql" maxlength="300" placeholder="La question">
     <input type="text" class="pa-qh" maxlength="300" placeholder="Précision sous la question (facultatif)">
+    <div class="pa-qimg"></div>
     <div class="pa-opts"></div>
     <button type="button" class="pa-addo"><?=Theme::icon('plus', 14)?> Ajouter un choix</button>
     <div class="pa-qopt"><label class="pa-chk"><input type="checkbox" class="pa-req"> Réponse obligatoire</label><label class="pa-max">Choix au plus <input type="number" class="pa-mx" min="0" max="50" placeholder="illimité"></label></div>
@@ -249,12 +260,28 @@ if ($editId >= 0):
 <script>
 (function(){
   var data=<?=$qJson?>, box=document.getElementById('pa-qs'), tq=document.getElementById('pa-tq');
-  function opt(o){ var d=document.createElement('div'); d.className='pa-o'; d.innerHTML='<span class="pa-dot"></span><input type="text" maxlength="200" placeholder="Choix"><button type="button" class="pa-ib del" aria-label="Retirer ce choix"><?=str_replace(["\n", "'"], ['', "\\'"], Theme::icon('close', 13))?></button>'; d.dataset.id=o.id||0; d.querySelector('input').value=o.label||''; return d; }
+  var IMG='<?=str_replace(["\n", "'"], ['', "\\'"], Theme::icon('image', 16))?>', CSRF='<?=$e(Auth::csrfToken())?>', API='<?=$e(u('/admin/polls'))?>';
+  /* Zone image : vignette + changer / retirer, envoi immédiat */
+  function pic(el, path, url, big){
+    el.classList.add('pa-pic'); if(big) el.classList.add('big'); el.dataset.path=path||'';
+    el.innerHTML=(url?'<img src="'+url+'" alt="">':'<span class="pa-pic-e">'+IMG+(big?'<b>Ajouter une image</b><small>facultatif</small>':'')+'</span>')
+      +'<input type="file" accept="image/*" hidden>'+(url?'<button type="button" class="pa-pic-x" aria-label="Retirer l\'image">&times;</button>':'');
+    el.classList.toggle('has',!!url);
+  }
+  function upload(el, file){
+    var f=new FormData(); f.append('csrf_token',CSRF); f.append('upload_image','1'); f.append('image',file);
+    el.classList.add('busy');
+    fetch(API,{method:'POST',body:f,credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}}).then(function(r){ return r.json(); }).then(function(j){
+      el.classList.remove('busy'); if(!j.ok){ alert(j.error||'Image refusée.'); return; } pic(el,j.path,j.url,el.classList.contains('big'));
+    }).catch(function(){ el.classList.remove('busy'); alert('Envoi impossible, réessayez.'); });
+  }
+  function opt(o){ var d=document.createElement('div'); d.className='pa-o'; d.innerHTML='<span class="pa-dot"></span><span class="pa-oimg"></span><input type="text" maxlength="200" placeholder="Choix"><button type="button" class="pa-ib del" aria-label="Retirer ce choix"><?=str_replace(["\n", "'"], ['', "\\'"], Theme::icon('close', 13))?></button>'; d.dataset.id=o.id||0; d.querySelector('input[type=text]').value=o.label||''; pic(d.querySelector('.pa-oimg'),o.image,o.image_url,false); return d; }
   function add(q){
     var n=tq.content.firstElementChild.cloneNode(true); n.dataset.id=q.id||0;
     n.querySelector('.pa-type').value=q.type||'single'; n.querySelector('.pa-ql').value=q.label||''; n.querySelector('.pa-qh').value=q.help||'';
     n.querySelector('.pa-req').checked=q.required===undefined?true:!!+q.required; n.querySelector('.pa-mx').value=+q.max_choices||'';
     var os=n.querySelector('.pa-opts'); (q.options&&q.options.length?q.options:[{},{}]).forEach(function(o){ os.appendChild(opt(o)); });
+    pic(n.querySelector('.pa-qimg'),q.image,q.image_url,true);
     box.appendChild(n); sync(); return n;
   }
   function sync(){
@@ -266,22 +293,26 @@ if ($editId >= 0):
   data.forEach(add);
   document.getElementById('pa-addq').onclick=function(){ var n=add({}); n.querySelector('.pa-ql').focus(); };
   box.addEventListener('change',function(e){ if(e.target.classList.contains('pa-type')) sync(); });
+  box.addEventListener('change',function(e){ if(e.target.type==='file'&&e.target.files[0]) upload(e.target.closest('.pa-pic'),e.target.files[0]); });
   box.addEventListener('click',function(e){
+    var pc=e.target.closest('.pa-pic');
+    if(pc){ e.preventDefault(); if(e.target.closest('.pa-pic-x')) pic(pc,'','',pc.classList.contains('big')); else if(!pc.classList.contains('busy')) pc.querySelector('input[type=file]').click(); return; }
     var b=e.target.closest('button'); if(!b) return; var q=b.closest('.pa-q');
-    if(b.classList.contains('pa-addo')){ var o=opt({}); q.querySelector('.pa-opts').appendChild(o); o.querySelector('input').focus(); return; }
-    if(b.closest('.pa-o')){ var os=q.querySelectorAll('.pa-o'); if(os.length>2) b.closest('.pa-o').remove(); else b.closest('.pa-o').querySelector('input').value=''; return; }
+    if(b.classList.contains('pa-addo')){ var o=opt({}); q.querySelector('.pa-opts').appendChild(o); o.querySelector('input[type=text]').focus(); return; }
+    if(b.closest('.pa-o')){ var os=q.querySelectorAll('.pa-o'); if(os.length>2) b.closest('.pa-o').remove(); else { var oo=b.closest('.pa-o'); oo.querySelector('input[type=text]').value=''; pic(oo.querySelector('.pa-oimg'),'','',false); } return; }
     var a=b.dataset.a;
     if(a==='up'&&q.previousElementSibling) box.insertBefore(q,q.previousElementSibling);
     if(a==='down'&&q.nextElementSibling) box.insertBefore(q.nextElementSibling,q);
     if(a==='del'){ if(box.querySelectorAll('.pa-q').length<2){ q.querySelector('.pa-ql').value=''; return; } if(+q.dataset.id&&!confirm('Supprimer cette question et ses réponses ?')) return; q.remove(); }
     sync();
   });
-  box.addEventListener('keydown',function(e){ if(e.key==='Enter'&&e.target.closest('.pa-o')){ e.preventDefault(); var q=e.target.closest('.pa-q'), o=opt({}); e.target.closest('.pa-o').after(o); o.querySelector('input').focus(); } });
+  box.addEventListener('keydown',function(e){ if(e.key==='Enter'&&e.target.closest('.pa-o')){ e.preventDefault(); var q=e.target.closest('.pa-q'), o=opt({}); e.target.closest('.pa-o').after(o); o.querySelector('input[type=text]').focus(); } });
   document.querySelectorAll('.pa-quick button').forEach(function(b){ b.onclick=function(){ var el=document.getElementById('pa-end'), d=+b.dataset.d; if(!d){ el.value=''; return; } var t=new Date(Date.now()+d*864e5); t.setHours(20,0,0,0); el.value=t.getFullYear()+'-'+('0'+(t.getMonth()+1)).slice(-2)+'-'+('0'+t.getDate()).slice(-2)+'T20:00'; }; });
   document.getElementById('pa-form').addEventListener('submit',function(){
     var out=[]; box.querySelectorAll('.pa-q').forEach(function(q){
       out.push({id:+q.dataset.id, label:q.querySelector('.pa-ql').value, help:q.querySelector('.pa-qh').value, type:q.querySelector('.pa-type').value, required:q.querySelector('.pa-req').checked?1:0, max_choices:+q.querySelector('.pa-mx').value||0,
-        options:[].map.call(q.querySelectorAll('.pa-o'),function(o){ return {id:+o.dataset.id, label:o.querySelector('input').value}; })});
+        image:q.querySelector('.pa-qimg').dataset.path||'',
+        options:[].map.call(q.querySelectorAll('.pa-o'),function(o){ return {id:+o.dataset.id, label:o.querySelector('input[type=text]').value, image:o.querySelector('.pa-oimg').dataset.path||''}; })});
     });
     document.getElementById('pa-qjson').value=JSON.stringify(out);
   });
@@ -372,7 +403,7 @@ elseif ($viewId):
     <?php else: ?>
       <?php foreach ($q['stats'] as $o): ?>
       <a class="pa-bar<?=$o['top'] && $o['count'] ? ' top' : ''?><?=$f['opt'] === $o['id'] ? ' sel' : ''?>" href="<?=$e($link(['opt' => $f['opt'] === $o['id'] ? '' : $o['id']]))?>">
-        <span class="pa-bt"><span><?=$e($o['label'])?></span><b><?=str_replace('.', ',', (string)$o['pct'])?> %</b></span>
+        <span class="pa-bt"><span><?php if ($oi = Poll::img($o['image'] ?? '')): ?><img class="pa-th" src="<?=$e($oi)?>" alt=""><?php endif; ?><?=$e($o['label'])?></span><b><?=str_replace('.', ',', (string)$o['pct'])?> %</b></span>
         <span class="pa-bg"><i style="width:<?=$o['pct']?>%"></i></span>
         <small><?=$o['count']?> vote<?=$o['count'] > 1 ? 's' : ''?><?=$q['type'] === 'multiple' ? ' · % des personnes ayant répondu' : ''?></small>
       </a>
@@ -540,6 +571,19 @@ else:
 .pa-max{display:none;align-items:center;gap:.4rem;margin:0;text-transform:none;letter-spacing:normal;font-weight:500}.pa-max input{width:90px!important;min-height:34px!important;padding:.3rem .5rem!important}
 .pa-q.is-multi .pa-max{display:inline-flex}
 .pa-q.is-text .pa-opts,.pa-q.is-text .pa-addo{display:none}
+.pa-pic{position:relative;cursor:pointer;flex:none}
+.pa-oimg{width:42px;height:42px;border:1.5px dashed #cbd5e1;border-radius:10px;display:grid;place-items:center;color:#94a3b8;overflow:hidden;background:#f8fafc}
+.pa-oimg.has{border-style:solid;border-color:#e2e8f0}
+.pa-pic img{width:100%;height:100%;object-fit:cover;display:block}
+.pa-pic-x{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;border:0;background:rgba(15,23,42,.75);color:#fff;font-size:14px;line-height:1;cursor:pointer;padding:0;display:grid;place-items:center}
+.pa-pic.busy{opacity:.5;pointer-events:none}
+.pa-pic-e{display:flex;align-items:center;gap:.45rem}
+.pa-qimg{display:flex;align-items:center;justify-content:center;border:1.5px dashed #cbd5e1;border-radius:12px;background:#f8fafc;color:#64748b;min-height:46px;max-width:360px}
+.pa-qimg .pa-pic-e b{font-size:.84rem}.pa-qimg .pa-pic-e small{font-size:.72rem;color:#94a3b8}
+.pa-qimg.has{border-style:solid;border-color:#e2e8f0;height:160px;overflow:hidden}
+.pa-qimg:hover,.pa-oimg:hover{border-color:var(--color-primary);color:var(--color-primary)}
+.pa-th{width:28px;height:28px;border-radius:7px;object-fit:cover;margin-right:.5rem;vertical-align:middle}
+.pa-bt>span{display:flex;align-items:center}
 .pa-addq{width:100%;border:2px dashed #cbd5e1;background:#f8fafc;border-radius:16px;padding:1rem;font:700 .92rem/1 inherit;color:#475569;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:.4rem;transition:.15s}
 .pa-addq:hover{border-color:var(--color-primary);color:var(--color-primary);background:#fff}
 /* Résultats */

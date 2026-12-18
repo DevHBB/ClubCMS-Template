@@ -1,7 +1,14 @@
 {
-  "version": "3.9.30",
+  "version": "3.9.34",
   "released": "2026-12-18",
   "changelog": [
+    "Factures : chaque étape (émise, payée, annulée, remboursée) est archivée en PDF figé avec son tampon, la date et qui l'a faite ; bouton « Détail » dans Facturation pour voir et télécharger toutes les versions (les membres ne voient que la version actuelle)",
+    "Factures : nouveau statut « Remboursée » (tampon violet) distinct de « Annulée »",
+    "Factures : toutes les mentions légales — forme juridique, adresse du siège, SIREN/SIRET, RNA, TVA intracommunautaire, mention d'exonération de TVA, date de la vente, nature de l'opération, adresse de livraison si différente, échéance, escompte, pénalités de retard, indemnité de 40 € (pros), option TVA sur les débits, garantie de conformité",
+    "Facturation › Réglages : toutes ces mentions se règlent ; en option le nom de la personne qui a validé le paiement et la référence des articles (nouveau champ « Référence » dans chaque produit)",
+    "Notifications : un appareil abonné avec une ancienne clé du site se réabonne tout seul ; l'abonnement est renvoyé au site toutes les heures ; la clé du site n'est jamais recréée par erreur",
+    "Espace membre : le téléchargement des factures marche (erreur « Class Invoice not found ») ; les factures se mettent aussi à jour partout quand une commande est payée ou annulée",
+    "Sondages : une image par choix (affichés en vignettes à toucher, agrandissables) et une image sous la question ; vignettes aussi dans les résultats",
     "Nouveau module Sondages (Modules › Sondages) : une ou plusieurs questions (un choix, plusieurs choix avec limite, réponse écrite), pour tout le monde, les membres connectés ou les visiteurs seulement, date de début et date de fin",
     "Sondages : page dédiée (/sondage/…), page « Sondages », bloc « Sondage » dans les articles et pages, code [sondage:adresse] dans un texte, et code iframe pour un autre site (hauteur automatique)",
     "Sondages : un vote par membre ou par appareil, anti-robot ; résultats publics au choix (après le vote, toujours, à la fin, jamais)",
