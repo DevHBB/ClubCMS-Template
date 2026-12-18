@@ -264,8 +264,9 @@ if ($editId >= 0):
   /* Zone image : vignette + changer / retirer, envoi immédiat */
   function pic(el, path, url, big){
     el.classList.add('pa-pic'); if(big) el.classList.add('big'); el.dataset.path=path||'';
-    el.innerHTML=(url?'<img src="'+url+'" alt="">':'<span class="pa-pic-e">'+IMG+(big?'<b>Ajouter une image</b><small>facultatif</small>':'')+'</span>')
-      +'<input type="file" accept="image/*" hidden>'+(url?'<button type="button" class="pa-pic-x" aria-label="Retirer l\'image">&times;</button>':'');
+    /* Un vrai <label> autour du champ fichier : le sélecteur s'ouvre sans script (ordinateur, iPhone, Android) */
+    el.innerHTML='<label class="pa-pic-l">'+(url?'<img src="'+url+'" alt="">':'<span class="pa-pic-e">'+IMG+(big?'<b>Ajouter une image</b><small>facultatif</small>':'')+'</span>')
+      +'<input type="file" accept="image/*" class="pa-file"></label>'+(url?'<button type="button" class="pa-pic-x" aria-label="Retirer l\'image">&times;</button>':'');
     el.classList.toggle('has',!!url);
   }
   function upload(el, file){
@@ -296,7 +297,7 @@ if ($editId >= 0):
   box.addEventListener('change',function(e){ if(e.target.type==='file'&&e.target.files[0]) upload(e.target.closest('.pa-pic'),e.target.files[0]); });
   box.addEventListener('click',function(e){
     var pc=e.target.closest('.pa-pic');
-    if(pc){ e.preventDefault(); if(e.target.closest('.pa-pic-x')) pic(pc,'','',pc.classList.contains('big')); else if(!pc.classList.contains('busy')) pc.querySelector('input[type=file]').click(); return; }
+    if(pc){ if(e.target.closest('.pa-pic-x')){ e.preventDefault(); pic(pc,'','',pc.classList.contains('big')); } return; }
     var b=e.target.closest('button'); if(!b) return; var q=b.closest('.pa-q');
     if(b.classList.contains('pa-addo')){ var o=opt({}); q.querySelector('.pa-opts').appendChild(o); o.querySelector('input[type=text]').focus(); return; }
     if(b.closest('.pa-o')){ var os=q.querySelectorAll('.pa-o'); if(os.length>2) b.closest('.pa-o').remove(); else { var oo=b.closest('.pa-o'); oo.querySelector('input[type=text]').value=''; pic(oo.querySelector('.pa-oimg'),'','',false); } return; }
@@ -578,6 +579,9 @@ else:
 .pa-pic-x{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;border:0;background:rgba(15,23,42,.75);color:#fff;font-size:14px;line-height:1;cursor:pointer;padding:0;display:grid;place-items:center}
 .pa-pic.busy{opacity:.5;pointer-events:none}
 .pa-pic-e{display:flex;align-items:center;gap:.45rem}
+.pa-pic-l{display:flex;align-items:center;justify-content:center;width:100%;height:100%;margin:0;cursor:pointer;text-transform:none;letter-spacing:normal;font-weight:inherit;color:inherit;padding:0 .8rem;box-sizing:border-box}
+.pa-oimg .pa-pic-l,.pa-pic.has .pa-pic-l{padding:0}
+.pa-file{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 .pa-qimg{display:flex;align-items:center;justify-content:center;border:1.5px dashed #cbd5e1;border-radius:12px;background:#f8fafc;color:#64748b;min-height:46px;max-width:360px}
 .pa-qimg .pa-pic-e b{font-size:.84rem}.pa-qimg .pa-pic-e small{font-size:.72rem;color:#94a3b8}
 .pa-qimg.has{border-style:solid;border-color:#e2e8f0;height:160px;overflow:hidden}

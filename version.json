@@ -1,7 +1,8 @@
 {
-  "version": "3.9.34",
+  "version": "3.9.35",
   "released": "2026-12-18",
   "changelog": [
+    "Sondages : « Ajouter une image » (question et choix) ouvre bien le choix de la photo, sur ordinateur comme sur téléphone",
     "Factures : chaque étape (émise, payée, annulée, remboursée) est archivée en PDF figé avec son tampon, la date et qui l'a faite ; bouton « Détail » dans Facturation pour voir et télécharger toutes les versions (les membres ne voient que la version actuelle)",
     "Factures : nouveau statut « Remboursée » (tampon violet) distinct de « Annulée »",
     "Factures : toutes les mentions légales — forme juridique, adresse du siège, SIREN/SIRET, RNA, TVA intracommunautaire, mention d'exonération de TVA, date de la vente, nature de l'opération, adresse de livraison si différente, échéance, escompte, pénalités de retard, indemnité de 40 € (pros), option TVA sur les débits, garantie de conformité",
